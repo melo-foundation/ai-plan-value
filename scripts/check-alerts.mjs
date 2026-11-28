@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { aaApiAlert } from "./aa-snapshot.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -159,6 +160,36 @@ function summarizeModels(dataset) {
   return map;
 }
 
+/**
+ * Sources that count as failed for the data alert. The AA API fails only with no usable snapshot or
+ * one older than 48 h; a cached, fresh-enough snapshot (rate limit, outage) is not a failure.
+ */
+export function sourceFailures(sources = {}) {
+  const out = [];
+  for (const [key, src] of Object.entries(sources)) {
+    if (key === "aaApi") {
+      const error = aaApiAlert(src);
+      if (error) out.push({ name: src.name || key, url: src.url, error });
+      continue;
+    }
+    const empty =
+      (key === "fei2411" && !src.rowCount) ||
+      (key === "priorsRepo" && !src.itemCount) ||
+      (key === "artificialAnalysis" && !src.modelCount) ||
+      (key === "openRouter" && !src.modelCount) ||
+      (key === "githubCopilot" && !src.tierCount) ||
+      (key === "ollamaCloud" && !src.tierCount) ||
+      (key === "kiloPass" && !src.tierCount) ||
+      (key === "arcPrize" && !src.multiEffortModelCount) ||
+      (key === "aaCodingAgents" && !src.configCount) ||
+      (key === "cursorBench" && !src.rowCount);
+    if (!src.ok || empty) {
+      out.push({ name: src.name || key, url: src.url, error: src.error || "Returned 0 records" });
+    }
+  }
+  return out;
+}
+
 async function main() {
   const existingIssues = await listRepoIssues();
   const openDataAlerts = existingIssues.filter(
@@ -185,27 +216,7 @@ async function main() {
       error: "scripts/refresh-data.mjs exited with an error or did not produce combined.json.",
     });
   } else {
-    for (const [key, src] of Object.entries(current.sources || {})) {
-      const empty =
-        (key === "fei2411" && !src.rowCount) ||
-        (key === "priorsRepo" && !src.itemCount) ||
-        (key === "artificialAnalysis" && !src.modelCount) ||
-        (key === "aaApi" && !src.modelCount) ||
-        (key === "openRouter" && !src.modelCount) ||
-        (key === "githubCopilot" && !src.tierCount) ||
-        (key === "ollamaCloud" && !src.tierCount) ||
-        (key === "kiloPass" && !src.tierCount) ||
-        (key === "arcPrize" && !src.multiEffortModelCount) ||
-        (key === "aaCodingAgents" && !src.configCount) ||
-        (key === "cursorBench" && !src.rowCount);
-      if (!src.ok || empty) {
-        failedSources.push({
-          name: src.name || key,
-          url: src.url,
-          error: src.error || "Returned 0 records",
-        });
-      }
-    }
+    failedSources.push(...sourceFailures(current.sources));
   }
 
   // --- 1b. Dataset Integrity & Sudden-Drop Drift Checks ---
@@ -443,7 +454,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("[alerts] Unexpected error:", err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error("[alerts] Unexpected error:", err);
+    process.exit(1);
+  });
+}

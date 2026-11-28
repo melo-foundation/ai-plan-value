@@ -22,6 +22,7 @@ import * as REL from "./reliability.mjs";
 import { applyBillingPeriods } from "./billing-periods.mjs";
 import { applyIncludedCredits } from "./included-credits.mjs";
 import { writeNeeded, NEEDED_PATH } from "./measurement-needs.mjs";
+import * as AAS from "./aa-snapshot.mjs";
 
 // Claude quota token weighting (docs/QUOTA-WEIGHTS.md): a Claude first-party subsidy is rescaled from
 // the sample's token mix to each cost metric's mix only when every quota-weight cell the row uses
@@ -926,11 +927,14 @@ function mergeAaApiVariants(aaVariantsByBase, apiModels, aaByNorm, fetchedDate =
 
 /**
  * Fetch every page of the AA free models endpoint. Retries 429 / 5xx / network errors with backoff
- * (Retry-After when given). The key goes only into the request header.
+ * (Retry-After when given). A 429 whose Retry-After or reset is more than a minute away fails at once:
+ * the key's window is 24 hours, so a retry only spends quota. `onRate` receives the rate-limit state
+ * of every response that carries it (scripts/aa-snapshot.mjs stores it). The key goes only into the
+ * request header.
  */
 async function fetchAaApiModels(
   apiKey,
-  { fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), maxRetries = 4, maxPages = 50, baseUrl = SOURCES.aaApi } = {}
+  { fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), maxRetries = 4, maxPages = 50, baseUrl = SOURCES.aaApi, onRate = null } = {}
 ) {
   if (!apiKey) throw new Error("AA_API_KEY not set");
   const data = [];
@@ -955,10 +959,18 @@ async function fetchAaApiModels(
       } finally {
         clearTimeout(timer);
       }
+      const rate = res ? AAS.rateFromHeaders(res.headers, res.status) : null;
+      if (rate && onRate) onRate(rate);
       if (json) break;
-      const retryable = Boolean(netErr) || res.status === 429 || res.status >= 500;
+      const waitMs = rate?.resetAt ? Date.parse(rate.resetAt) - Date.now() : 0;
+      const longWait = res?.status === 429 && (waitMs > 60000 || rate?.remaining === 0);
+      const retryable = !longWait && (Boolean(netErr) || res.status === 429 || res.status >= 500);
       if (!retryable || attempt >= maxRetries) {
-        throw new Error(netErr ? `${netErr.message} for ${url}` : `HTTP ${res.status} for ${url}`);
+        const reset = res?.status === 429 && rate?.resetAt ? ` (rate limit ${rate.remaining ?? "?"}/${rate.limit ?? "?"} left, resets ${rate.resetAt})` : "";
+        const err = new Error(netErr ? `${netErr.message} for ${url}` : `HTTP ${res.status} for ${url}${reset}`);
+        err.status = res?.status ?? null;
+        err.rate = rate;
+        throw err;
       }
       const retryAfter = Number(res?.headers?.get?.("retry-after"));
       await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 60000) : 1000 * 2 ** attempt);
@@ -3000,7 +3012,7 @@ async function fetchText(url, headers = {}) {
   return (await fetchBuffer(url, headers)).toString("utf8");
 }
 
-export async function refreshData({ fromLocal = false, silent = false } = {}) {
+export async function refreshData({ fromLocal = false, silent = false, refreshAa = false, noAaFetch = false } = {}) {
   const log = (...args) => {
     if (!silent) console.log("[refresh]", ...args);
   };
@@ -3043,6 +3055,11 @@ export async function refreshData({ fromLocal = false, silent = false } = {}) {
       pages: 0,
       tier: null,
       intelligenceIndexVersion: null,
+      cached: false,
+      ageHours: null,
+      snapshotPath: path.relative(ROOT_DIR, AAS.SNAPSHOT_PATH),
+      fetchReason: null,
+      rateLimit: null,
       error: null,
     },
     openRouter: {
@@ -3147,7 +3164,11 @@ export async function refreshData({ fromLocal = false, silent = false } = {}) {
     if (fs.existsSync("/tmp/aa_coding_agents.html")) aaAgentsHtml = fs.readFileSync("/tmp/aa_coding_agents.html", "utf8");
     if (fs.existsSync("/tmp/cursorbench.html")) cursorBenchHtml = fs.readFileSync("/tmp/cursorbench.html", "utf8");
     if (fs.existsSync("/tmp/aa_api_models.json")) aaApiJson = JSON.parse(fs.readFileSync("/tmp/aa_api_models.json", "utf8"));
-    else sourceStatus.aaApi.error = "No /tmp/aa_api_models.json";
+    else {
+      const aa = await AAS.loadAaApi({ apiKey: "", noFetch: true });
+      aaApiJson = aa.json;
+      Object.assign(sourceStatus.aaApi, aa.status);
+    }
   } else {
     const tasks = [
       fetchText(SOURCES.feiPointsCsv)
@@ -3194,15 +3215,12 @@ export async function refreshData({ fromLocal = false, silent = false } = {}) {
         .catch((err) => { sourceStatus.cursorBench.error = err.message; }),
     ];
 
-    if (process.env.AA_API_KEY) {
-      tasks.push(
-        fetchAaApiModels(process.env.AA_API_KEY)
-          .then((j) => { aaApiJson = j; })
-          .catch((err) => { sourceStatus.aaApi.error = err.message; })
-      );
-    } else {
-      sourceStatus.aaApi.error = "AA_API_KEY not set";
-    }
+    // Snapshot first, live only when due (scripts/aa-snapshot.mjs); every failure falls back to the snapshot.
+    tasks.push(
+      AAS.loadAaApi({ apiKey: process.env.AA_API_KEY || "", fetchModels: fetchAaApiModels, forceRefresh: refreshAa, noFetch: noAaFetch, log })
+        .then((aa) => { aaApiJson = aa.json; Object.assign(sourceStatus.aaApi, aa.status); })
+        .catch((err) => { sourceStatus.aaApi.error = err.message; })
+    );
 
     await Promise.all(tasks);
   }
@@ -3231,14 +3249,14 @@ export async function refreshData({ fromLocal = false, silent = false } = {}) {
       if (!aaApiModels.length) throw new Error("API returned 0 models");
       Object.assign(sourceStatus.aaApi, {
         ok: true,
-        fetchedAt: nowIso,
+        fetchedAt: sourceStatus.aaApi.fetchedAt || nowIso,
         modelCount: aaApiModels.length,
         pages: aaApiJson.pages ?? null,
         tier: aaApiJson.tier ?? null,
         intelligenceIndexVersion: aaApiJson.intelligence_index_version ?? null,
-        error: null,
       });
-      log(`Fetched ${aaApiModels.length} model×level records from the Artificial Analysis API (${aaApiJson.pages} page(s), tier ${aaApiJson.tier})`);
+      const s = sourceStatus.aaApi;
+      log(`${s.cached ? `Read ${aaApiModels.length} model×level records from the AA API snapshot (${s.fetchedAt}, ${s.ageHours} h old${s.error ? `; ${s.error}` : ""})` : `Fetched ${aaApiModels.length} model×level records from the Artificial Analysis API`} (${aaApiJson.pages} page(s), tier ${aaApiJson.tier})`);
     } catch (err) {
       aaApiModels = [];
       sourceStatus.aaApi.error = err.message;
@@ -3450,7 +3468,7 @@ export async function refreshData({ fromLocal = false, silent = false } = {}) {
   // AA API wins per model × level for Intelligence Index, cost per task, capability indices, prices and speed.
   let aaApiMerge = { stats: null, replaced: [] };
   if (aaApiModels.length) {
-    aaApiMerge = mergeAaApiVariants(aaVariantsByBase, aaApiModels, aaByNorm, nowIso.slice(0, 10));
+    aaApiMerge = mergeAaApiVariants(aaVariantsByBase, aaApiModels, aaByNorm, sourceStatus.aaApi.fetchedAt.slice(0, 10));
     const s = aaApiMerge.stats;
     log(
       `AA API: ${s.variantsFromApi} model×level variant(s) (${s.matchedExisting} replace Fei2411/Priors values, ` +
@@ -5333,7 +5351,9 @@ export { parseAaApiLevel, parseAaApiModels, mergeAaApiVariants, fetchAaApiModels
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const fromLocal = process.argv.includes("--from-local");
-  refreshData({ fromLocal }).catch((err) => {
+  const refreshAa = process.argv.includes("--refresh-aa");
+  const noAaFetch = process.argv.includes("--no-aa-fetch");
+  refreshData({ fromLocal, refreshAa, noAaFetch }).catch((err) => {
     console.error("[refresh] Fatal error:", err);
     process.exit(1);
   });

@@ -198,7 +198,8 @@ test("Intelligence Index uses the newest AA observation per model+effort", () =>
     const fetched = dataset.sources.aaApi.fetchedAt.slice(0, 10);
     for (const v of fresh.apiVariants) {
       assert.equal(v.keptDate, fetched, `${v.key}: API value date ${v.keptDate} is not the fetch date ${fetched}`);
-      if (v.droppedDate) assert.ok(v.keptDate >= v.droppedDate, `${v.key}: API value older than the ${v.droppedSource} one it replaced`);
+      // A cached snapshot (≤ 48 h, see check-alerts) may predate Priors' snapshot stamp; Priors mirrors AA, so the API still wins.
+      if (v.droppedDate && !dataset.sources.aaApi.cached) assert.ok(v.keptDate >= v.droppedDate, `${v.key}: API value older than the ${v.droppedSource} one it replaced`);
     }
   } else {
     assert.equal(fresh.apiVariants.length, 0, "AA API failed but API values are listed");
@@ -259,7 +260,9 @@ test("sources.aaApi: shape and status", () => {
     assert.equal(s.tier, "free");
     assert.ok(s.intelligenceIndexVersion != null, "intelligenceIndexVersion missing");
     assert.ok(!Number.isNaN(Date.parse(s.fetchedAt)), "fetchedAt is not a date");
-    assert.equal(s.error, null);
+    assert.equal(typeof s.cached, "boolean");
+    if (s.cached) assert.ok(s.ageHours >= 0, `cached without ageHours (${s.ageHours})`);
+    else assert.equal(s.error, null);
   } else {
     assert.ok(s.error, "failed without an error");
     assert.equal(s.modelCount, 0);
@@ -426,6 +429,146 @@ test("AA API client: all pages, retries 429/5xx, stops on 403, key only in the h
   assert.ok(!/test-key/.test(denied.out.message), "error message leaks the key");
   assert.ok(exhausted.out instanceof Error && exhausted.calls.length === 5);
   assert.ok(noKey instanceof Error && /AA_API_KEY not set/.test(noKey.message));
+});
+
+// AA API snapshot and fetch policy (scripts/aa-snapshot.mjs): fake fetch, temp files, no network.
+const AAS = await import("./aa-snapshot.mjs");
+const CA = await import("./check-alerts.mjs");
+const AA_NOW = new Date("2026-11-28T12:00:00Z");
+const hoursAgo = (h) => new Date(AA_NOW.getTime() - h * 3600e3).toISOString();
+const aaFixtureJson = () => ({ tier: "free", intelligence_index_version: 5, pages: 2, data: aaFixtureItems() });
+const aaPolicyRun = async ({ snapAgeH = null, rate = null, eventName = "push", force = false, key = "test-key", script = null } = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aa-snap-"));
+  const snapshotPath = path.join(dir, "models-free.json.gz");
+  const ratePath = path.join(dir, "rate.json");
+  if (snapAgeH != null) AAS.writeSnapshot(aaFixtureJson(), hoursAgo(snapAgeH), snapshotPath);
+  if (rate) AAS.writeRate(rate, ratePath);
+  const calls = [];
+  const logs = [];
+  // Default script: both fixture pages with rate headers (90 left after page 1, 89 after page 2).
+  const steps = script ? [...script] : [{ body: aaP1, remaining: 90 }, { body: aaP2, remaining: 89 }];
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, key: opts.headers["x-api-key"] });
+    const st = steps.shift();
+    const h = { "x-ratelimit-limit": "100", ...(st.remaining != null ? { "x-ratelimit-remaining": String(st.remaining), "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 3 * 3600) } : {}), ...(st.retryAfter ? { "retry-after": String(st.retryAfter) } : {}) };
+    const headers = { get: (k) => h[k.toLowerCase()] ?? null };
+    if (st.status) return { ok: false, status: st.status, headers };
+    return { ok: true, status: 200, headers, json: async () => structuredClone(st.body) };
+  };
+  const out = await AAS.loadAaApi({
+    apiKey: key, fetchModels: RD.fetchAaApiModels, fetchOpts: { fetchImpl, sleep: async () => {} },
+    eventName, forceRefresh: force, now: AA_NOW, snapshotPath, ratePath, log: (m) => logs.push(m),
+  });
+  const res = { out, calls, logs, snap: AAS.readSnapshot(snapshotPath), rate: AAS.readRate(ratePath), rateText: fs.existsSync(ratePath) ? fs.readFileSync(ratePath, "utf8") : "" };
+  fs.rmSync(dir, { recursive: true, force: true });
+  return res;
+};
+const aaSourceFrom = (r) => ({ name: "Artificial Analysis API (free tier)", url: AA_FREE_URL, ok: Boolean(r.out.json), modelCount: r.out.json ? RD.parseAaApiModels(r.out.json).length : 0, ...r.out.status });
+const aaPolicy = {
+  fresh: await aaPolicyRun({ snapAgeH: 2 }),
+  scheduled: await aaPolicyRun({ snapAgeH: 2, eventName: "schedule" }),
+  forced: await aaPolicyRun({ snapAgeH: 1, force: true }),
+  stale: await aaPolicyRun({ snapAgeH: 7 }),
+  none: await aaPolicyRun({}),
+  limited: await aaPolicyRun({ snapAgeH: 10, script: [{ status: 429, remaining: 0, retryAfter: 3 * 3600 }] }),
+  lowSkip: await aaPolicyRun({ snapAgeH: 10, eventName: "schedule", rate: { checkedAt: hoursAgo(1), status: 200, limit: 100, remaining: 5, resetAt: hoursAgo(-3) } }),
+  lowExpired: await aaPolicyRun({ snapAgeH: 10, rate: { checkedAt: hoursAgo(30), status: 200, limit: 100, remaining: 2, resetAt: hoursAgo(6) } }),
+  enough: await aaPolicyRun({ snapAgeH: 10, rate: { checkedAt: hoursAgo(1), status: 200, limit: 100, remaining: 8, resetAt: hoursAgo(-3) } }),
+  down: await aaPolicyRun({ snapAgeH: 30, script: [{ status: 503 }, { status: 503 }, { status: 503 }, { status: 503 }, { status: 503 }] }),
+  downNoSnap: await aaPolicyRun({ script: [{ status: 403 }] }),
+  noKey: await aaPolicyRun({ snapAgeH: 10, key: "" }),
+};
+
+test("AA snapshot: fresh snapshot is used without a request", () => {
+  const { out, calls } = aaPolicy.fresh;
+  assert.equal(calls.length, 0);
+  assert.equal(out.status.cached, true);
+  assert.equal(out.status.ageHours, 2);
+  assert.equal(out.status.error, null);
+  assert.equal(out.json.data.length, aaFixtureItems().length);
+  assert.ok(RD.parseAaApiModels(out.json).length > 0, "snapshot does not parse as API data");
+  assert.deepEqual(CA.sourceFailures({ aaApi: aaSourceFrom(aaPolicy.fresh) }), []);
+});
+
+test("AA snapshot: live fetch on schedule, --refresh-aa, stale (> 6 h) or missing snapshot", () => {
+  for (const [name, r, reason] of [["scheduled", aaPolicy.scheduled, "scheduled"], ["forced", aaPolicy.forced, "forced"], ["stale", aaPolicy.stale, "stale"], ["none", aaPolicy.none, "no-snapshot"], ["lowExpired", aaPolicy.lowExpired, "stale"], ["enough", aaPolicy.enough, "stale"]]) {
+    assert.equal(r.calls.length, 2, `${name}: ${r.calls.length} requests`);
+    assert.equal(r.out.status.fetchReason, reason, name);
+    assert.equal(r.out.status.cached, false, name);
+    assert.equal(r.out.status.fetchedAt, AA_NOW.toISOString(), name);
+    assert.equal(r.snap?.fetchedAt, AA_NOW.toISOString(), `${name}: snapshot not rewritten`);
+    assert.equal(r.snap.data.length, aaP1.data.length + aaP2.data.length);
+    assert.equal(r.snap.pages, 2);
+    assert.equal(r.rate?.remaining, 89, `${name}: rate.json not updated`);
+    assert.ok(r.calls.every((c) => c.key === "test-key" && !c.url.includes("test-key")));
+  }
+});
+
+test("AA snapshot: 429 falls back to the snapshot, one request, not a failure", () => {
+  const r = aaPolicy.limited;
+  assert.equal(r.calls.length, 1, "a 429 with a 3 h Retry-After must not be retried");
+  assert.equal(r.out.status.cached, true);
+  assert.equal(r.out.status.ageHours, 10);
+  assert.match(r.out.status.error, /HTTP 429/);
+  assert.equal(r.rate?.remaining, 0);
+  assert.equal(r.rate?.status, 429);
+  assert.ok(Date.parse(r.rate.resetAt) > Date.now(), "resetAt not in the future");
+  assert.equal(r.snap.fetchedAt, hoursAgo(10), "failed fetch must not touch the snapshot");
+  assert.deepEqual(CA.sourceFailures({ aaApi: aaSourceFrom(r) }), []);
+  // Any other failure: same fallback
+  assert.equal(aaPolicy.down.calls.length, 5);
+  assert.equal(aaPolicy.down.out.status.cached, true);
+  assert.match(aaPolicy.down.out.status.error, /HTTP 503/);
+  assert.deepEqual(CA.sourceFailures({ aaApi: aaSourceFrom(aaPolicy.down) }), []);
+  assert.equal(aaPolicy.noKey.calls.length, 0);
+  assert.equal(aaPolicy.noKey.out.status.cached, true);
+  assert.match(aaPolicy.noKey.out.status.error, /AA_API_KEY not set/);
+  for (const x of Object.values(aaPolicy)) {
+    assert.ok(!JSON.stringify(x.out.status).includes("test-key") && !x.logs.join("\n").includes("test-key") && !x.rateText.includes("test-key"), "key leaked into status, log or rate.json");
+  }
+});
+
+test("AA snapshot: low X-RateLimit-Remaining before the reset skips the fetch", () => {
+  const r = aaPolicy.lowSkip;
+  assert.equal(r.calls.length, 0, "5 left < 2 pages + 4 margin: must skip");
+  assert.equal(r.out.status.fetchReason, "rate-limit");
+  assert.equal(r.out.status.cached, true);
+  assert.match(r.out.status.error, /Rate limit: 5 of 100/);
+  const d = (rem, resetH) => AAS.decideAaFetch({ snapshot: { fetchedAt: hoursAgo(10), pages: 4 }, rate: { remaining: rem, resetAt: hoursAgo(-resetH) }, hasKey: true, now: AA_NOW });
+  assert.equal(d(7, 3).fetch, false, "4 pages + 4 margin = 8 needed");
+  assert.equal(d(8, 3).fetch, true);
+  assert.equal(d(0, -1).fetch, true, "reset already passed");
+});
+
+test("AA snapshot: stale (> 48 h) or missing snapshot alerts; data alert auto-closes when fresh", () => {
+  const ok = aaSourceFrom(aaPolicy.fresh);
+  assert.equal(AAS.aaApiAlert(ok), null);
+  assert.equal(AAS.aaApiAlert({ ...ok, ageHours: 47.9 }), null);
+  assert.match(AAS.aaApiAlert({ ...ok, ageHours: 48.1, error: "HTTP 429 for x" }), /48\.1 h old.*HTTP 429/);
+  const stale = CA.sourceFailures({ aaApi: { ...ok, ageHours: 60 } });
+  assert.equal(stale.length, 1);
+  assert.equal(stale[0].url, AA_FREE_URL);
+  const missing = aaSourceFrom(aaPolicy.downNoSnap);
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /HTTP 403/);
+  assert.equal(CA.sourceFailures({ aaApi: missing }).length, 1);
+  assert.equal(CA.sourceFailures({ aaApi: aaSourceFrom(aaPolicy.none) }).length, 0, "a live fetch is healthy");
+  assert.equal(CA.sourceFailures({ aaApi: { ...ok, cached: false, ageHours: 0 }, fei2411: { ok: true, rowCount: 5 } }).length, 0);
+});
+
+test("AA snapshot: committed snapshot exists, parses and is wired into the build and the CI commit", () => {
+  assert.ok(fs.existsSync(AAS.SNAPSHOT_PATH), "data/aa-api/models-free.json.gz missing");
+  const snap = AAS.readSnapshot();
+  assert.ok(snap, "committed snapshot does not parse");
+  for (const k of ["fetchedAt", "tier", "intelligenceIndexVersion", "pages", "data"]) assert.ok(k in snap, `snapshot.${k} missing`);
+  assert.equal(snap.tier, "free");
+  assert.ok(snap.pages >= 1 && snap.data.length >= 100, `${snap.data.length} models over ${snap.pages} pages`);
+  assert.ok(!Number.isNaN(Date.parse(snap.fetchedAt)));
+  assert.ok(RD.parseAaApiModels(AAS.snapshotAsApiJson(snap)).length > 0);
+  if (fs.existsSync(AAS.RATE_PATH)) assert.ok(AAS.readRate(), "data/aa-api/rate.json does not parse");
+  assert.ok(workflowYml.includes("data/aa-api/models-free.json.gz") && workflowYml.includes("data/aa-api/rate.json"), "deploy.yml does not commit the AA snapshot");
+  const s = dataset.sources?.aaApi;
+  if (s?.ok && s.cached) assert.equal(s.fetchedAt, snap.fetchedAt, "combined.json was built from another snapshot");
 });
 
 test("Dead AA v2 data URL is gone", () => {
