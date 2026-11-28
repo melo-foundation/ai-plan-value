@@ -1,4 +1,4 @@
-# Harness quota kit (Gemini CLI, Grok Build, Factory Droid, Kimi Code, Qwen Code, Mistral Vibe, Muse Code, Cursor, Devin)
+# Harness quota kit (Antigravity CLI, Gemini CLI, Grok Build, Factory Droid, Kimi Code, Qwen Code, Mistral Vibe, Muse Code, Cursor, Devin)
 
 Measures the API dollars behind each percentage point of a subscription's usage meter by running the vendor's coding CLI on the Codex kit's fixed workload. It also gives the plan's monthly API value and subsidy multiple.
 
@@ -25,10 +25,28 @@ Use your `--harness` and `--plan` from the tables below, plus the Required input
 
 "Unverified" means not found in the vendor's docs or source.
 
+| | Antigravity CLI |
+|---|---|
+| Status | Untested |
+| `--harness` | `antigravity` |
+| Plans (`--plan`) | `Google AI Pro`, `Google AI Ultra 5x`, `Google AI Ultra 20x` |
+| Install | `curl -fsSL https://antigravity.google/cli/install.sh \| bash`; Linux: unprivileged user namespaces on |
+| Login | run `agy`, sign in with Google |
+| Command | `node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro"` |
+| Headless | `agy -p … --output-format stream-json` |
+| Model (`--model`) | `gemini-4-neon` (default), `gemini-4-hydrogen`, `gemini-4-carbon`; `agy models` lists the rest |
+| Effort (`--effort`) | `low`, `medium`, `high` (default), `xhigh`, `max`; per model |
+| Meter | % of the weekly Gemini Models limit; the subsidy uses weekly × 4; the 5-hour limit is read and reported |
+| Meter mode | automatic (default): `agy -p "/usage" --output-format json` (documented command, undocumented JSON fields); fallback: a running local language server's `RetrieveUserQuotaSummary` (undocumented); `--manual` to type readings |
+| Where to read it (manual) | `/usage` in an interactive `agy` session: Gemini Models, Weekly Limit Remaining (% left) |
+| Tokens | per call from the `stream-json` step usage; per task from the result usage when the steps do not add up; the requested model is recorded |
+| Sandbox | `--mode accept-edits` (edits inside the task folder only), `--sandbox`, `--settings` with `toolPermission: proceed-in-sandbox` (file form of `--settings` unverified) |
+| Run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run |
+
 | | Gemini CLI | Grok Build |
 |---|---|---|
 | Status | Untested | Untested |
-| Plans (`--plan`) | `Google AI Pro`, `Google AI Ultra 5x`, `Google AI Ultra 20x` | `SuperGrok Lite`, `SuperGrok`, `SuperGrok Plus`, `SuperGrok Heavy`, `X Plus`, `X Ultra`, and the `, legacy` variants |
+| Plans (`--plan`) | `Google AI Pro`, `Google AI Ultra 5x`, `Google AI Ultra 20x`; Gemini CLI stopped serving these plans on 2026-06-18: use Antigravity CLI | `SuperGrok Lite`, `SuperGrok`, `SuperGrok Plus`, `SuperGrok Heavy`, `X Plus`, `X Ultra`, and the `, legacy` variants |
 | Install | `npm install -g @google/gemini-cli`, plus Docker or Podman on Linux | `curl -fsSL https://x.ai/cli/install.sh \| bash`, plus `bubblewrap` on Linux |
 | Login | run `gemini`, choose Sign in with Google | `grok login` (`grok login --device-auth` over SSH); subscription billing for a CLI login is unverified |
 | Command | `node kits/harness/scripts/harness-quota.mjs run --harness gemini --plan "Google AI Pro"` | `node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok"` |
@@ -105,9 +123,9 @@ Never print, log or store my keys.
 
 Check the setup; it must end with `ok`:
 
-    node kits/harness/scripts/harness-quota.mjs check --harness gemini --plan "Google AI Pro"
+    node kits/harness/scripts/harness-quota.mjs check --harness antigravity --plan "Google AI Pro"
 
-Add `--auto-meter` to `check` to test the automatic meter; it makes no model call.
+Add `--auto-meter` to `check` to test the automatic meter (Antigravity CLI: on by default); it makes no model call.
 
 Qwen Code automatic meter: `npm install -g bailian-cli`, then `bl auth login --console` with the account that holds the plan.
 
@@ -117,7 +135,7 @@ Run the kit's tests:
 
 Print the commands without spending quota:
 
-    node kits/harness/scripts/harness-quota.mjs run --harness gemini --plan "Google AI Pro" --dry-run
+    node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro" --dry-run
 
 List the plans with fee and site multiple:
 
@@ -133,7 +151,7 @@ Run the command from the table, with a tag:
 
 The run stops when the 95% interval of API $ per meter point is within ±10% of the estimate (3 meter steps or more), or after +5 points of the plan's meter since the start. A run stopped by the 5-point cap carries the `low_precision` flag.
 
-Gemini CLI: run inside one day.
+Gemini CLI: run inside one day. Antigravity CLI: close the Antigravity app and every other `agy` session.
 
 Cursor CLI: close the Cursor editor too. Muse Code: no image or 3D generation on the account. Devin: no other sessions, Devin CLI or Devin Desktop on the account.
 
@@ -148,7 +166,7 @@ The kit asks for the meter before the run, after 5 minutes idle, after every tas
 | `skip` | no reading this time |
 | `stop` | end the run here |
 
-Gemini CLI: open `gemini` in a second terminal when asked, type `/stats model`, then exit it. Factory Droid and Kimi Code: the same with `droid` and `/limits`, `kimi` and `/usage`.
+Antigravity CLI (`--manual`): open `agy` in a second terminal when asked, type `/usage`, read Gemini Models, Weekly Limit Remaining, type it as `63% left`, then exit it. Gemini CLI: the same with `gemini` and `/stats model`. Factory Droid and Kimi Code: the same with `droid` and `/limits`, `kimi` and `/usage`.
 
 Muse Code: run `muse usage` in a second terminal when asked and type the weekly %.
 
@@ -172,7 +190,9 @@ Paste mode (default): the kit prints each task between `==== task … ====` line
 
 ### Automatic readings
 
-With `--auto-meter` the kit reads the meter after every task; Kimi Code, Qwen Code and Muse Code also read the 5-hour meter and report it in the result. If a reading fails, it prints `auto meter failed: <reason>; switching to manual` and asks for manual readings from then on.
+With `--auto-meter` (Antigravity CLI: by default) the kit reads the meter after every task; Antigravity CLI, Kimi Code, Qwen Code and Muse Code also read the 5-hour meter and report it in the result. If a reading fails, it prints `auto meter failed: <reason>; switching to manual` and asks for manual readings from then on.
+
+Antigravity CLI: if the weekly and 5-hour readings stay the same while the run spends 4× the API $ that 0.1 point should cost at the site's rate (at least $1; $5 when the site has no rate), the kit prints `auto meter failed: the weekly meter stayed at …; switching to manual`, asks for one reading, and fits only the readings from there. The result carries `meter_stuck`.
 
 Press `Ctrl-C` once to stop after the current task, give the final reading and analyse; press it again to quit at once.
 
@@ -221,6 +241,9 @@ The result file records `--contributor`, `--included-usd` and `--acu-usd` under 
 | `auto meter failed: MISTRAL_API_KEY is not set`, `HTTP 403` | export `MISTRAL_API_KEY` with a key that has `see_org_inference_usage`, or type the readings |
 | `meter at N%: +5 pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |
 | `auto meter failed: …` | type the readings by hand; send the message with your result |
+| `auto meter failed: agy -p /usage exited 2` | sign in to `agy` with Google, not a `GEMINI_API_KEY` |
+| `auto meter failed: the weekly meter stayed at …` | type the readings; send the result with `meter_stuck` |
+| `check`: `unprivileged user namespaces are off` | run the `sysctl` it prints, or pass `--force` (shell commands then ask and are denied) |
 | `run <tag> exists` | pick another `--tag` |
 | `no aaPricing for <model>` | pick a `--model` the site prices |
 | `first task made no calls`, `3 failed tasks in a row` | send the `stderr` lines with your result |
@@ -244,23 +267,25 @@ The result file records `--contributor`, `--included-usd` and `--acu-usd` under 
 
 | Option | Values | Default |
 |---|---|---|
-| `--harness` | `gemini`, `grok`, `factory`, `kimi`, `qwen`, `mistral` | none |
+| `--harness` | `antigravity`, `gemini`, `grok`, `factory`, `kimi`, `qwen`, `mistral` | none |
 | `--plan` | a plan from the table | none |
 | `--model` | harness model id | per harness |
-| `--effort` | Grok Build, Factory Droid, Mistral Vibe: see the tables | `medium`; Mistral `default` |
-| `--auto-meter` | on / off | off |
+| `--effort` | Antigravity CLI, Grok Build, Factory Droid, Mistral Vibe: see the tables | `medium`; Antigravity `high`; Mistral `default` |
+| `--auto-meter` | on / off | off; Antigravity CLI on |
+| `--manual` | on / off | off |
+| `--agy-ls-port` | Antigravity CLI: port of a running language server | from the server's command line |
 | `--every` | tasks between manual readings | 1; Cursor 5 |
 | `--precision` | 95% half-width ÷ estimate to stop at | 0.1 |
 | `--max-pct` | meter points since the start to stop at | 5 |
 | `--ceiling-pct` | meter % never passed | 85 |
-| `--window` | Gemini `daily`; Grok `weekly`, `monthly`; Factory `7d`, `30d`, `5h`; Kimi and Qwen `monthly`, `weekly`, `5h`; Mistral `monthly` | Gemini `daily`, Grok `weekly`, Factory `7d`, others `monthly` |
+| `--window` | Antigravity `weekly`; Gemini `daily`; Grok `weekly`, `monthly`; Factory `7d`, `30d`, `5h`; Kimi and Qwen `monthly`, `weekly`, `5h`; Mistral `monthly` | Antigravity and Grok `weekly`, Gemini `daily`, Factory `7d`, others `monthly` |
 | `--idle-min` | minutes | 5 |
 | `--task-timeout-min` | minutes | 25 |
 | `--max-tasks` | tasks | 200 |
 | `--meter-timeout-s` | seconds per automatic reading | 90 |
 | `--arm` | `A` (coding tasks), `B` (low-cache prompts) | `A` |
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<harness>-<arm>` |
-| `--bin` | path | `gemini`, `grok`, `droid`, `kimi`, `qwen`, `vibe` |
+| `--bin` | path | `agy`, `gemini`, `grok`, `droid`, `kimi`, `qwen`, `vibe` |
 | `--gemini-sandbox` | `docker`, `podman`, `sandbox-exec` | Docker, then Podman; `sandbox-exec` on macOS |
 | `--qwen-sandbox` | `docker`, `podman`, `sandbox-exec` | Docker, then Podman; `sandbox-exec` on macOS |
 | `--bl` | path to `bl` (Qwen Code automatic meter) | `bl` |
