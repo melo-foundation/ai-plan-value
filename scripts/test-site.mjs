@@ -10,6 +10,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
@@ -98,7 +99,7 @@ test("Coding Agent Index joins only exact agent/model/effort matches with sane v
   const PINNED = {
     "Claude Code / Web": "claude-code",
     "Codex / Web": "codex",
-    "Gemini CLI / Web": "antigravity-cli",
+    "Antigravity CLI / Web": "antigravity-cli",
     "Le Chat / Vibe": "mistral-vibe",
     "Grok Web / App": "grok-build",
     "OpenCode / API": "opencode",
@@ -2470,6 +2471,21 @@ test("Source-disagreement lines are never shown on the site", () => {
   assert.match(text, /2 accounts/);
 });
 
+test("Every kit README has a copy-this-prompt block that stops before a full run on the measured plan", () => {
+  for (const rel of ["kits/README.md", "kits/codex/README.md", "kits/api-plan/README.md", "kits/harness/README.md", "kits/claude-code/README.md"]) {
+    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.match(md, /Or paste this into an AI coding tool:/, rel);
+    assert.match(md, /If it is the plan being measured, stop and give me the full-run command/, rel);
+    assert.match(md, /Never print, log or store my keys\./, rel);
+  }
+});
+
+test("No committed file contains merge conflict markers", () => {
+  const files = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => /\.(md|mjs|js|json|yml|html|css)$/.test(f));
+  const bad = files.filter((f) => /^(<{7}|>{7}) /m.test(fs.readFileSync(path.join(ROOT, f), "utf8")));
+  assert.deepEqual(bad, [], `conflict markers in ${bad.join(", ")}`);
+});
+
 test("Chart model names are never cut off with an ellipsis", () => {
   for (const r of cssRules) {
     if (!r.selectors.some((x) => /^\.bar-model$/.test(x))) continue;
@@ -2979,7 +2995,7 @@ test("Own measurement: public JSON carries no identifying fields", () => {
 
 test("Methodology names our ChatGPT Plus measurement and links the kit", () => {
   const dlg = html.match(/<dialog id="methodDialog"[\s\S]*?<\/dialog>/)?.[0] || "";
-  assert.ok(/ChatGPT Plus with GPT-6\.2 Sol, which we measured ourselves/.test(dlg), "Methodology lacks the measurement sentence");
+  assert.ok(/Subsidies: Real API Pricing, Priors and <span id="methodOwnMeasurement">our own measurements<\/span>/.test(dlg), "Methodology lacks the measurement sentence");
   assert.ok(
     dlg.includes('Have some spare inference this week? Consider contributing by using our <a href="https://github.com/melo-foundation/ai-plan-value/tree/main/kits" target="_blank" rel="noopener noreferrer">subsidy measuring kit</a>.'),
     "Methodology lacks the kit line"
@@ -3058,10 +3074,29 @@ test("Most needed: every plan with a disagreement fail is listed with its model"
   const chainOf = new Map(Object.entries(dataset.stats.chains).map(([k, v]) => [k, v.entity]));
   for (const c of fails) {
     const e = entries.find((x) => MN.isDefaultVisible(x) && chainOf.get(x.rel?.chain) === c.flagged);
+    if (e?.discontinued) continue; // leaving the plan: excluded from the list on purpose
     const plan = MN.planGroup(e ? e.plan : c.q || c.p);
     const r = byPlan.get(plan);
     assert.ok(r, `${plan} (flagged ${c.flagged}) missing from kits/NEEDED.md`);
     assert.match(r.why, /sources disagree/, `${plan}: no "sources disagree"`);
+  }
+});
+
+test("Models leaving a plan (data/discontinued.json) are one level lower, say so, and are left out of Most needed", () => {
+  const disc = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "discontinued.json"), "utf8")).items;
+  const md = fs.readFileSync(NEEDED_FILE, "utf8");
+  for (const d of disc) {
+    const rows = entries.filter((e) => new RegExp(d.plans).test(e.plan) && d.models.includes(e.baseModelId));
+    assert.ok(rows.length > 0, `no rows for ${d.models.join(", ")}`);
+    for (const e of rows) {
+      assert.ok(e.discontinued, `${e.id} not marked`);
+      assert.ok(chains[e.rel.chain].lines.some((l) => /discontinued on/.test(l)), `${e.id} has no discontinued line`);
+      assert.notEqual(e.rel.level, "high", `${e.id} still high`);
+    }
+    for (const m of d.models) {
+      const name = rows.find((e) => e.baseModelId === m)?.modelDisplay?.replace(/\s*\(.*$/, "");
+      if (name) assert.ok(!md.split("\n").some((l) => /^\| \d+ \| Google AI/.test(l) && l.includes(`| ${name} |`)), `${name} still the model to measure first`);
+    }
   }
 });
 
@@ -3217,7 +3252,8 @@ test("smoke: every kit README starts with the smoke check and states its cost", 
     const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
     const at = md.indexOf(LINE);
     assert.ok(at > 0, `${rel}: no smoke line`);
-    assert.ok(at < md.indexOf("\n## "), `${rel}: smoke line is not before the first section`);
+    const firstSection = md.indexOf("\n## ");
+    assert.ok(firstSection === -1 || at < firstSection, `${rel}: smoke line is not before the first section`);
     if (cmd) assert.ok(md.slice(at, at + 400).includes(cmd), `${rel}: no ${cmd} after the smoke line`);
   }
 });

@@ -83,7 +83,9 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   // readings with a raw ratio-or-% value (Qwen's bl meter): the range across the run decides the unit
   const scaled = (m.readings || []).map((r) => (r.scale ? { used: r.pct, raw: r.raw, scale: r.scale } : null));
   const rescaled = reconcileBailian(scaled);
-  const readings = (m.readings || []).map((r, i) => ({ ts: Date.parse(r.ts), pct: scaled[i] ? scaled[i].used : r.pct, usd: cum[Math.min(r.tasksDone, cum.length - 1)], resetsAt: r.resetsAt ?? null, mode: r.mode }));
+  const all = (m.readings || []).map((r, i) => ({ ts: Date.parse(r.ts), pct: scaled[i] ? scaled[i].used : r.pct, usd: cum[Math.min(r.tasksDone, cum.length - 1)], resetsAt: r.resetsAt ?? null, mode: r.mode, done: r.tasksDone, ...(r.stale ? { stale: true } : {}) }));
+  // stale: automatic readings from a meter found stuck (lib/stuck.mjs); kept in the result, left out of the fit
+  const readings = all.filter((r) => !r.stale);
 
   if (acuMode) {
     if (!acu.read) flag("no_acus", "error", "no ACU readings recorded");
@@ -114,7 +116,7 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   const rule = m.stopRule || null;
   if (lowPrecisionDetail(rule) && (m.tasks || []).length) flag("low_precision", "warning", lowPrecisionDetail(rule));
 
-  const idle = idleMoves(m.idle, readings, win.readingStep || 0, win.usable ? win.usdPerPp.est : null);
+  const idle = idleMoves(m.idle, all.map((r) => (r.stale ? null : r)), win.readingStep || 0, win.usable ? win.usdPerPp.est : null);
   for (const it of idle) if (it.moved) flag("meter_moved_idle", "error", `meter moved ${it.before} → ${it.after} during idle check (${it.phase}); one step allows ${it.allowedPp}`);
   if (!(m.idle || []).length) flag("idle_missing", "warning", "no idle checks recorded");
   else for (const it of idle) if (!it.checked) flag("idle_unchecked", "warning", `idle check ${it.phase} has no comparable readings`);
@@ -124,7 +126,8 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   const extra = (m.readings || []).map((r) => r.extraUsed).filter((x) => x != null);
   if (extra.length > 1 && Math.max(...extra) > Math.min(...extra)) flag("on_demand", "error", "on-demand or extra credits were used during the run");
   if (m.concurrent) flag("concurrent_process", "warning", `${m.concurrent} other ${m.harness?.name ?? "harness"} process(es) running at start`);
-  if (m.meter?.switchedToManualAt) flag("meter_mode_switched", "info", "automatic meter failed; manual readings after that point");
+  if (m.meter?.stuck) flag("meter_stuck", "warning", `automatic meter stayed at ${m.meter.stuck.pct}% over $${Math.round(m.meter.stuck.usd * 100) / 100} of API usage; its ${m.meter.stuck.readings} readings are left out of the fit`);
+  else if (m.meter?.switchedToManualAt) flag("meter_mode_switched", "info", "automatic meter failed; manual readings after that point");
   const skipped = (m.skippedReadings || 0);
   if (skipped) flag("reading_skipped", "info", `${skipped} manual readings skipped`);
 
@@ -217,6 +220,7 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
       failedTasks: failed,
       calls: priced.calls,
       readings: readings.length,
+      staleReadings: all.length - readings.length,
       stopReason: m.stopReason ?? null,
     },
     prices: { model: m.siteModelId, unit: "USD per 1M tokens", input: price.input, cachedInput: price.cachedInput, output: price.output, cacheWrite: price.cacheWrite ?? null, cacheWriteBasis: Number.isFinite(price.cacheWrite) ? "cache-write price" : "input price (no cache-write price)", asOf: price.asOf, source: price.source },
@@ -225,7 +229,7 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
     usdShare: priced.usd.total > 0 ? { uncachedInput: priced.usd.uncachedInput / priced.usd.total, cachedInput: priced.usd.cachedInput / priced.usd.total, cacheWrite: priced.usd.cacheWrite / priced.usd.total, output: priced.usd.output / priced.usd.total } : null,
     models: Object.fromEntries(Object.entries(priced.byModel).map(([k, v]) => [k, { calls: v.calls, usd: v.usd }])),
     precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, fine: rule.fine ?? [], halfWidth: relHalfWidth(win) } : null,
-    readings: readings.map((r) => ({ ts: new Date(r.ts).toISOString(), pct: r.pct, usd: r.usd, mode: r.mode })),
+    readings: all.map((r) => ({ ts: new Date(r.ts).toISOString(), pct: r.pct, usd: r.usd, mode: r.mode, ...(r.stale ? { stale: true } : {}) })),
     fit: win,
     cycles: wholeCycles(m, readings, perMonth, fee),
     fineFit,
@@ -242,7 +246,7 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
 function wholeCycles(m, readings, perMonth, fee) {
   if (!(m.tasks || []).length || readings.length < 2) return null;
   const length = m.stopRule?.cycleLength ?? (String(m.arm || "A").toUpperCase() === "A" ? 20 : 1);
-  const points = readings.map((r, i) => ({ ts: r.ts, pct: r.pct, usd: r.usd, done: m.readings[i].tasksDone, resetsAt: r.resetsAt }));
+  const points = readings.map((r) => ({ ts: r.ts, pct: r.pct, usd: r.usd, done: r.done, resetsAt: r.resetsAt }));
   const c = cycleResult(points, { cycleLength: length });
   if (!c.usable || !perMonth || !fee?.usd || m.costUnit === "acu") return c;
   const mult = (x) => (100 * x * perMonth) / fee.usd;

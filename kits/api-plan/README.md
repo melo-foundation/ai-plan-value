@@ -58,12 +58,27 @@ If a 5-hour or session window reaches 95%, the run pauses until its reset and pr
 
 ## 1. Set up
 
-Download the kits (no git needed) and run every command from the folder:
+Download the kits and run every command from the folder:
 
     curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
     cd ai-plan-value-main
 
 Windows: `curl.exe -fsSLo kits.tar.gz https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz`, then `tar -xzf kits.tar.gz` and `cd ai-plan-value-main`. Browser: [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip).
+
+Or paste this into an AI coding tool:
+
+```text
+Measure my AI subscription with the AI Plan Value kit.
+Plan: <plan name, e.g. GLM Coding Pro>
+Tool on that plan: <e.g. an API key>
+Model: <model id, or "default">
+
+1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
+2. Read kits/api-plan/README.md and follow it exactly. Do not edit the kit's files.
+3. Run the smoke check for my plan. Show me the result and the issue link it prints.
+4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
+Never print, log or store my keys.
+```
 
 Set the key variable for your provider:
 

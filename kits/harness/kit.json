@@ -5,10 +5,24 @@
   "command": "node kits/harness/scripts/harness-quota.mjs",
   "harnesses": [
     {
+      "id": "antigravity",
+      "harness": "Antigravity CLI",
+      "plans": ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"],
+      "planTest": "^Google AI\\b",
+      "defaultModel": "gemini-4-neon",
+      "mode": "automatic",
+      "meter": "auto",
+      "autoMeter": "default: agy -p /usage (documented command, undocumented fields); language server fallback (undocumented)",
+      "unit": "% of the weekly Gemini Models limit",
+      "window": "weekly",
+      "windowsPerMonth": 4,
+      "fineWindow": "5h",
+      "tokens": "per call (stream-json step usage); per task (result usage) as fallback"
+    },
+    {
       "id": "gemini",
       "harness": "Gemini CLI",
       "plans": ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"],
-      "planTest": "^Google AI\\b",
       "defaultModel": "gemini-3.8-flash",
       "mode": "semi-manual",
       "meter": "manual",

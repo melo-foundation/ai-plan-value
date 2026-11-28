@@ -61,7 +61,7 @@ test("grok, --auto-meter through grok agent stdio: reading after every task, pla
   const res = s.result("ga");
   assert.equal(res.meter.mode, "auto");
   assert.ok(within(res.fit.usdPerPp.est, 3, 0.1) && res.fit.usdPerPp.ci95[0] <= 3 && 3 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
-  // a grok process from a test running in parallel can be seen at start (concurrent_process)
+  // clean apart from concurrent_process: a fake harness from another test file running in parallel
   assert.deepEqual(res.flags.filter((f) => f.severity !== "info" && f.code !== "concurrent_process").map((f) => f.code), [], JSON.stringify(res.flags));
   assertClean(s.resultText("ga"), s.root);
 });
@@ -152,8 +152,9 @@ test("gemini, --auto-meter through the installed CLI's core package (quota probe
   const res = s.result("ma");
   assert.equal(res.meter.mode, "auto");
   assert.ok(within(res.fit.usdPerPp.est, 0.3, 0.1) && res.fit.usdPerPp.ci95[0] <= 0.3 && 0.3 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
-  // the daily meter on the site's weekly basis is an upper bound: the only warning
-  assert.deepEqual(res.flags.filter((f) => f.severity !== "info").map((f) => f.code), ["window_converted"], JSON.stringify(res.flags));
+  // the daily meter on the site's weekly basis is an upper bound: the only warning besides
+  // concurrent_process (a fake harness from another test file running in parallel)
+  assert.deepEqual(res.flags.filter((f) => f.severity !== "info" && f.code !== "concurrent_process").map((f) => f.code), ["window_converted"], JSON.stringify(res.flags));
 });
 
 test("gemini, --auto-meter with no usable login falls back to manual; the error's token never reaches the result", async () => {

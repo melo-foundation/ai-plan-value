@@ -176,7 +176,8 @@ test("muse, --auto-meter through muse usage --json; per-call records; tier misma
   assert.equal(res.meter.mode, "auto");
   assert.ok(!codes(res).includes("tokens_per_task"));
   assert.ok(within(res.fit.usdPerPp.est, 3, 0.1) && res.fit.usdPerPp.ci95[0] <= 3 && 3 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
-  assert.equal(res.verdict, "clean", JSON.stringify(res.flags));
+  // clean apart from concurrent_process: a fake harness from another test file running in parallel
+  assert.deepEqual(res.flags.filter((f) => f.severity !== "info" && f.code !== "concurrent_process"), [], JSON.stringify(res.flags));
   const s2 = setup("muse-tier", "muse", "muse", 30);
   const r2 = await drive(["run", "--harness", "muse", "--plan", "Muse Code Power Usage", "--contributor", "on", "--bin", s2.bin, "--tag", "ut", "--auto-meter", "--max-pct", "3", ...common], { env: { ...s2.env, FAKE_TIER: "Muse Code Everyday Usage" }, meter: s2.meter });
   assert.equal(r2.code, 0, r2.stderr);

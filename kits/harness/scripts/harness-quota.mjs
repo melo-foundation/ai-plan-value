@@ -12,7 +12,9 @@
  *
  * Meter: manual by default (the kit asks for the dashboard value before the run, after every N
  * tasks and at the end); --auto-meter reads it through the adapter's undocumented route and falls
- * back to manual when that fails. Tokens per call or per task come from the harness's own logs or
+ * back to manual when that fails or when the reading stays flat while API $ accumulates
+ * (lib/stuck.mjs). Adapters with meter.autoDefault (antigravity) read automatically unless
+ * --manual or --auto-meter off. Tokens per call or per task come from the harness's own logs or
  * JSON output; API $ uses combined.json aaPricing; fees come from scripts/billing-periods.mjs.
  *
  * Each task runs in its own folder under ~/.cache/harness-quota-runs/<tag>/ with the harness's
@@ -36,6 +38,19 @@ import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/si
 import { hhmm, nowIso, otherProcesses, parseArgs, redact, sleep, splitJsonStream, sq, whichBin } from "./lib/util.mjs";
 import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../../codex/workload/tasks.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
+import { siteUsdPerPp, stuckMeter } from "./lib/stuck.mjs";
+
+/**
+ * Automatic meter wanted? --manual or --auto-meter off: no; --auto-meter: yes; neither: the
+ * adapter's default (meter.autoDefault, set where the route uses the CLI's own login and has
+ * held up; every other adapter stays manual unless asked).
+ */
+export function wantAuto(ad, a) {
+  if (a.manual) return false;
+  const v = a["auto-meter"];
+  if (v != null) return !["off", "false", "no", "0"].includes(String(v).toLowerCase());
+  return !!(ad.meter.auto && ad.meter.autoDefault);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 export const KIT_VERSION = "1.1.0";
@@ -146,8 +161,9 @@ async function cmdCheck(a) {
   for (const w of ad.preflight({ bin, a })) warn.push(w);
   log(`model ${s.model} → ${s.siteModelId} $${s.price.input} / $${s.price.cachedInput} / $${s.price.output} per 1M (input / cached / output), as of ${s.price.asOf}`);
   if (s.plan) log(`plan ${s.plan} · fee ${s.fee ? `$${s.fee.usd}` : "unknown"} · site ${s.siteRef ? `${s.siteRef.value}×` : "none"}`);
-  log(`meter ${a["auto-meter"] ? `auto (${ad.meter.auto?.route ?? "none"})` : "manual"} · ${ad.meter.unit} · window ${s.window}`);
-  if (a["auto-meter"]) {
+  const auto = wantAuto(ad, a);
+  log(`meter ${auto ? `auto (${ad.meter.auto?.route ?? "none"})` : "manual"} · ${ad.meter.unit} · window ${s.window}`);
+  if (auto) {
     if (!ad.meter.auto) warn.push(`${ad.name} has no automatic meter`);
     else if (v) {
       try {
@@ -155,7 +171,7 @@ async function cmdCheck(a) {
         log(`meter reading ${r.pct}%${r.resetsAt ? ` · resets ${new Date(r.resetsAt * 1000).toLocaleString()}` : ""}${r.plan ? ` · plan ${r.plan}` : ""}`);
         if (s.plan && r.plan && r.plan !== s.plan) warn.push(`meter reports ${r.plan}, not ${s.plan}`);
       } catch (e) {
-        warn.push(`auto meter failed: ${redact(e.message)}; run without --auto-meter`);
+        warn.push(`auto meter failed: ${redact(e.message)}; run with --manual`);
       }
     }
   }
@@ -226,7 +242,7 @@ async function cmdRun(a) {
   const { ad, plan, model, effort, window, bin, inputs } = s;
   const arm = String(a.arm || "A").toUpperCase();
   if (!["A", "B"].includes(arm)) fail("--arm A | B");
-  const autoRequested = !!a["auto-meter"];
+  const autoRequested = wantAuto(ad, a);
   if (autoRequested && !ad.meter.auto) fail(`${ad.name} has no automatic meter: run without --auto-meter`);
   if (a["target-pp"] != null) fail(`--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
   // manual readings: after every task unless the dashboard shows decimals (adapter meter.manual.resolution < 1)
@@ -422,7 +438,10 @@ async function cmdRun(a) {
     saveManifest(runDir, m);
     fail(`${m.stopReason}; run after the ${window} reset or pass a smaller --max-pct`);
   }
-  const startIdx = m.readings.length - 1;
+  let startIdx = m.readings.length - 1;
+  // stuck automatic meter (lib/stuck.mjs): $ per point the site implies for this plan and model
+  const stuckOpts = mode === "auto" && ad.meter.auto?.stuck ? ad.meter.auto.stuck : null;
+  const stuckUsdPerPp = siteUsdPerPp({ siteMultiple: s.siteRef?.value, feeUsd: s.fee?.usd, windowsPerMonth: ad.meter.windows[window].perMonth });
   /** The stopping rule on the readings since the start; records the state in the manifest. */
   const checkStop = () => {
     const cum = ad.costUnit === "acu" ? acuTasks(m.tasks).cum : priceTasks(m.tasks, s.price, model).cum;
@@ -498,6 +517,32 @@ async function cmdRun(a) {
       break;
     }
     if (!rd) continue;
+    if (stuckOpts && mode === "auto") {
+      const stuck = stuckMeter({ readings: m.readings.slice(startIdx), cum: priceTasks(m.tasks, s.price, model).cum, usdPerPp: stuckUsdPerPp, opts: stuckOpts });
+      if (stuck) {
+        const usd = (x) => `$${Math.round(x * 100) / 100}`;
+        log(`auto meter failed: the ${window} meter stayed at ${stuck.pct}% over ${stuck.readings} readings while ${usd(stuck.usd)} of API usage ran (a move was due by ${usd(stuck.limitUsd)})${stuckOpts.hint ? `; ${stuckOpts.hint}` : ""}; switching to manual`);
+        for (const x of m.readings) if (x.mode === "auto") x.stale = true;
+        mode = "manual";
+        m.meter.switchedToManualAt = nowIso();
+        m.meter.stuck = { pct: stuck.pct, usd: stuck.usd, limitUsd: stuck.limitUsd, readings: stuck.readings };
+        saveManifest(runDir, m);
+        const re = await read(`restart reading after task ${tasksDone}`);
+        if (!re || re.stop) {
+          m.stopReason = "automatic meter stuck; no manual reading";
+          break;
+        }
+        if (re.pct + maxPct > ceilingPct) {
+          m.stopReason = `meter at ${re.pct}%: +${maxPct} pp would pass ${ceilingPct}%`;
+          break;
+        }
+        startIdx = m.readings.length - 1;
+        lastPct = re.pct;
+        sinceReading = 0;
+        chunk = every;
+        continue;
+      }
+    }
     lastPct = rd.pct;
     sinceReading = 0;
     const st = checkStop();
@@ -674,7 +719,7 @@ async function cmdSmoke(a) {
       const m = await ad.meter.auto.read({ bin, model, dir: base, timeoutMs: meterTimeoutMs, window, a, inputs });
       autoOk = Number.isFinite(m.pct);
       fields.meter = m.fields || [];
-      S.add("meter-auto", autoOk ? "pass" : "fail", autoOk ? `automatic: ${window} % parsed (unit ${ad.meter.unit})` : "automatic: no percentage in the response");
+      S.add("meter-auto", autoOk ? "pass" : "fail", autoOk ? `automatic: ${window} % parsed (unit ${ad.meter.unit})${m.warning ? `; ${m.warning}` : ""}` : "automatic: no percentage in the response");
       S.add("meter-fields", fields.meter.length ? "pass" : "fail", fields.meter.length ? "response field names recorded" : "no field names");
       if (m.plan) S.add("plan", !plan || m.plan === plan ? "pass" : "fail", !plan || m.plan === plan ? `the meter reports ${m.plan}` : `the meter reports ${m.plan}, not ${plan}`);
     } catch (e) {
@@ -788,6 +833,8 @@ run options
   --model             harness model id (default per harness)
   --effort            reasoning effort (harnesses that take one)
   --auto-meter        read the meter through the harness's undocumented route; manual if it fails
+                      (default on for antigravity; --auto-meter off or --manual to type readings)
+  --manual            type every meter reading
   --every             manual readings every N tasks (default 1; 5 on dashboards that show decimals)
   --precision         stop when the 95% interval of $/pp is within ± this fraction (default 0.1)
   --max-pct           stop after this many meter points since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)

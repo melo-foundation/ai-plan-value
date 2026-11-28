@@ -1,8 +1,8 @@
 {
   "source": "AI Plan Value public/data/combined.json, entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
   "asOf": "2026-11-28",
-  "fetchedAt": "2026-11-28T14:30:54.976Z",
-  "siteGeneratedAt": "2026-11-28T14:30:54.976Z",
+  "fetchedAt": "2026-11-28T15:33:21.580Z",
+  "siteGeneratedAt": "2026-11-28T15:33:21.580Z",
   "unit": "USD per 1M tokens",
   "convention": "input_tokens includes cached_input_tokens (priced at cachedInput); uncached = input − cached (priced at input); output_tokens includes reasoning (priced at output)",
   "models": {

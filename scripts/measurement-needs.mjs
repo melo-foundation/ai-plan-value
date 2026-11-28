@@ -241,6 +241,7 @@ export function rankPlans(dataset, status = loadStatus()) {
     const plan = rows.length ? planGroup(rows[0].plan) : planGroup(c.q || c.p);
     const base = rows.length ? rows[0].baseModelId : c.a;
     const name = rows.length ? baseName(rows[0].modelDisplay) : display.get(base) || base;
+    if (all.some((e) => e.discontinued && e.baseModelId === base && planGroup(e.plan) === plan)) continue; // leaving the plan
     if (!fails.has(plan)) fails.set(plan, new Map());
     fails.get(plan).set(base, name);
   }
@@ -249,6 +250,7 @@ export function rankPlans(dataset, status = loadStatus()) {
   const plans = new Map();
   for (const e of all) {
     if (!isDefaultVisible(e)) continue;
+    if (e.discontinued) continue; // leaving the plan: not worth measuring
     const p = planGroup(e.plan);
     if (!plans.has(p)) plans.set(p, { plan: p, harness: e.harness, cells: new Map() });
     const P = plans.get(p);
