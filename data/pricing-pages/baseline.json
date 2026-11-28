@@ -277,16 +277,17 @@
     },
     "https://devin.ai/pricing": {
       "state": "ok",
-      "hash": "d77479eb4c2f02d7",
-      "priceLines": 7,
+      "hash": "cc998d9aede0354e",
+      "priceLines": 8,
       "lines": [
+        "$0",
         "$0/month",
+        "$20",
         "$20/month",
+        "$200",
         "$200/month",
         "$80",
-        "$80/month",
-        "shared on-demand credits for up to 100 members",
-        "teams is self-serve at a flat $80/month."
+        "$80/month"
       ]
     },
     "https://docs.bigmodel.cn/cn/coding-plan/overview": {
@@ -489,14 +490,30 @@
       ]
     },
     "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus": {
-      "state": "blocked",
-      "hash": null,
-      "priceLines": 0
+      "state": "ok",
+      "hash": "d26a4d7342481fd0",
+      "priceLines": 2,
+      "lines": [
+        "chatgpt plus is a subscription plan that provides enhanced access to the chatgpt web app for $20/month.",
+        "price: $20/month (billed monthly)."
+      ]
     },
     "https://help.openai.com/en/articles/9793128": {
-      "state": "blocked",
-      "hash": null,
-      "priceLines": 0
+      "state": "ok",
+      "hash": "fa1e82d77ddcb7e6",
+      "priceLines": 10,
+      "lines": [
+        "$100",
+        "$200",
+        "$500",
+        "buying credits does not unlock ultrafast on pro 100 or give pro 200 access to ultrafast on additional models.",
+        "chatgpt pro now offers pro 500, a new $500/month plan that includes gpt-6 astra ultrafast and gpt-6.1 sol ultrafast. pro 200 is also available for new subscriptions again. pro 100 and pro 500 now include more work and codex usage. all pro 200 subscriptions now include the same work and codex allowan",
+        "compared with standard mode for the same model, fast mode uses your included allowance at 2.5 times the rate, and ultrafast for gpt-6 astra and gpt-6.1 sol uses it at 8 times the rate. these are allowance consumption rates, not guarantees of faster performance. when using purchased credits, ultrafas",
+        "if you move from pro 200 ($200/month) to pro 100 ($100/month) and the same weekly window continues, usage already counted that week is compared with the new weekly allowance.",
+        "pro 200 includes ultrafast for gpt-6.2 sol in codex only. pro 500 also includes ultrafast. you can select it in the model picker. for gpt-6 astra and gpt-6.1 sol, it uses your plan’s included usage first at 8× the standard rate for the selected model, then draws from your credit balance at 6× the st",
+        "the reduction announced in our september 29 email is canceled. if you already had the higher work and codex allowance, you keep it. if you had the lower allowance, it has doubled to match. your subscription price stays at $200/month.",
+        "yes. new pro 200 subscriptions are available from the pricing page and include the increased work and codex allowance. the monthly price remains $200."
+      ]
     },
     "https://kilo.ai/pricing/kilo-pass": {
       "state": "ok",
@@ -860,8 +877,8 @@
     },
     "https://www.aliyun.com/benefit/scene/tokenplan": {
       "state": "ok",
-      "hash": "4779499e999be2d2",
-      "priceLines": 37,
+      "hash": "fb7383113ed8de74",
+      "priceLines": 38,
       "lines": [
         "automodel抵扣包20元",
         "credits 大幅提升 78%，覆盖20+旗舰模型，最新支持 qwen4-max 调用，harness 权益每月免费送",
@@ -874,6 +891,7 @@
         "¥1298.00/1个月起",
         "¥139.00/1个月",
         "¥1398.00/1个月",
+        "¥14.00/1个月起",
         "¥150.00/1个月起",
         "¥19.50/1个月起",
         "¥198.00/1个月",
