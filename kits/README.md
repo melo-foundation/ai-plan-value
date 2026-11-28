@@ -58,15 +58,3 @@ Usage reading: automatic means the kit reads the meter itself; typed in means yo
 Published results: [data/quota-measurements/](../data/quota-measurements/).
 
 Send results by opening a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue with the result file attached.
-<<<<<<< HEAD
-=======
-
-## Next kits
-
-2. Grok kit for SuperGrok and X plans.
-3. Antigravity CLI kit for Google AI Pro and Ultra.
-4. Factory Droid kit.
-5. Generic semi-manual kit for Muse Code, Mistral Vibe, Cursor and Devin.
-
-Details: [METHODS.md § Build order](METHODS.md#build-order).
->>>>>>> worktree-agent-a374802fac4c5689f

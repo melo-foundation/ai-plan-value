@@ -10,6 +10,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
@@ -2477,6 +2478,12 @@ test("Every kit README has a copy-this-prompt block that stops before a full run
     assert.match(md, /If it is the plan being measured, stop and give me the full-run command/, rel);
     assert.match(md, /Never print, log or store my keys\./, rel);
   }
+});
+
+test("No committed file contains merge conflict markers", () => {
+  const files = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => /\.(md|mjs|js|json|yml|html|css)$/.test(f));
+  const bad = files.filter((f) => /^(<{7}|>{7}) /m.test(fs.readFileSync(path.join(ROOT, f), "utf8")));
+  assert.deepEqual(bad, [], `conflict markers in ${bad.join(", ")}`);
 });
 
 test("Chart model names are never cut off with an ellipsis", () => {

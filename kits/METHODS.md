@@ -45,19 +45,3 @@ Meter weight of each token type ÷ its API price, from arms that each isolate on
 | [Codex](codex/README.md#token-weights) | uncached input, cached input, visible output, reasoning | 5h, weekly | `run --arm cache\|input\|output\|reasoning`, then `weights` |
 | [API plans](api-plan/README.md#token-weights) | uncached input, cached input, cache write (Anthropic API), visible output, reasoning (OpenAI-style API) | every window the meter reports | `run --arm cache\|input\|output\|reasoning\|write`, then `weights`; automatic meters only |
 | [Harness](harness/README.md) | none | none | none |
-<<<<<<< HEAD
-=======
-
-## Build order
-
-| # | Kit | Plans | Approach |
-|---|---|---|---|
-| 1 | Built: [Codex](codex/README.md) for every ChatGPT plan | Plus, Pro 10x, 20x, 500 | automatic |
-| 2 | Built: [API plans](api-plan/README.md), fixed workload over an OpenAI- or Anthropic-compatible endpoint | Kimi, MiniMax, GLM Coding, 百炼 / Qwen, DeepRelay, Ollama, Step, MiMo | automatic (GLM, MiniMax, 百炼, DeepRelay, Ollama, MiMo); manual (Kimi, Step) |
-| 3 | Built: [harness kit](harness/README.md), Grok Build, Antigravity CLI and Gemini CLI adapters | SuperGrok, X Plus / Ultra; Google AI Pro, Ultra 5x / 20x | Antigravity CLI automatic; Grok Build typed by hand, `--auto-meter` optional |
-| 4 | Built: [harness kit](harness/README.md) adapters for Factory Droid, Kimi Code, Qwen Code, Muse Code, Mistral Vibe, Cursor, Devin | Droid, Kimi, Qwen, Muse Code, Mistral Vibe, Cursor, Devin | meter typed by hand unless the tool exposes it |
-
-Run the existing [Claude Code kit](claude-code/README.md) on Claude Max, Ultra and Pro with Claude Opus 5 first.
-
-No kit: GitHub Copilot, Kilo Pass, Command Code, OpenCode Go.
->>>>>>> worktree-agent-a374802fac4c5689f
