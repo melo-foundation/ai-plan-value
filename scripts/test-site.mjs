@@ -3082,7 +3082,7 @@ test("Most needed: every plan with a disagreement fail is listed with its model"
   }
 });
 
-test("Models leaving a plan (data/discontinued.json) are one level lower, say so, and are left out of Most needed", () => {
+test("Models leaving a plan (data/discontinued.json) say so, keep their confidence, and are left out of Most needed", () => {
   const disc = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "discontinued.json"), "utf8")).items;
   const md = fs.readFileSync(NEEDED_FILE, "utf8");
   for (const d of disc) {
@@ -3091,7 +3091,6 @@ test("Models leaving a plan (data/discontinued.json) are one level lower, say so
     for (const e of rows) {
       assert.ok(e.discontinued, `${e.id} not marked`);
       assert.ok(chains[e.rel.chain].lines.some((l) => /discontinued on/.test(l)), `${e.id} has no discontinued line`);
-      assert.notEqual(e.rel.level, "high", `${e.id} still high`);
     }
     for (const m of d.models) {
       const name = rows.find((e) => e.baseModelId === m)?.modelDisplay?.replace(/\s*\(.*$/, "");

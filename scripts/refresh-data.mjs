@@ -4845,6 +4845,20 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     );
   }
 
+  // Models that have left a plan (data/discontinued.json, date passed) are removed from it.
+  {
+    const today = new Date().toISOString().slice(0, 10);
+    let removed = 0;
+    for (let i = expandedEntries.length - 1; i >= 0; i--) {
+      const e = expandedEntries[i];
+      if (DISCONTINUED.some((d) => today >= d.date && new RegExp(d.plans).test(e.plan) && d.models.includes(e.baseModelId))) {
+        expandedEntries.splice(i, 1);
+        removed++;
+      }
+    }
+    if (removed) log(`Removed ${removed} row(s) for models that have left their plan (data/discontinued.json)`);
+  }
+
   const tierCounts = { effort: {}, agent: {} };
   for (const e of expandedEntries) {
     e.estimateConfidence = effortConfidence(e);
@@ -5151,15 +5165,12 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       cl,
       ...(quotaCellRef ? { mix: quotaCellRef } : {}),
     };
-    // Models leaving the plan (data/discontinued.json): one level lower until the date, speculative from it.
+    // Models leaving the plan (data/discontinued.json): a sources line only; confidence is unchanged.
     const disc = DISCONTINUED.find((d) => new RegExp(d.plans).test(e.plan) && d.models.includes(e.baseModelId));
     if (disc) {
-      const gone = historyDate >= disc.date;
-      const line = `${gone ? "Discontinued" : "About to be discontinued"} on ${disc.family} (${disc.date})`;
+      const line = `About to be discontinued on ${disc.family} (${disc.date})`;
       if (!chains[key].lines.includes(line)) chains[key].lines = [line, ...chains[key].lines];
       e.discontinued = { date: disc.date, source: disc.source };
-      const pre = REL.worseLevel(REL.levelFromSigma(REL.qsum(rel.s, w.task, c.task)), REL.levelFromScore(rel.score.ii), rel.cap);
-      rel.cap = gone ? "speculative" : REL.worseLevel(rel.cap, REL.LEVELS[Math.min(REL.LEVELS.length - 1, REL.levelRank(pre) + 1)]);
     }
     // Default view: AA Intelligence task cost, Intelligence Index score, Shared reading.
     const sigma = REL.qsum(rel.s, w.task, c.task, x?.task);

@@ -1,5 +1,5 @@
 {
-  "note": "Models leaving a plan family. Before the date: confidence one level lower and left out of kits/NEEDED.md. From the date: speculative.",
+  "note": "Models leaving a plan family. Before the date: a sources line, and left out of kits/NEEDED.md. From the date: removed from the plan.",
   "items": [
     {
       "plans": "^Google AI\\b",
