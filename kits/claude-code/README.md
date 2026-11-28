@@ -16,6 +16,21 @@ Requirements: Claude Pro, Max, Ultra or Team; Claude Code ≥ 2.1.300; Node ≥ 
        curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
        cd ai-plan-value-main
 
+   Or paste this into an AI coding tool:
+
+   ```text
+   Measure my AI subscription with the AI Plan Value kit.
+   Plan: <plan name, e.g. Claude Max>
+   Tool on that plan: <e.g. Claude Code>
+   Model: <model id, or "default">
+
+   1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
+   2. Read kits/claude-code/README.md and follow it exactly. Do not edit the kit's files.
+   3. Run the smoke check for my plan. Show me the result and the issue link it prints.
+   4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
+   Never print, log or store my keys.
+   ```
+
    Check it works first (one short prompt): `node kits/claude-code/scripts/quota-probe.mjs probe --ping`.
 
    `DISABLE_AUTOUPDATER=1` applies to this terminal only; it keeps `claude -p` runs on one version. Every file records the client version.

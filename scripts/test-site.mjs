@@ -2470,6 +2470,15 @@ test("Source-disagreement lines are never shown on the site", () => {
   assert.match(text, /2 accounts/);
 });
 
+test("Every kit README has a copy-this-prompt block that stops before a full run on the measured plan", () => {
+  for (const rel of ["kits/README.md", "kits/codex/README.md", "kits/api-plan/README.md", "kits/harness/README.md", "kits/claude-code/README.md"]) {
+    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.match(md, /Or paste this into an AI coding tool:/, rel);
+    assert.match(md, /If it is the plan being measured, stop and give me the full-run command/, rel);
+    assert.match(md, /Never print, log or store my keys\./, rel);
+  }
+});
+
 test("Chart model names are never cut off with an ellipsis", () => {
   for (const r of cssRules) {
     if (!r.selectors.some((x) => /^\.bar-model$/.test(x))) continue;
