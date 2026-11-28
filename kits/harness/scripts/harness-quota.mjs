@@ -2,7 +2,7 @@
 /**
  * harness-quota: measures API-priced usage per point of a coding subscription's usage meter by
  * running the vendor's own coding CLI headless on the fixed Codex-kit workload, and the monthly API
- * value and subsidy multiple the site uses. Usage: kits/harness/README.md.
+ * value and subsidy multiple the site uses. Usage: kits/harness/README.md and kits/harness/<harness>.md.
  *
  *   node kits/harness/scripts/harness-quota.mjs smoke   --harness <id> [--plan <plan>] [--manual]
  *   node kits/harness/scripts/harness-quota.mjs check   --harness <id> [--plan <plan>] [--auto-meter]
