@@ -28,7 +28,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, getAdapter } from "./adapters/index.mjs";
 import { acuTasks, analyse, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
-import { DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, stopCheck } from "./lib/stop.mjs";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, manualEvery, stopCheck } from "../../lib/stop.mjs";
+import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
 import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/site.mjs";
 import { hhmm, nowIso, otherProcesses, parseArgs, redact, sleep, splitJsonStream, sq, whichBin } from "./lib/util.mjs";
@@ -43,7 +44,7 @@ const SCRATCH = process.env.HARNESS_QUOTA_SCRATCH ? path.resolve(process.env.HAR
 const RESULTS_DIR = SCRATCH ? path.join(SCRATCH, "results") : path.join(KIT_DIR, "results");
 const RUNS_DIR = path.join(RESULTS_DIR, "runs");
 const WORK_BASE = SCRATCH ? path.join(SCRATCH, "work") : path.join(os.homedir(), ".cache", "harness-quota-runs");
-const CEILING_PCT = 85;
+const CEILING_PCT = DEFAULT_CEILING_PCT;
 const MODEL_SLUG = /^[a-z0-9][a-z0-9.-]*$/i;
 
 const log = (...a) => console.log(...a);
@@ -227,7 +228,8 @@ async function cmdRun(a) {
   const autoRequested = !!a["auto-meter"];
   if (autoRequested && !ad.meter.auto) fail(`${ad.name} has no automatic meter: run without --auto-meter`);
   if (a["target-pp"] != null) fail("--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points (default 5)");
-  const every = Number(a.every ?? ad.pacing.every);
+  // manual readings: after every task unless the dashboard shows decimals (adapter meter.manual.resolution < 1)
+  const every = manualEvery({ every: a.every != null ? Number(a.every) : null, resolution: ad.meter.manual.resolution ?? null, fine: ad.pacing.every });
   const precision = Number(a.precision ?? DEFAULT_PRECISION);
   const maxPct = Number(a["max-pct"] ?? DEFAULT_MAX_PCT);
   const ceilingPct = Number(a["ceiling-pct"] ?? CEILING_PCT);
@@ -261,7 +263,7 @@ async function cmdRun(a) {
     log(`fee        ${s.fee ? `$${s.fee.usd}/month` : "unknown"} · site ${s.siteRef ? `${s.siteRef.value}×` : "none"}`);
     log(`meter      ${autoRequested ? `auto: ${ad.meter.auto.route}; manual if it fails` : `manual: ${meterWhere}`} · ${ad.meter.unit} · window ${window}`);
     log(`stop       ${stopLine}`);
-    log(`pacing     ${autoRequested ? "reading after every task" : `reading every ${every} tasks`} · idle check ${idleMin} min before and after`);
+    log(`pacing     ${autoRequested || every === 1 ? "reading after every task" : `reading every ${every} tasks`} · idle check ${idleMin} min before and after`);
     log(`work dir   ${workRoot}`);
     log(`run dir    ${runDir}`);
     log(`workload   v${WORKLOAD_VERSION} ${workloadHash()}${arm === "B" ? ` · ${B_ROWS} CSV rows per prompt` : ` · ${TASKS_A.length} tasks, repeated until the stop`}`);
@@ -413,7 +415,7 @@ async function cmdRun(a) {
   /** The stopping rule on the readings since the start; records the state in the manifest. */
   const checkStop = () => {
     const cum = ad.costUnit === "acu" ? acuTasks(m.tasks).cum : priceTasks(m.tasks, s.price, model).cum;
-    const st = stopCheck({ readings: m.readings.slice(startIdx), cum, precision, maxPct, window, fineWindow: fineOn ? fineWindow : null });
+    const st = stopCheck({ readings: m.readings.slice(startIdx), cum, fit: fitReadings, precision, maxPct, window, fineWindow: fineOn ? fineWindow : null });
     Object.assign(m.stopRule, { reached: st.reached, halfWidth: st.halfWidth, steps: st.steps, usedPp: st.usedPp, stopWindow: st.window });
     return st;
   };
@@ -770,7 +772,7 @@ run options
   --model             harness model id (default per harness)
   --effort            reasoning effort (harnesses that take one)
   --auto-meter        read the meter through the harness's undocumented route; manual if it fails
-  --every             manual readings every N tasks (default 5)
+  --every             manual readings every N tasks (default 1; 5 on dashboards that show decimals)
   --precision         stop when the 95% interval of $/pp is within ± this fraction (default 0.1)
   --max-pct           stop after this many meter points since the start (default 5)
   --ceiling-pct       never pass this meter % (default 85)

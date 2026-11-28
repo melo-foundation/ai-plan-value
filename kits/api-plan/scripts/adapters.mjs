@@ -256,7 +256,6 @@ export const ADAPTERS = {
       dashboard: "https://www.kimi.com/membership/subscription?tab=quota",
       windows: { monthly: PCT(1, "monthly total"), weekly: PCT(5, "weekly (legacy plans)"), "5h": PCT(null, "5-hour") },
       primary: "monthly",
-      target: 1,
     },
   },
   glm: {
@@ -282,7 +281,6 @@ export const ADAPTERS = {
       windows: { weekly: PCT(4, "weekly"), "5h": PCT(null, "5-hour") },
       primary: "weekly",
       fallbackPrimary: "5h",
-      target: 5,
     },
   },
   minimax: {
@@ -307,7 +305,6 @@ export const ADAPTERS = {
       windows: { weekly: { unit: "count", capacity: null, monthFactor: 4, label: "weekly" }, "5h": { unit: "count", capacity: null, monthFactor: null, label: "5-hour" } },
       primary: "weekly",
       fallbackPrimary: "5h",
-      target: 3,
     },
   },
   bailian: {
@@ -331,7 +328,6 @@ export const ADAPTERS = {
       windows: { monthly: PCT(1, "monthly"), weekly: PCT(4, "7-day"), "5h": PCT(null, "5-hour") },
       primary: "monthly",
       fallbackPrimary: "weekly",
-      target: 1,
     },
   },
   deeprelay: {
@@ -356,7 +352,6 @@ export const ADAPTERS = {
         "weekly-output": { unit: "weighted tokens", capacity: null, monthFactor: 4, label: "weekly output" },
       },
       primary: "monthly-input",
-      target: 1,
     },
   },
   ollama: {
@@ -379,7 +374,6 @@ export const ADAPTERS = {
       windows: { monthly: { unit: "USD credits", capacity: null, monthFactor: 1, label: "monthly credits" }, weekly: PCT(4, "weekly (legacy plans)"), session: PCT(null, "session (legacy plans)") },
       primary: "monthly",
       fallbackPrimary: "weekly",
-      target: 1,
     },
   },
   step: {
@@ -400,7 +394,6 @@ export const ADAPTERS = {
       dashboard: "https://platform.stepfun.com/step-plan",
       windows: { monthly: PCT(1, "monthly credits"), weekly: PCT(4, "weekly"), "5h": PCT(null, "5-hour") },
       primary: "monthly",
-      target: 1,
     },
   },
   mimo: {
@@ -424,7 +417,6 @@ export const ADAPTERS = {
       dashboard: "https://platform.xiaomimimo.com/#/console/plan-manage",
       windows: { monthly: { unit: "credits", capacity: null, monthFactor: 1, label: "monthly credits" } },
       primary: "monthly",
-      target: 1,
     },
   },
 };

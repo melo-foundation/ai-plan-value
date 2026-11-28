@@ -20,12 +20,13 @@
  * Hard bounds: the range of β for which one line per segment passes through every step interval
  * (exact meter, chosen lag); null when no such line exists.
  *
- * Zero dependencies (Node ≥ 20). Imported by codex-quota.mjs and the tests.
+ * Zero dependencies (Node ≥ 20) besides kits/lib/stop.mjs. Imported by codex-quota.mjs and the tests.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { PLANS, DEFAULT_PLAN_ID, planById, planFee, plansForType } from "./plans.mjs";
+import { lowPrecisionDetail, relHalfWidth } from "../../lib/stop.mjs";
 
 export const RESULT_SCHEMA = "codex-quota.result/1";
 export const COMPARE_SCHEMA = "codex-quota.compare/1";
@@ -940,6 +941,9 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
   for (const it of manifest?.idle || []) if (!idle.some((x) => x.phase === it.phase && x.checked)) flag("idle_unchecked", "warning", `idle check ${it.phase} has no readings on both sides`);
   if (manifest && !(manifest.idle || []).length) flag("idle_missing", "warning", "no idle checks recorded");
   if (manifest?.concurrentCodex?.length) flag("concurrent_codex_process", "warning", `${manifest.concurrentCodex.length} other codex process(es) running at start`);
+  // stopping rule (kit 1.3.0): a cap stopped the run before ±precision
+  const rule = manifest?.stopRule || null;
+  if (lowPrecisionDetail(rule) && (manifest.tasks || []).length) flag("low_precision", "warning", lowPrecisionDetail(rule));
 
   // subsidy (weekly window, site definition)
   const wk = windows.weekly;
@@ -994,6 +998,7 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
     windows,
     fiveHourWindowsPerWeek: fiveHourPerWeek,
     subsidy,
+    precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, halfWidth: relHalfWidth(windows.weekly) } : null,
     idle,
     otherSessions: others,
     flags,

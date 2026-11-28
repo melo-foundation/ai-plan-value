@@ -175,7 +175,7 @@ test("analyse --run re-reads the manifest and writes the same fit", async () => 
   assert.equal(s.result("gr").fit.usdPerPp.est, before.fit.usdPerPp.est);
 });
 
-// ---- stopping rule: ±10% precision or the +5 pp cap (lib/stop.mjs) ----
+// ---- stopping rule: ±10% precision or the +5 pp cap (kits/lib/stop.mjs) ----
 
 test("run, decimal automatic meter: stops at ±10% under 5 pp, no low_precision", async () => {
   const s = setup("stop-auto", "grok", 20.3);
@@ -192,7 +192,7 @@ test("run, decimal automatic meter: stops at ±10% under 5 pp, no low_precision"
 
 test("run, whole-% manual meter every 5 tasks of ~0.4 pp: stops at the 5 pp cap with low_precision, then asks only the closing idle reading", async () => {
   const s = setup("stop-cap", "grok", 20.3);
-  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "sc", ...common], { env: { ...s.env, FAKE_BETA: "0.5" }, meter: s.meter });
+  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "sc", "--every", "5", ...common], { env: { ...s.env, FAKE_BETA: "0.5" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("sc");
   assert.equal(res.run.stopReason, "+5 pp cap reached");
@@ -207,9 +207,9 @@ test("run, whole-% manual meter every 5 tasks of ~0.4 pp: stops at the 5 pp cap 
   assert.equal(res.run.tasks, stopTasks);
 });
 
-test("run, whole-% manual meter read after every small task: ±10% reached, manual prompts stop", async () => {
+test("run, whole-% manual meter with no --every: read after every task by default, ±10% reached, manual prompts stop", async () => {
   const s = setup("stop-manual-ok", "grok", 20.3);
-  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "so", "--every", "1", ...common], { env: { ...s.env, FAKE_BETA: "4" }, meter: s.meter, timeoutMs: 300000 });
+  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "so", ...common], { env: { ...s.env, FAKE_BETA: "4" }, meter: s.meter, timeoutMs: 300000 });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("so");
   assert.equal(res.run.stopReason, "precision reached", JSON.stringify(res.precision));
@@ -218,6 +218,8 @@ test("run, whole-% manual meter read after every small task: ±10% reached, manu
   const stopAt = r.prompts.findLastIndex((p) => /reading after task/.test(p));
   assert.equal(r.prompts.length, stopAt + 2, "one closing idle reading after the stop");
   assert.equal(res.run.tasks, Number(/reading after task (\d+)/.exec(r.prompts[stopAt])[1]));
+  const after = r.prompts.filter((p) => /^reading after task/.test(p)).map((p) => Number(/task (\d+)/.exec(p)[1]));
+  assert.deepEqual(after, Array.from({ length: after.length }, (_, i) => i + 1), "a reading after every task");
 });
 
 test("run, very coarse manual meter (5 pp steps): cap with low_precision", async () => {

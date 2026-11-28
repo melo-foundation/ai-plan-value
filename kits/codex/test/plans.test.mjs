@@ -140,25 +140,29 @@ test("a window with fewer than 3 steps is unusable", () => {
   assert.match(w.reason, /fewer than 3 steps/);
 });
 
-test("pacing: Plus keeps 12 / 8 pp and 1 task at a time; Pro scales the target and parallel tasks", () => {
+test("pacing: no fixed targets; Plus 1 task at a time inside the +5 pp cap; Pro adds parallel tasks to reach the cap within --max-hours", () => {
+  for (const cfg of Object.values(ARMS)) assert.ok(!("targetPp" in cfg) && !("targetPp5h" in cfg));
   const plus = planById("plus");
   for (const arm of ["A", "B"]) {
     const p = pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES });
-    assert.equal(p.targetPp, ARMS[arm].targetPp, arm);
     assert.equal(p.parallel, 1, arm);
+    assert.equal(p.maxPct, 5);
+    assert.equal(p.est.pp, 5, `${arm}: the cap fits in ${ARMS[arm].maxHours} h`);
+    assert.ok(p.est.hours < 1.5, `${arm} ${p.est.hours} h`);
   }
   for (const id of ["pro-10x", "pro-20x", "pro-500"]) {
     const plan = planById(id);
     for (const arm of ["A", "B"]) {
       const p = pacing({ arm, plan, model: "gpt-6.2-sol", prices: REAL_PRICES });
-      assert.ok(p.targetPp >= RF.MIN_STEPS && p.targetPp <= ARMS[arm].targetPp, `${id} ${arm} ${p.targetPp}`);
       assert.ok(p.parallel >= 1 && p.parallel <= MAX_PARALLEL);
-      assert.ok(p.est.hours <= 4, `${id} ${arm} ${p.est.hours} h`);
+      assert.ok(p.est.pp <= 5 && p.est.pp >= RF.MIN_STEPS, `${id} ${arm} ${p.est.pp} pp`);
+      assert.ok(p.est.hours <= ARMS[arm].maxHours + 1e-9 || p.est.pp === RF.MIN_STEPS, `${id} ${arm} ${p.est.hours} h`);
       assert.ok(within(p.usdPerPp, (siteRefFor(REAL_PRICES, "gpt-6.2-sol", plan.name).subsidy * planFee(plan)) / 400, 1e-9));
     }
   }
-  const fixed = pacing({ arm: "A", plan: planById("pro-500"), model: "gpt-6.2-sol", prices: REAL_PRICES, targetPp: 5, parallel: 2, maxHours: 1 });
-  assert.deepEqual([fixed.targetPp, fixed.parallel, fixed.maxHours], [5, 2, 1]);
+  assert.ok(pacing({ arm: "A", plan: planById("pro-20x"), model: "gpt-6.2-sol", prices: REAL_PRICES }).parallel > pacing({ arm: "A", plan: planById("pro-20x"), model: "gpt-6.2-sol", prices: REAL_PRICES, maxPct: 2 }).parallel, "a smaller cap needs fewer streams");
+  const fixed = pacing({ arm: "A", plan: planById("pro-500"), model: "gpt-6.2-sol", prices: REAL_PRICES, parallel: 2, maxHours: 1 });
+  assert.deepEqual([fixed.parallel, fixed.maxHours], [2, 1]);
 });
 
 test("dry run: Pro reading with no --plan fails; --plan picks the tier; unknown --plan fails", () => {
@@ -176,7 +180,18 @@ test("dry run: Pro reading with no --plan fails; --plan picks the tier; unknown 
     const b = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run"], env);
     assert.equal(b.status, 0, b.stderr);
     assert.match(b.stdout, new RegExp(`plan +ChatGPT Pro 20x · \\$${billed("ChatGPT Pro 20x")}/month`));
-    assert.match(b.stdout, /pacing +target \+\d+ pp weekly · stop at 3 h with 3\+ steps · \d parallel · expected/);
+    assert.match(b.stdout, /stop +±10% of the estimate with 3\+ meter steps \(weekly meter\), or \+5 pp of the weekly meter, or 3 h · ceiling 85%/);
+    assert.match(b.stdout, /pacing +\d parallel · at most [\d.]+ h, \+[\d.]+ pp weekly, API \$[\d.]+/);
+    const plus = cli(["run", "--arm", "B", "--plan", "plus", "--dry-run"], env);
+    assert.match(plus.stdout, /stop +±10% of the estimate with 3\+ meter steps \(5h or weekly meter\), or \+5 pp of the weekly meter, or 2 h/);
+    assert.match(cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--max-pct", "3", "--precision", "0.2"], env).stdout, /stop +±20% .* \+3 pp of the weekly meter/);
+    const old = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--target-pp", "5"], env);
+    assert.equal(old.status, 1);
+    assert.match(old.stderr, /--target-pp is gone: the run stops at --precision \(default 0\.1\) or --max-pct points of the weekly meter \(default 5\)/);
+    const win = cli(["run", "--arm", "cache", "--plan", "plus", "--dry-run", "--window", "5h"], env);
+    assert.equal(win.status, 1);
+    assert.match(win.stderr, /--window is gone/);
+    assert.match(cli(["run", "--arm", "A", "--dry-run", "--precision", "5"], env).stderr, /--precision: a fraction/);
     const c = cli(["run", "--arm", "A", "--plan", "pro-50x", "--dry-run"], env);
     assert.equal(c.status, 1);
     assert.match(c.stderr, /--plan pro-50x: use /);
@@ -200,8 +215,8 @@ function fakeRun(args, env) {
   return { r, tmp, tag, manifest: read(path.join(tmp, "scratch", "runs", tag, "manifest.json")), result: read(path.join(tmp, "scratch", "results", `${tag}.json`)) };
 }
 
-test("run on Pro 20x, weekly only, 3 tasks at a time: stops at the target; analyse without --plan asks for it", () => {
-  const { r, tmp, tag, manifest, result } = fakeRun(["--plan", "pro-20x", "--target-pp", "5", "--parallel", "3"], {
+test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly readings and stops at ±10%; analyse without --plan asks for it", () => {
+  const { r, tmp, tag, manifest, result } = fakeRun(["--plan", "pro-20x", "--parallel", "3"], {
     FAKE_CODEX_PLAN: "pro",
     FAKE_CODEX_WINDOWS: "weekly",
     FAKE_CODEX_BETA: JSON.stringify({ "5h": 1, weekly: 0.1 }),
@@ -211,7 +226,13 @@ test("run on Pro 20x, weekly only, 3 tasks at a time: stops at the target; analy
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.deepEqual(manifest.plan, { id: "pro-20x", name: "ChatGPT Pro 20x", feeUsd: billed("ChatGPT Pro 20x"), planType: "pro" });
     assert.equal(manifest.parallel, 3);
-    assert.equal(manifest.stopReason, "target reached");
+    assert.equal(manifest.stopReason, "precision reached", JSON.stringify(manifest.stopRule));
+    assert.equal(manifest.stopRule.fineWindow, null);
+    assert.equal(manifest.stopRule.stopWindow, "weekly");
+    assert.ok(manifest.stopRule.halfWidth <= 0.1 && manifest.stopRule.usedPp < 5 + 3, JSON.stringify(manifest.stopRule));
+    assert.match(r.stdout, /stop +±10% of the estimate with 3\+ meter steps \(weekly meter\)/);
+    assert.equal(result.precision.reached, true);
+    assert.ok(!codes(result).includes("low_precision"));
     assert.ok(!/ 5h /.test(r.stdout.split("\n").find((l) => /exit 0/.test(l)) || ""), "no 5h column without a 5h window");
     assert.deepEqual(Object.keys(result.windows), ["weekly"]);
     assert.equal(result.plan, "pro-20x");
@@ -229,22 +250,46 @@ test("run on Pro 20x, weekly only, 3 tasks at a time: stops at the target; analy
   }
 });
 
-test("run stops at --max-hours once weekly made 3 steps", () => {
-  const { r, tmp, manifest } = fakeRun(["--plan", "pro-500", "--target-pp", "12", "--max-hours", "0.00001", "--parallel", "1"], {
+test("run stops at --max-hours once weekly made 3 steps; the hours cap is a low-precision stop", () => {
+  const { r, tmp, manifest, result } = fakeRun(["--plan", "pro-500", "--precision", "0.001", "--max-pct", "40", "--max-hours", "0.00001", "--parallel", "1"], {
     FAKE_CODEX_PLAN: "promax",
     FAKE_CODEX_WINDOWS: "weekly-primary",
     FAKE_CODEX_BETA: JSON.stringify({ "5h": 1, weekly: 0.1 }),
   });
   try {
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(manifest.stopReason, /^1e-05 h with [3-5] steps$|^0\.00001 h with [3-5] steps$/);
+    assert.match(manifest.stopReason, /^(1e-05|0\.00001) h cap reached with [3-5] weekly steps$/);
+    assert.equal(manifest.stopRule.reached, false);
+    assert.ok(codes(result).includes("low_precision"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("run stops at the +--max-pct weekly cap when ±precision is out of reach: finishes normally, low_precision", () => {
+  const { r, tmp, manifest, result } = fakeRun(["--plan", "pro-20x", "--precision", "0.001", "--max-pct", "3", "--parallel", "1"], {
+    FAKE_CODEX_PLAN: "pro",
+    FAKE_CODEX_WINDOWS: "weekly",
+    FAKE_CODEX_BETA: JSON.stringify({ "5h": 1, weekly: 0.1 }),
+  });
+  try {
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(manifest.stopReason, "+3 pp cap reached");
+    assert.ok(manifest.stopRule.usedPp >= 3 && manifest.stopRule.usedPp < 4, String(manifest.stopRule.usedPp));
+    assert.equal(manifest.stopRule.reached, false);
+    assert.match(r.stdout, /low precision: ±[\d.]+% at the stop; target ±0%/);
+    const f = result.flags.find((x) => x.code === "low_precision");
+    assert.ok(f && f.severity === "warning", JSON.stringify(result.flags));
+    assert.match(f.detail, /on the weekly meter at the stop/);
+    assert.equal(result.precision.reached, false);
+    assert.ok(result.windows.weekly.usable, "the cap run still has a weekly fit");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
 test("run fails after the first ping when --plan does not match plan_type", () => {
-  const { r, tmp } = fakeRun(["--plan", "plus", "--target-pp", "3"], { FAKE_CODEX_PLAN: "pro" });
+  const { r, tmp } = fakeRun(["--plan", "plus"], { FAKE_CODEX_PLAN: "pro" });
   try {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /--plan plus does not match plan_type pro/);

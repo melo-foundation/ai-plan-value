@@ -110,6 +110,8 @@ export default {
       where: "cursor.com/dashboard/spending: included usage used, $",
       url: "https://cursor.com/dashboard/spending",
       allowLeft: false,
+      // dashboard $ (cents) ÷ --included-usd: hundredths of a point
+      resolution: 0.01,
       /** Ask the dashboard's included-usage $ and the on-demand $; return % of --included-usd. */
       async ask(io, label, { inputs }) {
         const inc = await askDollars(io, `${label} · cursor.com/dashboard/spending, included usage $ used: `);

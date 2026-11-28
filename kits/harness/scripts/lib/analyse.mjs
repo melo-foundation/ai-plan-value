@@ -6,7 +6,7 @@
 
 import os from "node:os";
 import { fitReadings, idleMoves, priceUsage } from "./fit.mjs";
-import { MIN_STOP_STEPS, relHalfWidth } from "./stop.mjs";
+import { MIN_STOP_STEPS, lowPrecisionDetail, relHalfWidth } from "../../../lib/stop.mjs";
 import { roundDeep, SECRET_RES } from "./util.mjs";
 
 export const RESULT_SCHEMA = "harness-quota.result/1";
@@ -99,8 +99,7 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
 
   // stopping rule (runs from kit 1.1.0): the cap stopped the run before ±precision
   const rule = m.stopRule || null;
-  const pctOf = (x) => `±${Math.round(x * 1000) / 10}%`;
-  if (rule && !rule.reached && (m.tasks || []).length) flag("low_precision", "warning", `95% interval ${rule.halfWidth == null ? "not reached" : pctOf(rule.halfWidth)} of the estimate on the ${rule.stopWindow ?? rule.window} meter at the stop; target ${pctOf(rule.precision)}`);
+  if (lowPrecisionDetail(rule) && (m.tasks || []).length) flag("low_precision", "warning", lowPrecisionDetail(rule));
 
   const idle = idleMoves(m.idle, readings, win.readingStep || 0);
   for (const it of idle) if (it.moved) flag("meter_moved_idle", "error", `meter moved ${it.before} → ${it.after} during idle check (${it.phase})`);

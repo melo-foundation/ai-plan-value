@@ -162,13 +162,13 @@ const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap
 test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, then weights; the cache arm is mostly cache hits", async () => {
   const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.3, "5h": 0.1 }, start: { weekly: 20.3, "5h": 4.1 }, weights: { cached: 3, reasoning: 1.5 } });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "api-plan-weights-"));
-  const common = ["--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, "--window", "5h", "--target", "8", ...FAST];
+  const common = ["--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST];
   try {
     for (const arm of ["cache", "input", "output", "reasoning", null]) {
       const before = (await fake.get("/__requests")).length;
       const r = await kit(["run", ...common, "--tag", `g-${arm ?? "mixed"}`, ...(arm ? ["--arm", arm] : [])], { env: { ZAI_API_KEY: KEY }, dir });
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /stopped: target reached/);
+      assert.match(r.stdout, /stopped: precision reached/);
       const calls = (await fake.get("/__requests")).slice(before).filter((x) => x.method === "POST");
       if (arm === "cache" || arm === "input") assert.ok(calls.every((c) => c.maxTokens === 16));
       if (arm === "output") assert.ok(calls.every((c) => c.maxTokens === 8000));
@@ -195,6 +195,10 @@ test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, t
     const h = x.holdout.find((y) => y.tag === "g-mixed");
     assert.ok(h.usable && Math.abs(Math.log(h.ratio.est)) < 0.1, JSON.stringify(h));
     assert.match(w.stdout, /holdout g-mixed/);
+    // each arm reached ±10% on its own scale; the fit reports its widest interval per window
+    assert.deepEqual(out.precision.runs.map((r) => [r.arm, r.reached]).sort(), [["cache", true], ["input", true], ["output", true], ["reasoning", true]]);
+    assert.ok(out.precision.windows["5h"].worst > 0, JSON.stringify(out.precision));
+    assert.match(w.stdout, /precision target ±10% · (reached|not reached) · .*5h worst ±[\d.]+%/);
     for (const f of filesUnder(dir)) assert.ok(!fs.readFileSync(f, "utf8").includes(KEY), `key in ${f}`);
     assert.ok(!w.stdout.includes(KEY));
   } finally {

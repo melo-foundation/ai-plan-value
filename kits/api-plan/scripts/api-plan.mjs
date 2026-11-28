@@ -31,14 +31,15 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, adapterFor, baseUrlFor, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
-import { analyseRun, RUN_SCHEMA, typedResolution } from "./fit.mjs";
+import { analyseRun, apiStop, RUN_SCHEMA, typedResolution } from "./fit.mjs";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, manualEvery, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { promptAt, WORKLOAD_VERSION, workloadHash, approxTokens } from "../workload/prompts.mjs";
 import { API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-export const KIT_VERSION = "1.0.0";
+export const KIT_VERSION = "1.1.0";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
 const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
@@ -548,9 +549,17 @@ async function cmdRun(a) {
   const promptOf = (n) => (arm ? armPromptAt(arm, n, tag) : promptAt(n, tag));
   const idleMin = numOpt(a, "idle-min", ctx.mode === "manual" ? 2 : 3);
   const settleMin = numOpt(a, "settle-min", ctx.mode === "manual" ? 5 : 2);
-  const maxPct = numOpt(a, "max-pct", 90);
+  for (const old of ["target", "usd-target"]) if (a[old] != null) fail(`--${old} is gone: the run stops at --precision (default 0.1) or --max-pct points of the plan's window (default 5)`);
+  const precision = numOpt(a, "precision", DEFAULT_PRECISION);
+  if (!(precision > 0 && precision < 1)) fail("--precision: a fraction between 0 and 1, e.g. 0.1");
+  const maxPct = numOpt(a, "max-pct", DEFAULT_MAX_PCT);
+  if (!(maxPct > 0)) fail("--max-pct: a number above 0");
+  const ceilingPct = numOpt(a, "ceiling-pct", DEFAULT_CEILING_PCT);
   const maxCalls = numOpt(a, "max-calls", 3000);
   const pollEvery = Math.max(1, Math.round(numOpt(a, "poll-every", 1)));
+  // manual readings: --every, else after every call unless the first typed reading shows decimals
+  const everyOpt = a.every != null ? Math.max(1, Math.round(numOpt(a, "every", 1))) : null;
+  const stopLine = (w) => `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ meter steps, or +${maxPct} pp of ${w} · ceiling ${ceilingPct}%`;
   const callTimeoutMs = numOpt(a, "call-timeout-s", 300) * 1000;
   const capacityOpt = a.capacity != null ? numOpt(a, "capacity", null) : null;
   const dry = !!a["dry-run"];
@@ -569,8 +578,8 @@ async function cmdRun(a) {
     log(`meter     ${ctx.mode === "manual" ? `typed from ${ad.meter.dashboard}` : ad.meter.cli ? `${ctx.cliBin} ${ad.meter.cli.args.join(" ")}` : `GET ${ctx.meterUrl}`}`);
     const w = typeof a.window === "string" ? a.window : ad.meter.primary;
     const per = expectedUsdPerPp(ctx, w);
-    const target = numOpt(a, "target", ad.meter.target);
-    log(`target    +${target} pp of ${w}${per ? ` ≈ $${f(per * target)} of API usage` : ""} · stop at ${maxPct}% · max ${maxCalls} calls`);
+    log(`stop      ${stopLine(w)}${per ? ` · +${maxPct} pp ≈ $${f(per * maxPct)} of API usage` : ""} · max ${maxCalls} calls`);
+    log(`pacing    ${ctx.mode === "manual" ? (everyOpt != null && everyOpt > 1 ? `manual reading every ${everyOpt} calls` : `manual reading after every call${everyOpt == null ? "; every 5 calls when the first reading shows decimals" : ""}`) : pollEvery > 1 ? `meter read every ${pollEvery} calls` : "meter read after every call"}`);
     if (arm) log(`workload  arms v${ARM_WORKLOAD_VERSION} ${armWorkloadHash()} · ${arm} · ~${Math.round((prompt0.system.length + prompt0.user.length) / 4)} input tokens · max_tokens ${maxTokens}${prompt0.effort && ctx.effortParam ? ` · effort ${prompt0.effort}` : ""}`);
     else log(`workload  v${WORKLOAD_VERSION} ${workloadHash()} · shared, shared, unique · ~${approxTokens().shared} / ~${approxTokens().unique} input tokens · max_tokens ${maxTokens}`);
     log("\nNo calls made.");
@@ -604,7 +613,8 @@ async function cmdRun(a) {
     effortParam: arm ? ctx.effortParam : null,
     maxTokens,
     primary: null,
-    target: null,
+    stopRule: null,
+    ceilingPct,
     startedAt: nowIso(),
     endedAt: null,
     stopReason: null,
@@ -626,11 +636,11 @@ async function cmdRun(a) {
 
   let lastPollMs = 0;
   let primary = typeof a.window === "string" ? a.window : null;
-  const read = async (phase) => {
+  const read = async (phase, label = phase) => {
     let r;
     if (ctx.mode === "manual") {
       const w = primary || ad.meter.primary;
-      r = await readManual(ctx, w, phase, capacityOpt);
+      r = await readManual(ctx, w, label, capacityOpt);
     } else {
       // API_PLAN_MIN_POLL_SEC (tests) overrides the provider's meter rate limit
       const minPoll = process.env.API_PLAN_MIN_POLL_SEC != null ? Number(process.env.API_PLAN_MIN_POLL_SEC) : ad.meter.minPollSec || 0;
@@ -670,18 +680,30 @@ async function cmdRun(a) {
   } else primary ||= ad.meter.primary;
   run.primary = primary;
   await idle("before", idleMin);
-  const start = run.readings[run.readings.length - 1];
+  const startIdx = run.readings.length - 1;
+  const start = run.readings[startIdx];
   const startX = start.windows[primary];
   const cap = startX?.capacity || null;
-  const target = numOpt(a, "target", ad.meter.target);
-  run.target = { window: primary, value: target, unit: cap ? "pp" : startX?.unit };
   const per = expectedUsdPerPp(ctx, primary);
-  const usdTarget = a["usd-target"] != null ? numOpt(a, "usd-target", null) : per ? per * target : null;
-  const maxUsd = a["max-usd"] != null ? numOpt(a, "max-usd", null) : usdTarget ? 3 * usdTarget : Infinity;
-  if (ctx.mode === "manual" && !usdTarget) fail(`no site multiple for ${ctx.siteModel} on ${ctx.fee.plan} to pace a manual run: pass --usd-target <API $ to spend>`);
+  const maxUsd = a["max-usd"] != null ? numOpt(a, "max-usd", null) : per ? 3 * per * maxPct : Infinity;
   const startPct = pctOf(startX);
-  if (startPct != null && startPct + (cap ? target : 0) > maxPct) fail(`${primary} at ${f(startPct, 1)}%: +${target} pp would pass ${maxPct}%; run after the reset`);
-  log(`target +${target} ${cap ? "pp" : startX?.unit} of ${primary}${usdTarget ? ` (about $${f(usdTarget)} of API usage)` : ""} · stop at ${maxPct}%${Number.isFinite(maxUsd) ? ` or $${f(maxUsd)}` : ""}`);
+  if (startPct != null && startPct + maxPct > ceilingPct) fail(`${primary} at ${f(startPct, 1)}%: +${maxPct} pp would pass ${ceilingPct}%; run after the reset`);
+  const fine = Object.keys(start.windows).filter((w) => w !== primary && !windowDef(ad, w).monthFactor);
+  run.stopRule = ruleRecord({ precision, maxPct, window: primary, fineWindow: fine.length ? fine.join(",") : null });
+  // the start reading's shown step, in points of the window
+  const q = start.resolution?.[primary] ?? null;
+  const qPts = q == null ? null : startX?.unit === "%" ? q : cap ? (100 * q) / cap : null;
+  const every = ctx.mode === "manual" ? manualEvery({ every: everyOpt, resolution: qPts, fine: 5 }) : pollEvery;
+  run.every = every;
+  save();
+  log(`stop ${stopLine(primary)}${cap ? "" : ` (${primary} reports no window size: no cap)`}${Number.isFinite(maxUsd) ? ` · max $${f(maxUsd)}` : ""}`);
+  log(`pacing ${ctx.mode === "manual" ? "manual " : ""}reading ${every === 1 ? "after every call" : `every ${every} calls`}`);
+  const stopNow = () => {
+    const r = apiStop({ run, primary, fromIdx: startIdx, precision, maxPct });
+    updateRule(run.stopRule, r);
+    return r;
+  };
+  let rule = { stop: false, usedPp: 0, halfWidth: null, steps: 0, window: primary };
 
   let usd = 0;
   let fails = 0;
@@ -702,16 +724,23 @@ async function cmdRun(a) {
     usd += rec.usd;
     n++;
     save();
-    if (ctx.mode === "auto" && (n % pollEvery === 0)) last = await read("run");
+    const u = r.usage;
+    const callLine = `${hhmm(Date.now())} ${p.id} ${p.profile.padEnd(6)} ${String(r.status).padEnd(3)} in ${u ? u.uncached + u.cached + u.cacheWrite : "—"} (cached ${u ? u.cached : "—"}) out ${u ? u.output : "—"}  $${f(rec.usd, 4)}  Σ$${f(usd, 3)}`;
+    if (n % every === 0) {
+      if (ctx.mode === "manual") log(callLine);
+      last = await read("run", `reading after call ${n}`);
+      // a new reading: refit
+      rule = stopNow();
+      save();
+    }
     const x = last.windows[primary];
     const moved = x && startX ? x.used - startX.used : 0;
     const movedPp = cap ? (100 * moved) / cap : moved;
     const mins = (Date.now() - loopStart) / 60000;
-    const frac = ctx.mode === "manual" ? usd / usdTarget : movedPp / target;
-    const eta = frac > 0 ? ((1 - frac) / frac) * mins : null;
+    const eta = rule.usedPp > 0 && !rule.stop ? ((maxPct - rule.usedPp) / rule.usedPp) * mins : null;
     const others = ctx.mode === "auto" ? Object.entries(last.windows).filter(([w]) => w !== primary).map(([w, y]) => `${w} ${f(pctOf(y) ?? y.used, 1)}${pctOf(y) != null ? "%" : ""}`).join("  ") : "";
-    const u = r.usage;
-    log(`${hhmm(Date.now())} ${p.id} ${p.profile.padEnd(6)} ${String(r.status).padEnd(3)} in ${u ? u.uncached + u.cached + u.cacheWrite : "—"} (cached ${u ? u.cached : "—"}) out ${u ? u.output : "—"}  $${f(rec.usd, 4)}  Σ$${f(usd, 3)}  ${ctx.mode === "auto" ? `${primary} ${f(pctOf(x) ?? x?.used, 2)}${cap ? "%" : ""} +${f(movedPp, 2)}/${target}` : `$${f(usd, 2)}/${f(usdTarget, 2)}`}  ${others}${eta != null && eta > 0 ? `  ~${Math.round(eta)} min left` : ""}`);
+    const hw = rule.halfWidth == null ? "no interval yet" : `±${f(100 * rule.halfWidth, 1)}%`;
+    log(`${ctx.mode === "manual" && n % every === 0 ? " " : callLine}  ${primary} ${f(pctOf(x) ?? x?.used, 2)}${cap ? "%" : ""} +${f(movedPp, 2)}/${maxPct}  ${hw} (${rule.steps} steps, ${rule.window})  ${others}${eta != null && eta > 0 ? `  cap in ~${Math.round(eta)} min` : ""}`);
     if (!r.ok) {
       fails++;
       log(`  failed: ${r.error || r.status}`);
@@ -725,12 +754,8 @@ async function cmdRun(a) {
       break;
     }
     if (interrupted) break;
-    if (ctx.mode === "auto" && movedPp >= target) {
-      run.stopReason = "target reached";
-      break;
-    }
-    if (ctx.mode === "manual" && usd >= usdTarget) {
-      run.stopReason = "target reached ($ target)";
+    if (rule.stop) {
+      run.stopReason = rule.reason;
       break;
     }
     if (usd >= maxUsd) {
@@ -741,8 +766,8 @@ async function cmdRun(a) {
       run.stopReason = `ceiling: max-calls ${maxCalls}`;
       break;
     }
-    if (ctx.mode === "auto") {
-      const over = Object.entries(last.windows).find(([w, y]) => windowDef(ad, w).monthFactor && pctOf(y) != null && pctOf(y) >= maxPct);
+    {
+      const over = Object.entries(last.windows).find(([w, y]) => windowDef(ad, w).monthFactor && pctOf(y) != null && pctOf(y) >= ceilingPct);
       if (over) {
         run.stopReason = `ceiling: ${over[0]} at ${f(pctOf(over[1]), 1)}%`;
         break;
@@ -754,12 +779,15 @@ async function cmdRun(a) {
         run.pauses.push({ from: nowIso(), until: new Date(until).toISOString(), window: short[0] });
         save();
         while (Date.now() < until && !interrupted) await sleep(Math.min(60000, until - Date.now()));
-        last = await read("run");
+        last = await read("run", "reading after the pause");
+        rule = stopNow();
+        save();
       }
     }
   }
   if (interrupted) run.stopReason = "interrupted";
   log(`\nstopped: ${run.stopReason}`);
+  if (!run.stopRule.reached && run.calls.length) log(`low precision: ${run.stopRule.halfWidth == null ? "no 95% interval" : `±${f(100 * run.stopRule.halfWidth, 1)}%`} at the stop; target ±${Math.round(precision * 100)}%`);
   if (interrupted < 2) {
     if (ctx.mode === "manual") log(`waiting ${settleMin} min for the dashboard to update`);
     await sleep(settleMin * 60000);
@@ -853,6 +881,7 @@ function cmdWeights(a) {
     for (const h of x.holdout) log(h.usable ? `  holdout ${h.tag.padEnd(14)} predicted ÷ measured ${f(h.ratio.est, 3)} (95% ${f(h.ratio.ci95[0], 3)}–${f(h.ratio.ci95[1], 3)})${h.inside ? "" : "  outside"} · at API prices ${f(h.apiPriceRatio.est, 3)}` : `  holdout ${h.tag}: ${h.reason}`);
   }
   for (const c of out.windowsCompared) if (c.comparable) log(`\n${c.windows.join(" ÷ ")}: ${Object.entries(c.kinds).map(([k, v]) => `${k} ${f(v.ratio)}${v.ci95 ? ` (95% ${f(v.ci95[0])}–${f(v.ci95[1])})` : ""}`).join(" · ")} · ${c.same ? "same weights" : "weights differ"}`);
+  if (out.precision) log(`\n${weightsPrecisionLine(out.precision)}`);
   for (const fl of out.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
   log(`\nwrote ${file}`);
   return out;
@@ -876,10 +905,10 @@ export function estimates(site, { secondsPerCall = 20, outputTokens = 1200 } = {
       const unique = (tk.unique * p.input + outputTokens * p.output) / 1e6;
       const perCall = (2 * shared + unique) / 3;
       const perPp = (e.subsidyMultiple * fee.feeUsd) / mf / 100;
-      const usd = perPp * ad.meter.target;
+      const usd = perPp * DEFAULT_MAX_PCT;
       const calls = Math.ceil(usd / perCall);
       const idle = ad.meter.default === "manual" ? 2 * 2 + 5 : 2 * 3 + 2;
-      rows.push({ adapter: ad.id, plan, model: e.baseModelId, subsidy: e.subsidyMultiple, feeUsd: fee.feeUsd, window: w, target: ad.meter.target, usdPerPp: perPp, usd, perCall, calls, minutes: Math.round((calls * secondsPerCall) / 60 + idle) });
+      rows.push({ adapter: ad.id, plan, model: e.baseModelId, subsidy: e.subsidyMultiple, feeUsd: fee.feeUsd, window: w, target: DEFAULT_MAX_PCT, usdPerPp: perPp, usd, perCall, calls, minutes: Math.round((calls * secondsPerCall) / 60 + idle) });
     }
   }
   return rows;
@@ -889,7 +918,7 @@ function cmdEstimate(a) {
   const rows = estimates(loadSite(a));
   log("| Plan | Model | Site multiple | Meter use | API $ | Calls | Time |");
   log("|---|---|---|---|---|---|---|");
-  for (const r of rows) log(`| ${r.plan} | ${r.model} | ${f(r.subsidy, 1)}× | +${r.target}% of ${r.window} | $${f(r.usd)} | ${r.calls} | ${r.minutes < 90 ? `${r.minutes} min` : `${f(r.minutes / 60, 1)} h`} |`);
+  for (const r of rows) log(`| ${r.plan} | ${r.model} | ${f(r.subsidy, 1)}× | up to +${r.target}% of ${r.window} | $${f(r.usd)} | ${r.calls} | ${r.minutes < 90 ? `${r.minutes} min` : `${f(r.minutes / 60, 1)} h`} |`);
 }
 
 const HELP = `api-plan ${KIT_VERSION}
@@ -909,8 +938,11 @@ run options
   --arm <arm>         cache | input | output | reasoning | write (Anthropic API): token-weight workload
   --no-effort         send no reasoning_effort / thinking / think field (arms output, reasoning)
   --manual            type the meter from the dashboard
-  --window <name>     meter window to pace on (default: the adapter's)
-  --target N          pp of that window (default per adapter)
+  --window <name>     the plan window: cap and subsidy (default: the adapter's)
+  --precision F       stop when the 95% interval of $ per unit is within ± this fraction (default ${DEFAULT_PRECISION})
+  --max-pct N         stop after N points of the plan window since the start (default ${DEFAULT_MAX_PCT})
+  --ceiling-pct N     never pass N% of a monthly or weekly window (default ${DEFAULT_CEILING_PCT})
+  --every N           calls between manual readings (default 1; 5 when the first reading shows decimals)
   --tag <tag>         run name (default <date>-<provider>)
   --region <r>        cn | intl | sgp (per adapter)
   --api <style>       openai | anthropic | ollama
@@ -921,9 +953,7 @@ run options
   --site-model <id>   combined.json baseModelId for the price and site multiple
   --expect-model <m>  model name the responses carry
   --capacity N        window size when the meter does not report it
-  --usd-target N      API $ to spend (manual runs without a site multiple)
-  --max-pct N         stop when a window reaches N% (default 90)
-  --max-usd N         stop at N API $ (default 3 × the expected $)
+  --max-usd N         stop at N API $ (default 3 × the expected $ of --max-pct points)
   --max-calls N       default 3000
   --max-tokens N      default 4000
   --poll-every N      calls between meter reads (default 1)

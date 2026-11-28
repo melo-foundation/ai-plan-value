@@ -9,7 +9,9 @@
  * floor of true usage; it is raised until the run crosses at most ~200 levels (fine-grained meters
  * such as token counts would otherwise produce millions of crossings).
  *
- * Manual meters (typed before and after the run) use the end points: $ per unit = C ÷ Δ, with Δ
+ * Manual meters typed during the run as well (kit 1.1.0: after every call on whole-% dashboards)
+ * use the same step fit. Manual meters typed only before and after the run (older runs) use the
+ * end points: $ per unit = C ÷ Δ, with Δ
  * the typed change. Each typed value is off by less than its last shown digit q (rounding rule
  * unknown), so Δ is off by less than q: hard bounds C ÷ (Δ ± q); 95% interval from the
  * difference of two uniform errors, SD q ÷ √6.
@@ -21,6 +23,7 @@
 
 import * as RF from "../../codex/scripts/rollout-fit.mjs";
 import { adapterFor, windowDef } from "./adapters.mjs";
+import { DEFAULT_MAX_PCT, DEFAULT_PRECISION, decide, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
 
 export const RESULT_SCHEMA = "api-plan.result/1";
 export const RUN_SCHEMA = "api-plan.run/1";
@@ -114,6 +117,36 @@ export function fitManualWindow(run, w, C) {
   };
 }
 
+/** Manual window: the step fit when the run has readings between calls (kit 1.1.0), else the end points. */
+export function fitManual(run, w, C) {
+  if (!(run.readings || []).some((r) => r.phase === "run" && r.windows?.[w])) return fitManualWindow(run, w, C);
+  return { ...fitAutoWindow(run, w, C), mode: "manual" };
+}
+
+/** Points of a window reading: % of capacity, or null when the window has no capacity. */
+const pctOfWindow = (x) => (x && Number.isFinite(x.used) && x.capacity > 0 ? (100 * x.used) / x.capacity : null);
+
+/**
+ * The stopping rule (kits/lib/stop.mjs) on a run record so far: readings from index fromIdx (the
+ * start reading) on, the step fit of the primary (plan) window and of every window without a month
+ * factor (5-hour, session) that every reading since the start carries (the finer windows). The cap
+ * counts primary-window points; a window with no capacity has no cap (null usedPp).
+ */
+export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
+  const sub = { ...run, readings: run.readings.slice(fromIdx) };
+  const C = cumulative(run.calls || []);
+  const ad = adapterFor(run.adapter);
+  const tests = [{ window: primary, plan: true, fit: fitAutoWindow(sub, primary, C) }];
+  const names = [...new Set(sub.readings.flatMap((r) => Object.keys(r.windows || {})))];
+  for (const w of names) {
+    if (w === primary || windowDef(ad, w).monthFactor) continue;
+    if (sub.readings.every((r) => Number.isFinite(r.windows?.[w]?.used))) tests.unshift({ window: w, fit: fitAutoWindow(sub, w, C) });
+  }
+  const pcts = sub.readings.map((r) => pctOfWindow(r.windows?.[primary]));
+  const used = pcts.length && pcts.every((x) => x != null) ? usedPp(pcts.map((pct) => ({ pct }))) : null;
+  return decide({ tests, used, precision, maxPct });
+}
+
 function poolAndMonth(win) {
   if (!win.usable || !(win.capacity > 0)) return win;
   const u = win.usdPerUnit;
@@ -200,11 +233,11 @@ export function analyseRun(run) {
   // windows
   const names = [...new Set(run.readings.flatMap((r) => Object.keys(r.windows || {})))];
   const windows = {};
-  for (const w of names) windows[w] = poolAndMonth(run.mode === "manual" ? fitManualWindow(run, w, C) : fitAutoWindow(run, w, C));
+  for (const w of names) windows[w] = poolAndMonth(run.mode === "manual" ? fitManual(run, w, C) : fitAutoWindow(run, w, C));
   for (const [w, x] of Object.entries(windows)) {
     const counts = !!x.monthFactor;
-    if (x.mode === "auto" && x.epochs > 1) flag("window_reset", counts ? "warning" : "info", `${w} reset ${x.epochs - 1}× during the run; one intercept per window`);
-    if (x.mode === "manual" && x.moved < 0) flag("window_reset", "error", `${w} fell from ${x.first} to ${x.last}: the window reset during the run; rerun inside one window`);
+    if (x.epochs > 1) flag("window_reset", counts ? "warning" : "info", `${w} reset ${x.epochs - 1}× during the run; one intercept per window`);
+    if (x.mode === "manual" && x.epochs == null && x.moved < 0) flag("window_reset", "error", `${w} fell from ${x.first} to ${x.last}: the window reset during the run; rerun inside one window`);
     for (const s of x.shortSteps || []) flag("meter_jump", "error", `${w}: meter ran ahead of the run's usage at ${s.ts}`);
     if (x.usable && x.exactlyLinear === false) flag("not_exactly_linear", "info", `${w}: no single line through every step`);
     if (!x.usable && x.moved >= 0) flag("window_unusable", w === run.primary ? "error" : "info", `${w}: ${x.reason}`);
@@ -216,6 +249,9 @@ export function analyseRun(run) {
     flag("meter_moved_idle", sev, `${it.window} moved ${it.before} → ${it.after} during the ${it.minutes}-min idle check (${it.phase})${sev === "warning" ? "; the dashboard may lag, the later reading is used" : ""}`);
   }
   if (!(run.idle || []).length) flag("idle_missing", "warning", "no idle checks recorded");
+  // stopping rule (kit 1.1.0): a cap stopped the run before ±precision
+  const rule = run.stopRule || null;
+  if (lowPrecisionDetail(rule) && calls.length) flag("low_precision", "warning", lowPrecisionDetail(rule));
 
   // subsidy
   const candidates = Object.values(windows).filter((x) => x.monthlyApiUsd);
@@ -279,6 +315,7 @@ export function analyseRun(run) {
     windows,
     fiveHourWindowsPerWeek: fiveHour,
     subsidy,
+    precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, halfWidth: relHalfWidth(windows[run.primary]) } : null,
     idle,
     flags,
   });

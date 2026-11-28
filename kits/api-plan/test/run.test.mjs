@@ -86,9 +86,9 @@ test("GLM, automatic: OpenAI request with Bearer key, meter with the raw key, $/
   const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.06, "5h": 0.03 }, start: { weekly: 20.3, "5h": 4.1 } });
   const dir = scratch();
   try {
-    const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "glm1", "--target", "5", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
+    const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "glm1", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
     assert.equal(r.code, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /stopped: target reached/);
+    assert.match(r.stdout, /stopped: precision reached/);
     const res = resultOf(dir, "glm1");
     assert.equal(res.schema, "api-plan.result/1");
     assert.ok(within(res.windows.weekly.usdPerUnit.est, 0.05, 0.25), `${res.windows.weekly.usdPerUnit.est}`);
@@ -154,7 +154,7 @@ test("Ollama, automatic: native /api/chat, USD-credit meter", async () => {
   const fake = await startFake({ kind: "ollama", price: { input: 0.3, cachedInput: 0.006, output: 1.2 }, beta: { monthly: 0.5 }, capacity: { monthly: 6 }, resolution: { monthly: 0.01 }, start: { monthly: 0.4 } });
   const dir = scratch();
   try {
-    const r = await kit(["run", "--provider", "ollama", "--model", "deepseek-v4.1-flash-1017", "--plan", "Ollama Pro", "--tag", "ol1", "--target", "2", "--base-url", fake.url, "--meter-url", `${fake.url}/api/balance`, ...FAST], { env: { OLLAMA_API_KEY: KEY }, dir });
+    const r = await kit(["run", "--provider", "ollama", "--model", "deepseek-v4.1-flash-1017", "--plan", "Ollama Pro", "--tag", "ol1", "--base-url", fake.url, "--meter-url", `${fake.url}/api/balance`, ...FAST], { env: { OLLAMA_API_KEY: KEY }, dir });
     assert.equal(r.code, 0, r.stderr + r.stdout);
     const res = resultOf(dir, "ol1");
     assert.equal(res.windows.monthly.unit, "USD credits");
@@ -173,7 +173,7 @@ test("MiMo, automatic: credits meter", async () => {
   const fake = await startFake({ kind: "mimo", price: { input: 0.435, cachedInput: 0.0036, output: 0.87 }, beta: { monthly: 2.4e-5 }, capacity: { monthly: 100000 }, start: { monthly: 1500 } });
   const dir = scratch();
   try {
-    const r = await kit(["run", "--provider", "mimo", "--model", "mimo-v2.6-pro", "--plan", "MiMo Token Plan Lite (peak)", "--tag", "mi1", "--target", "2", "--base-url", `${fake.url}/v1`, "--meter-url", `${fake.url}/v1/platform/token_plan`, ...FAST], { env: { MIMO_API_KEY: KEY }, dir });
+    const r = await kit(["run", "--provider", "mimo", "--model", "mimo-v2.6-pro", "--plan", "MiMo Token Plan Lite (peak)", "--tag", "mi1", "--base-url", `${fake.url}/v1`, "--meter-url", `${fake.url}/v1/platform/token_plan`, ...FAST], { env: { MIMO_API_KEY: KEY }, dir });
     assert.equal(r.code, 0, r.stderr + r.stdout);
     const res = resultOf(dir, "mi1");
     assert.ok(within(res.windows.monthly.usdPerUnit.est, 2.4e-5, 0.2), `${res.windows.monthly.usdPerUnit.est}`);
@@ -206,7 +206,7 @@ test("DeepRelay, automatic through the deeprelay CLI: weighted-token windows", a
   const fake = await startFake({ kind: "deeprelay", price: { input: 0.3, cachedInput: 0.006, output: 1.2 }, beta: { "monthly-input": 1, "monthly-output": 1, "weekly-input": 1, "weekly-output": 1 }, capacity: { "monthly-input": 2e6, "monthly-output": 4e5, "weekly-input": 5e5, "weekly-output": 1e5 }, start: { "monthly-input": 1000, "monthly-output": 100, "weekly-input": 500, "weekly-output": 50 } });
   const dir = scratch();
   try {
-    const r = await kit(["run", "--provider", "deeprelay", "--model", "deepseek-v4.1-flash-1017", "--plan", "DeepRelay Base", "--tag", "dr1", "--target", "5", "--base-url", `${fake.url}/v1`, "--deeprelay", FAKE_CLI, ...FAST], { env: { DEEPRELAY_API_KEY: KEY, FAKE_CLI_KIND: "deeprelay", FAKE_PORT: String(fake.port) }, dir });
+    const r = await kit(["run", "--provider", "deeprelay", "--model", "deepseek-v4.1-flash-1017", "--plan", "DeepRelay Base", "--tag", "dr1", "--base-url", `${fake.url}/v1`, "--deeprelay", FAKE_CLI, ...FAST], { env: { DEEPRELAY_API_KEY: KEY, FAKE_CLI_KIND: "deeprelay", FAKE_PORT: String(fake.port) }, dir });
     assert.equal(r.code, 0, r.stderr + r.stdout);
     const res = resultOf(dir, "dr1");
     for (const w of ["monthly-input", "monthly-output", "weekly-input", "weekly-output"]) assert.ok(res.windows[w].usable, `${w}: ${res.windows[w].reason}`);
@@ -219,36 +219,93 @@ test("DeepRelay, automatic through the deeprelay CLI: weighted-token windows", a
   }
 });
 
-test("Kimi, manual: the kit asks for the dashboard value, rejects a bad format, and fits the end points", async () => {
-  const fake = await startFake({ kind: "kimi", price: { input: 3, cachedInput: 0.3, output: 15 }, beta: { monthly: 0.6 }, resolution: { monthly: 0.01 }, start: { monthly: 12.345 } });
+/** A manual Kimi run whose typed readings come from the fake's meter, floored to `digits` decimals. */
+async function kimiManual({ tag, digits, args = [], beta = 0.6 }) {
+  const fake = await startFake({ kind: "kimi", price: { input: 3, cachedInput: 0.3, output: 15 }, beta: { monthly: beta }, resolution: { monthly: 0.01 }, start: { monthly: 12.345 } });
   const dir = scratch();
+  const r = await kit(["run", "--provider", "kimi", "--model", "kimi-k3", "--plan", "Kimi Allegretto", "--tag", tag, "--base-url", `${fake.url}/coding/v1`, ...args, ...FAST], {
+    env: { KIMI_API_KEY: KEY },
+    dir,
+    onPrompt: async (_out, n) => {
+      if (n === 1) return "about twelve";
+      const s = await fake.get("/__state");
+      const k = 10 ** digits;
+      return `${(Math.floor(s.reading.monthly * k + 1e-9) / k).toFixed(digits)}%`;
+    },
+  });
+  const after = [...r.stdout.matchAll(/reading after call (\d+)/g)].map((m) => Number(m[1]));
+  return { fake, dir, r, after, res: r.code === 0 ? resultOf(dir, tag) : null };
+}
+
+test("Kimi, manual, two-decimal dashboard: asks before, every 5 calls and after; rejects a bad format; stops at ±10% with the step fit", async () => {
+  const { fake, dir, r, after, res } = await kimiManual({ tag: "km1", digits: 2 });
   try {
-    const r = await kit(["run", "--provider", "kimi", "--model", "kimi-k3", "--plan", "Kimi Allegretto", "--tag", "km1", "--usd-target", "0.4", "--base-url", `${fake.url}/coding/v1`, ...FAST], {
-      env: { KIMI_API_KEY: KEY },
-      dir,
-      onPrompt: async (_out, n) => {
-        if (n === 1) return "about twelve";
-        const s = await fake.get("/__state");
-        return `${s.reading.monthly.toFixed(2)}%`;
-      },
-    });
     assert.equal(r.code, 0, r.stderr + r.stdout);
     assert.match(r.stdout, /https:\/\/www\.kimi\.com\/membership\/subscription\?tab=quota/);
     assert.match(r.stdout, /type a number like 37\.5% or 62\.5% left/);
-    assert.match(r.stdout, /stopped: target reached \(\$ target\)/);
-    const res = resultOf(dir, "km1");
+    assert.match(r.stdout, /pacing manual reading every 5 calls/);
+    assert.match(r.stdout, /stopped: precision reached/);
+    assert.ok(after.length >= 3 && after.every((n, i) => n === 5 * (i + 1)), after.join(","));
     assert.equal(res.meter.mode, "manual");
     const w = res.windows.monthly;
     assert.equal(w.mode, "manual");
     assert.equal(w.resolution, 0.01);
-    assert.ok(within(w.usdPerUnit.est, 0.6, 0.05), `${w.usdPerUnit.est}`);
-    assert.ok(w.usdPerUnit.bounds.lo <= 0.6 * 1.02 && 0.6 * 0.98 <= w.usdPerUnit.bounds.hi);
+    // stopped at ±10%: the estimate is within about that of the truth, and its interval covers it
+    assert.ok(w.usable && within(w.usdPerUnit.est, 0.6, 0.15) && w.usdPerUnit.ci95[0] <= 0.6 && w.usdPerUnit.ci95[1] >= 0.6, JSON.stringify(w.usdPerUnit));
     assert.equal(res.subsidy.window, "monthly");
     assert.ok(within(res.subsidy.multiple.est, (w.usdPerUnit.est * 100) / 39, 1e-4));
+    assert.equal(res.precision.reached, true);
+    assert.ok(res.precision.halfWidthAtStop <= 0.1 && res.precision.usedPp < 5, JSON.stringify(res.precision));
     assert.equal(res.verdict, "clean", JSON.stringify(res.flags));
     assertNoKey(r, dir);
   } finally {
     await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Kimi, manual, whole-% dashboard: asks after every call by default; --every overrides; the cap stops with low_precision", async () => {
+  // β 0.05 $/pp: a call moves the monthly meter by about a third of a point
+  const whole = await kimiManual({ tag: "km2", digits: 0, beta: 0.05 });
+  try {
+    assert.equal(whole.r.code, 0, whole.r.stderr + whole.r.stdout);
+    assert.match(whole.r.stdout, /pacing manual reading after every call/);
+    assert.ok(whole.after.length >= 3 && whole.after.every((n, i) => n === i + 1), whole.after.join(","));
+    assert.match(whole.r.stdout, /stopped: (precision reached|\+5 pp cap reached)/);
+    assert.ok(whole.res.precision.usedPp <= 5 + 1, JSON.stringify(whole.res.precision));
+    assert.ok(whole.res.windows.monthly.usable, whole.res.windows.monthly.reason);
+  } finally {
+    await whole.fake.stop();
+    fs.rmSync(whole.dir, { recursive: true, force: true });
+  }
+  const every = await kimiManual({ tag: "km3", digits: 0, beta: 0.05, args: ["--every", "4", "--precision", "0.001", "--max-pct", "2"] });
+  try {
+    assert.equal(every.r.code, 0, every.r.stderr + every.r.stdout);
+    assert.ok(every.after.every((n, i) => n === 4 * (i + 1)), every.after.join(","));
+    assert.match(every.r.stdout, /stopped: \+2 pp cap reached/);
+    assert.match(every.r.stdout, /low precision: (±[\d.]+%|no 95% interval) at the stop/);
+    assert.ok(codes(every.res).includes("low_precision"), JSON.stringify(every.res.flags));
+    assert.equal(every.res.precision.reached, false);
+  } finally {
+    await every.fake.stop();
+    fs.rmSync(every.dir, { recursive: true, force: true });
+  }
+});
+
+test("the old pacing options fail with what to pass instead", async () => {
+  const dir = scratch();
+  try {
+    for (const old of [["--target", "5"], ["--usd-target", "0.4"]]) {
+      const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--dry-run", ...old], { env: { ZAI_API_KEY: "" }, dir });
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, new RegExp(`${old[0]} is gone: the run stops at --precision \\(default 0\\.1\\) or --max-pct points of the plan's window \\(default 5\\)`));
+    }
+    const d = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--dry-run"], { env: { ZAI_API_KEY: "" }, dir });
+    assert.match(d.stdout, /stop +±10% of the estimate with 3\+ meter steps, or \+5 pp of weekly · ceiling 85%/);
+    assert.match(d.stdout, /pacing +meter read after every call/);
+    const k = await kit(["run", "--provider", "kimi", "--model", "kimi-k3", "--plan", "Kimi Allegretto", "--dry-run"], { env: { KIMI_API_KEY: "" }, dir });
+    assert.match(k.stdout, /pacing +manual reading after every call; every 5 calls when the first reading shows decimals/);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -286,7 +343,7 @@ test("a different model in the responses is flagged", async () => {
   const fake = await startFake({ kind: "glm", model: "glm-4.7", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.02, "5h": 0.01 }, start: { weekly: 2.5, "5h": 1.5 } });
   const dir = scratch();
   try {
-    const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "mm", "--target", "3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
+    const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "mm", "--max-pct", "3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
     assert.equal(r.code, 0, r.stderr);
     const res = resultOf(dir, "mm");
     assert.ok(codes(res).includes("model_mismatch"));
@@ -302,7 +359,7 @@ test("meter moving while idle is flagged", async () => {
   const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.02, "5h": 0.01 }, start: { weekly: 2.5, "5h": 1.5 }, bumpOnRead: { n: 3, window: "weekly", amount: 2 } });
   const dir = scratch();
   try {
-    const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "idle", "--target", "3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
+    const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "idle", "--max-pct", "3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
     assert.equal(r.code, 0, r.stderr);
     const res = resultOf(dir, "idle");
     const fl = res.flags.find((f) => f.code === "meter_moved_idle");

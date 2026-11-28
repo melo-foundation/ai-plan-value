@@ -4,9 +4,12 @@
 // window and the flag in the result. The run loop under the rule: run.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RF } from "../scripts/lib/fit.mjs";
+import { RF, fitReadings } from "../scripts/lib/fit.mjs";
 import { analyse } from "../scripts/lib/analyse.mjs";
-import { DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, stopCheck, usedPp } from "../scripts/lib/stop.mjs";
+import { spawnSync } from "node:child_process";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, decide, lowPrecisionDetail, manualEvery, stopCheck, usedPp } from "../../lib/stop.mjs";
+import { ADAPTERS } from "../scripts/adapters/index.mjs";
+import { SCRIPT } from "./helpers.mjs";
 import { FEE, PRICE, simulateManifest } from "./sim.mjs";
 
 /**
@@ -33,7 +36,7 @@ function runRule({ res, every = 1, ppPerTask, seed = 1, precision = DEFAULT_PREC
     t += 240000;
     if (n % every) continue;
     readings.push(reading(n));
-    const st = stopCheck({ readings, cum, precision, maxPct, window: "weekly", fineWindow: fineRes ? "5h" : null });
+    const st = stopCheck({ readings, cum, fit: fitReadings, precision, maxPct, window: "weekly", fineWindow: fineRes ? "5h" : null });
     if (st.stop) return { ...st, tasks: n, readings: readings.length };
   }
   return { stop: false, tasks: 400 };
@@ -43,6 +46,7 @@ test("defaults: ±10%, 5 pp, 3 steps", () => {
   assert.equal(DEFAULT_PRECISION, 0.1);
   assert.equal(DEFAULT_MAX_PCT, 5);
   assert.equal(MIN_STOP_STEPS, 3);
+  assert.equal(DEFAULT_CEILING_PCT, 85);
   assert.equal(usedPp([{ pct: 10 }, { pct: 12 }, { pct: 1 }, { pct: 2.5 }]), 3.5, "a fall (reset) is skipped");
 });
 
@@ -140,4 +144,34 @@ test("analyse: stopRule not reached → low_precision with the interval; reached
   const old = analyse({ manifest, price: PRICE, fee: FEE });
   assert.ok(!old.flags.some((x) => x.code === "low_precision"));
   assert.equal(old.precision, null);
+});
+
+test("decide: the first window within ±precision with 3+ steps wins; otherwise the narrowest, and the cap", () => {
+  const fit = (est, lo, hi, crossings) => ({ usable: true, crossings, usdPerPp: { est, ci95: [lo, hi] } });
+  const a = decide({ tests: [{ window: "5h", fit: fit(1, 0.95, 1.05, 4) }, { window: "weekly", fit: fit(1, 0.5, 1.5, 3) }], used: 1 });
+  assert.deepEqual([a.stop, a.reached, a.window, a.reason], [true, true, "5h", "precision reached"]);
+  const b = decide({ tests: [{ window: "5h", fit: fit(1, 0.95, 1.05, 2) }, { window: "weekly", fit: { usable: false } }], used: 5 });
+  assert.deepEqual([b.stop, b.reached, b.window, b.steps, b.reason], [true, false, "5h", 2, "+5 pp cap reached"]);
+  const c = decide({ tests: [{ window: "monthly", fit: { usable: true, crossings: 9, usdPerUnit: { est: 2, ci95: [1.9, 2.1] } } }], used: null });
+  assert.equal(c.reached, true, "usdPerUnit fits (API plan kit) count too");
+  assert.equal(decide({ tests: [{ window: "monthly", fit: { usable: false } }], used: null, maxPct: 0 }).stop, false, "no % scale: no cap");
+  assert.equal(lowPrecisionDetail({ reached: true }), null);
+  assert.match(lowPrecisionDetail({ reached: false, halfWidth: 0.234, precision: 0.1, window: "weekly" }), /±23\.4% .* weekly meter .* target ±10%/);
+});
+
+test("manual readings: after every task on whole-% or unknown meters, --every overrides, decimals keep the adapter's pacing", () => {
+  assert.equal(manualEvery({}), 1);
+  assert.equal(manualEvery({ resolution: 1 }), 1);
+  assert.equal(manualEvery({ resolution: 0.1, fine: 5 }), 5);
+  assert.equal(manualEvery({ every: 3, resolution: 1 }), 3);
+  for (const ad of Object.values(ADAPTERS)) {
+    const want = ad.meter.manual.resolution != null && ad.meter.manual.resolution < 1 ? ad.pacing.every : 1;
+    assert.equal(manualEvery({ resolution: ad.meter.manual.resolution ?? null, fine: ad.pacing.every }), want, ad.id);
+  }
+  const dry = (args) => spawnSync(process.execPath, [SCRIPT, "run", ...args, "--dry-run"], { encoding: "utf8" });
+  const grok = dry(["--harness", "grok", "--plan", "SuperGrok"]);
+  assert.equal(grok.status, 0, grok.stderr);
+  assert.match(grok.stdout, /pacing +reading after every task/);
+  assert.match(dry(["--harness", "grok", "--plan", "SuperGrok", "--every", "4"]).stdout, /pacing +reading every 4 tasks/);
+  assert.match(dry(["--harness", "cursor", "--plan", "Cursor Pro", "--included-usd", "20"]).stdout, /pacing +reading every 5 tasks/);
 });

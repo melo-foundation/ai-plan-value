@@ -25,7 +25,7 @@ The last line is the Claude Code check: it prints the meters it read; send them 
 | Plans | Tool | Usage reading | One run uses | Status |
 |---|---|---|---|---|
 | Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | 12% of the weekly limit | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
-| ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | Plus 20% of the weekly limit; Pro 6% | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
+| ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | up to 5% of the limit; token-weight arms up to 5% per arm | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
 | Google AI Pro, Ultra 5x, Ultra 20x | [Gemini CLI](harness/README.md) | typed in¹ | up to 5% of the limit | Untested |
 | SuperGrok, X Plus, X Ultra | [Grok Build](harness/README.md) | typed in¹ | up to 5% of the limit | Untested |
 | Droid Pro, Max | [Droid](harness/README.md) | typed in | up to 5% of the limit | Untested |
@@ -34,7 +34,7 @@ The last line is the Claude Code check: it prints the meters it read; send them 
 | Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/README.md) | typed in | up to 5% of the limit | Untested |
 | Devin Pro, Max | [Devin](harness/README.md) | typed in | up to 5% of the limit | Untested |
 | Muse Code (not on the site yet) | [Muse Code](harness/README.md) | typed in¹ | up to 5% of the limit | Untested |
-| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi and Step | 1% of the monthly limit; GLM 5% and MiniMax 3% of the weekly limit | Untested |
+| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi and Step | up to 5% of the limit; token-weight arms up to 5% per arm | Untested |
 
 ¹ `--auto-meter` reads it automatically through an unofficial route.
 

@@ -138,13 +138,12 @@ test("arm prompts: generated from the tag, cache turns short, input unique from 
   assert.ok(ra.includes('sandbox_mode="read-only"'));
 });
 
-test("pacing: weight arms target 3 weekly pp on Plus, 6 pp with --window 5h", () => {
+test("pacing: weight arms on Plus fit the +5 weekly pp cap inside their 2 h", () => {
   const plus = planById("plus");
   for (const arm of ["cache", "input", "output", "reasoning"]) {
     const p = pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES });
-    assert.equal(p.targetPp, 3, arm);
+    assert.equal(p.est.pp, 5, arm);
     assert.ok(p.est.hours < 1, `${arm} ${p.est.hours}`);
-    assert.equal(pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES, window: "5h" }).targetPp, 6);
   }
 });
 
@@ -162,19 +161,15 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
     return { CODEX_HOME: home, CODEX_QUOTA_SCRATCH: scratch, FAKE_CODEX_WEIGHTS: JSON.stringify({ cached: 3, reasoning: 1.5 }), FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.05, weekly: 0.3 }) };
   };
   try {
-    const plan = [
-      ["cache", ["--target-pp", "3"]],
-      ["input", ["--target-pp", "3"]],
-      ["output", ["--target-pp", "3"]],
-      ["reasoning", ["--target-pp", "3"]],
-      ["A", ["--target-pp", "3"]],
-      ["B", ["--target-pp", "3"]],
-    ];
+    // every arm on the default rule: ±10% on its own scale (5h or weekly), or +5 weekly pp
+    const plan = [["cache", []], ["input", []], ["output", []], ["reasoning", []], ["A", []], ["B", []]];
     for (const [arm, extra] of plan) {
       const r = cli(["run", "--arm", arm, "--tag", `f-${arm}`, "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", ...extra], env(arm));
       assert.equal(r.status, 0, `${arm}\n${r.stderr}\n${r.stdout.slice(-2000)}`);
       const m = JSON.parse(fs.readFileSync(path.join(scratch, "runs", `f-${arm}`, "manifest.json"), "utf8"));
-      assert.equal(m.stopReason, "target reached", arm);
+      assert.equal(m.stopReason, "precision reached", `${arm} ${JSON.stringify(m.stopRule)}`);
+      assert.ok(m.stopRule.halfWidth <= 0.1 && m.stopRule.usedPp <= 5, `${arm} ${JSON.stringify(m.stopRule)}`);
+      assert.equal(m.stopRule.fineWindow, "5h");
       assert.equal(m.arm, arm);
       if (arm === "cache") {
         assert.equal(m.cacheMode, "resume");
@@ -206,6 +201,12 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
     assert.match(w.stdout, /weights · ChatGPT Plus · gpt-6\.2-sol/);
     assert.match(w.stdout, /holdout f-A/);
     assert.match(w.stdout, /5h ÷ weekly/);
+    // overall precision: every fit arm reached ±10% on its own scale; per window the widest interval
+    assert.equal(out.precision.target, 0.1);
+    assert.deepEqual(out.precision.runs.map((r) => [r.arm, r.reached]).sort(), [["cache", true], ["input", true], ["output", true], ["reasoning", true]]);
+    assert.ok(out.precision.windows["5h"].worst > 0 && out.precision.windows["5h"].worst >= out.precision.windows["5h"].scale, JSON.stringify(out.precision.windows));
+    assert.equal(out.precision.reached, out.precision.windows["5h"].worst <= 0.1 || (out.precision.windows.weekly?.worst ?? 1) <= 0.1);
+    assert.match(w.stdout, /precision target ±10% · (reached|not reached) · 5h worst ±[\d.]+% · weekly worst ±[\d.]+%/);
 
     // the same runs found through --runs-dir from another results folder; A and B as explicit holdouts
     const other = path.join(tmp, "other");
@@ -215,7 +216,7 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
 
     // no cache hits: flagged
     const nc = { ...env("nocache"), FAKE_CODEX_NO_CACHE: "1" };
-    const r = cli(["run", "--arm", "cache", "--tag", "f-nocache", "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", "--target-pp", "1"], nc);
+    const r = cli(["run", "--arm", "cache", "--tag", "f-nocache", "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", "--max-pct", "1"], nc);
     assert.equal(r.status, 0, r.stderr);
     const w3 = cli(["weights", "--runs", "f-nocache,f-input", "--boot", "20", "--out", path.join(tmp, "w3.json")], { CODEX_HOME: nc.CODEX_HOME, CODEX_QUOTA_SCRATCH: scratch });
     assert.equal(w3.status, 0, w3.stderr);
