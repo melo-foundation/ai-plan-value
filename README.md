@@ -23,7 +23,7 @@ Refreshed every 6 hours by GitHub Actions (`.github/workflows/deploy.yml`) and d
 | [CursorBench](https://cursor.com/cursorbench) | CursorBench scores and cost per task |
 | [Fei2411/real-api-pricing](https://github.com/Fei2411/real-api-pricing) | Subscription subsidies |
 | [adamholter/priors](https://github.com/adamholter/priors) | Subsidies where Fei2411 has none, per-test scores, T3 Code turn costs |
-| [Our own measurements](data/quota-measurements/), from the [kits](kits/README.md) | ChatGPT Plus subsidies |
+| [Our own measurements](data/quota-measurements/), from the [kits](kits/README.md) | Subscription subsidies measured with the kits |
 | [OpenRouter](https://openrouter.ai/api/v1/models) | Context window, open-weights status |
 | [GitHub Copilot](https://github.com/features/copilot/plans), [Ollama](https://ollama.com/pricing), [Kilo Pass](https://kilo.ai/pricing) | Credit-based plans |
 | [ARC Prize](https://arcprize.org/leaderboard) | ARC-AGI-2 scores |
