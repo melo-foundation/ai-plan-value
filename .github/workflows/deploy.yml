@@ -14,7 +14,8 @@ on:
         default: false
 
 permissions:
-  # write: the build job commits data/reliability/history.jsonl and kits/NEEDED.md back to main ([skip ci]).
+  # write: the build job commits data/reliability/history.jsonl, kits/NEEDED.md and the AA API
+  # snapshot (data/aa-api/) back to main ([skip ci]).
   contents: write
   pages: write
   id-token: write
@@ -111,9 +112,11 @@ jobs:
           done
           exit 1
 
-      - name: Commit reliability history and most-needed list to main
+      - name: Commit reliability history, most-needed list and AA API snapshot to main
         # Append-only ledger (docs/RELIABILITY.md § Calibration) plus kits/NEEDED.md, written by
-        # scripts/measurement-needs.mjs at the end of the refresh. Done in a separate worktree on the
+        # scripts/measurement-needs.mjs at the end of the refresh, plus the AA API snapshot and its
+        # rate-limit state (scripts/aa-snapshot.mjs) when this run changed them: the snapshot after a
+        # live fetch, rate.json after any response with rate-limit headers. Done in a separate worktree on the
         # latest main so the refreshed public/ files never mix with the commit; a failed push only
         # loses this run's lines and never blocks the deploy.
         if: github.ref == 'refs/heads/main'
@@ -129,7 +132,12 @@ jobs:
             tail -n +"$((BASE + 1))" "$F" > /tmp/history-new.jsonl
           fi
           [ -f "$N" ] && cp "$N" /tmp/needed.md || rm -f /tmp/needed.md
-          if [ ! -s /tmp/history-new.jsonl ] && [ ! -f /tmp/needed.md ]; then echo "Nothing to commit"; exit 0; fi
+          rm -rf /tmp/aa-api-new && mkdir -p /tmp/aa-api-new
+          for A in data/aa-api/models-free.json.gz data/aa-api/rate.json; do
+            [ -f "$A" ] || continue
+            if ! git ls-files --error-unmatch "$A" >/dev/null 2>&1 || ! git diff --quiet HEAD -- "$A"; then cp "$A" /tmp/aa-api-new/; fi
+          done
+          if [ ! -s /tmp/history-new.jsonl ] && [ ! -f /tmp/needed.md ] && [ -z "$(ls -A /tmp/aa-api-new)" ]; then echo "Nothing to commit"; exit 0; fi
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for i in 1 2 3; do
@@ -146,6 +154,12 @@ jobs:
               cp /tmp/needed.md "/tmp/hist-wt/$N"
               git -C /tmp/hist-wt add "$N"
             fi
+            for A in /tmp/aa-api-new/*; do
+              [ -e "$A" ] || continue
+              mkdir -p /tmp/hist-wt/data/aa-api
+              cp "$A" /tmp/hist-wt/data/aa-api/
+              git -C /tmp/hist-wt add "data/aa-api/$(basename "$A")"
+            done
             if git -C /tmp/hist-wt diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
             git -C /tmp/hist-wt commit --quiet -m "Record reliability history $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]"
             if git -C /tmp/hist-wt push --quiet origin HEAD:main; then echo "History pushed"; exit 0; fi
