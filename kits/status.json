@@ -103,6 +103,11 @@
       "name": "Harness",
       "readme": "kits/harness/README.md",
       "adapters": {
+        "antigravity": {
+          "status": "untested",
+          "date": null,
+          "evidence": null
+        },
         "gemini": {
           "status": "untested",
           "date": null,

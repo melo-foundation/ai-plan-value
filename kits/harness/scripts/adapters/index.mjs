@@ -69,6 +69,12 @@
  *                                                  smoke check: the stored login exists (never opened)
  *   usageSources({ stdout }) → [files]            smoke check: usage logs outside logDir (field names only)
  *   meter.auto.read() may add fields: [names]      top-level field names of the raw response (smoke report)
+ *                 and warning: string               a doubt about the reading, shown in the smoke report
+ *   meter.autoDefault true                         automatic meter without --auto-meter (--manual or
+ *                                                  --auto-meter off to type readings); antigravity.mjs
+ *   meter.auto.stuck  { hint?, stepPp?, factor?, minUsd?, fallbackUsd?, minReadings? }
+ *                                                  drop to manual when the reading stays flat while API $
+ *                                                  accumulates (lib/stuck.mjs)
  */
 
 import gemini from "./gemini.mjs";
@@ -92,3 +98,7 @@ import muse from "./muse.mjs";
 import cursor from "./cursor.mjs";
 import devin from "./devin.mjs";
 Object.assign(ADAPTERS, { [muse.id]: muse, [cursor.id]: cursor, [devin.id]: devin });
+
+// Antigravity CLI: Google AI Pro / Ultra since 2026-06-18 (gemini stays for Gemini CLI installs)
+import antigravity from "./antigravity.mjs";
+ADAPTERS[antigravity.id] = antigravity;

@@ -41,7 +41,7 @@ The last line is the Claude Code check: it prints the meters it read; send them 
 |---|---|---|---|---|
 | Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | 12% of the weekly limit | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
 | ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | up to 5% of the limit; token-weight arms up to 5% per arm | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
-| Google AI Pro, Ultra 5x, Ultra 20x | [Gemini CLI](harness/README.md) | typed in¹ | up to 5% of the limit | Untested |
+| Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/README.md) | automatic | up to 5% of the limit | Untested |
 | SuperGrok, X Plus, X Ultra | [Grok Build](harness/README.md) | typed in¹ | up to 5% of the limit | Untested |
 | Droid Pro, Max | [Droid](harness/README.md) | typed in | up to 5% of the limit | Untested |
 | Mistral Vibe Pro | [Mistral Vibe](harness/README.md) | typed in¹ | up to 5% of the limit | Untested |
@@ -58,3 +58,15 @@ Usage reading: automatic means the kit reads the meter itself; typed in means yo
 Published results: [data/quota-measurements/](../data/quota-measurements/).
 
 Send results by opening a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue with the result file attached.
+<<<<<<< HEAD
+=======
+
+## Next kits
+
+2. Grok kit for SuperGrok and X plans.
+3. Antigravity CLI kit for Google AI Pro and Ultra.
+4. Factory Droid kit.
+5. Generic semi-manual kit for Muse Code, Mistral Vibe, Cursor and Devin.
+
+Details: [METHODS.md § Build order](METHODS.md#build-order).
+>>>>>>> worktree-agent-a374802fac4c5689f

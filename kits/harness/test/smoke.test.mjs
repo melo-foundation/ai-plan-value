@@ -18,7 +18,7 @@ const today = new Date().toISOString().slice(0, 10);
 /** Temp HOME with login files holding secrets, fake binaries, a stand-in bwrap on PATH. */
 function setup(name) {
   const root = tmpdir(`smoke-${name}`);
-  for (const [dir, file] of [[".grok", "auth.json"], [".gemini", "oauth_creds.json"], [".vibe", ".env"], ["kimi-home/credentials", "kimi-code.json"]]) {
+  for (const [dir, file] of [[".grok", "auth.json"], [".gemini", "oauth_creds.json"], [".vibe", ".env"], ["kimi-home/credentials", "kimi-code.json"], [".gemini/antigravity-cli", "antigravity-oauth-token"]]) {
     fs.mkdirSync(path.join(root, dir), { recursive: true });
     fs.writeFileSync(path.join(root, dir, file), JSON.stringify({ access_token: LOGIN_SECRET, email: LEAK }));
   }
@@ -27,7 +27,7 @@ function setup(name) {
   const meter = path.join(root, "meter.json");
   fs.writeFileSync(meter, JSON.stringify({ used: 41.37, n: 0 }));
   const scratch = path.join(root, "scratch");
-  const env = { HOME: root, PATH: `${path.join(root, "bin")}:${process.env.PATH}`, HARNESS_QUOTA_SCRATCH: scratch, FAKE_METER: meter, KIMI_CODE_HOME: path.join(root, "kimi-home"), MISTRAL_API_KEY: "", KIMI_CODE_API_KEY: "", CURSOR_API_KEY: "", META_API_KEY: "" };
+  const env = { HOME: root, PATH: `${path.join(root, "bin")}:${process.env.PATH}`, HARNESS_QUOTA_SCRATCH: scratch, FAKE_METER: meter, KIMI_CODE_HOME: path.join(root, "kimi-home"), MISTRAL_API_KEY: "", KIMI_CODE_API_KEY: "", CURSOR_API_KEY: "", META_API_KEY: "", HARNESS_QUOTA_PROC: path.join(root, "proc") };
   const report = (id) => readJson(path.join(scratch, "results", `smoke-${id}-${today}.json`));
   return { root, meter, env, scratch, report };
 }
@@ -40,6 +40,7 @@ const noCounts = (rep) => {
 
 /** Per harness: fake install, extra flags, typed answers. */
 const CASES = {
+  antigravity: { install: (r) => fakeBinInstall(r, "agy", "agy") },
   gemini: { install: (r) => fakeGeminiInstall(r), args: ["--gemini-sandbox", "sandbox-exec"] },
   grok: { install: (r) => fakeGrokInstall(r) },
   factory: { install: (r) => fakeBin(r, "droid", "fake-droid.mjs") },
