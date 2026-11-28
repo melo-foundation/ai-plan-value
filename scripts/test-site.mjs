@@ -3158,7 +3158,8 @@ test("smoke: every kit README starts with the smoke check and states its cost", 
     const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
     const at = md.indexOf(LINE);
     assert.ok(at > 0, `${rel}: no smoke line`);
-    assert.ok(at < md.indexOf("\n## "), `${rel}: smoke line is not before the first section`);
+    const firstSection = md.indexOf("\n## ");
+    assert.ok(firstSection === -1 || at < firstSection, `${rel}: smoke line is not before the first section`);
     if (cmd) assert.ok(md.slice(at, at + 400).includes(cmd), `${rel}: no ${cmd} after the smoke line`);
   }
 });
