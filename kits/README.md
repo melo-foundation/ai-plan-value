@@ -37,23 +37,25 @@ The last line is the Claude Code check: it prints the meters it read; send them 
 
 [Methods](METHODS.md): where each plan's usage meter is and how a kit reads it.
 
-| Plans | Tool | Usage reading | One run uses | Status |
-|---|---|---|---|---|
-| Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | 12% of the weekly limit | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
-| ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | up to 10% of the limit (whole-% meter); token-weight arms up to 10% per arm | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
-| Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/README.md) | automatic | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| SuperGrok, X Plus, X Ultra | [Grok Build](harness/README.md) | typed in¹ | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| Droid Pro, Max | [Droid](harness/README.md) | typed in | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| Mistral Vibe Pro | [Mistral Vibe](harness/README.md) | typed in¹ | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| Kimi, 百炼 / Qwen Token Plan | [Kimi Code, Qwen Code](harness/README.md) | typed in¹ | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/README.md) | typed in | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| Devin Pro, Max | [Devin](harness/README.md) | typed in | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| Muse Code (not on the site yet) | [Muse Code](harness/README.md) | typed in¹ | up to 10% of the limit on whole-% meters, 5% otherwise | Untested |
-| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi and Step | up to 10% of the limit (whole-% meter); token-weight arms up to 10% per arm | Untested |
+Every kit stops at ±10% precision over whole task cycles, or at 10% of the plan's limit (5% on meters that show decimals).
+
+| Plans | Tool | Usage reading | Status |
+|---|---|---|---|
+| Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
+| ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
+| Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/README.md) | automatic | Untested |
+| SuperGrok, X Plus, X Ultra | [Grok Build](harness/README.md) | typed in¹ | Untested |
+| Droid Pro, Max | [Droid](harness/README.md) | typed in | Untested |
+| Mistral Vibe Pro | [Mistral Vibe](harness/README.md) | typed in¹ | Untested |
+| Kimi, 百炼 / Qwen Token Plan | [Kimi Code, Qwen Code](harness/README.md) | typed in¹ | Untested |
+| Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/README.md) | typed in | Untested |
+| Devin Pro, Max | [Devin](harness/README.md) | typed in | Untested |
+| Muse Code (not on the site yet) | [Muse Code](harness/README.md) | typed in¹ | Untested |
+| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi and Step | Untested |
 
 ¹ `--auto-meter` reads it automatically through an unofficial route.
 
-Usage reading: automatic means the kit reads the meter itself; typed in means you read the plan's usage page when the kit asks and type the number. One run uses: estimates; harness kit runs are untested.
+Usage reading: automatic means the kit reads the meter itself; typed in means you read the plan's usage page when the kit asks and type the number.
 
 Published results: [data/quota-measurements/](../data/quota-measurements/).
 
