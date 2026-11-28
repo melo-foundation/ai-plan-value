@@ -145,10 +145,10 @@ Plus, GPT-6.2 Sol, defaults:
 
 | Arm | Calls | Effort | Tasks at a time | Uses | Takes |
 |---|---|---|---|---|---|
-| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | +3–5% of the weekly limit, usually +4% | about 25 min (15–35 min) |
-| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | +4–5%, usually +4% | about 10 min (8–15 min) |
-| `output` | a short prompt for 400 numbered lines | low | 3 | +4–5%, usually +4% | about 15 min (12–25 min) |
-| `reasoning` | a short puzzle, number-only answer | high | 3 | +4–5%, usually +4% | about 25 min (15–35 min) |
+| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | +3–5% of the weekly limit, usually +4% | unknown until the first real run |
+| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | +4–5%, usually +4% | unknown until the first real run |
+| `output` | a short prompt for 400 numbered lines | low | 3 | +4–5%, usually +4% | unknown until the first real run |
+| `reasoning` | a short puzzle, number-only answer | high | 3 | +4–5%, usually +4% | unknown until the first real run |
 
 Each arm stops at ±10% precision or 5% of the limit, whichever comes first, or at 2 h once the weekly meter has moved 3 points. All four: up to +20% of the weekly limit. Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands and the most time an arm can take.
 
