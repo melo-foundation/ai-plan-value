@@ -19,6 +19,13 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import * as REL from "./reliability.mjs";
+const DISCONTINUED = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(new URL("../data/discontinued.json", import.meta.url), "utf8")).items || [];
+  } catch {
+    return [];
+  }
+})();
 import { applyBillingPeriods } from "./billing-periods.mjs";
 import { applyIncludedCredits } from "./included-credits.mjs";
 import { writeNeeded, NEEDED_PATH } from "./measurement-needs.mjs";
@@ -440,7 +447,7 @@ function detectPlanAccess(planName, billing) {
     return { openEndpoint: false, harness: "Factory Droid CLI" };
   }
   if (/^google ai\b/i.test(p)) {
-    return { openEndpoint: false, harness: "Gemini CLI / Web" };
+    return { openEndpoint: false, harness: "Antigravity CLI / Web" };
   }
   if (/^(?:supergrok|x\s+(?:plus|premium|super|ultra))\b/i.test(p)) {
     return { openEndpoint: false, harness: "Grok Web / App" };
@@ -1403,7 +1410,7 @@ function parseAaCodingAgentsHtml(html) {
 const HARNESS_TO_AA_AGENT = {
   "Claude Code / Web": "claude-code",
   "Codex / Web": "codex",
-  "Gemini CLI / Web": "antigravity-cli",
+  "Antigravity CLI / Web": "antigravity-cli",
   "Le Chat / Vibe": "mistral-vibe",
   "Grok Web / App": "grok-build",
   "OpenCode / API": "opencode",
@@ -5118,6 +5125,16 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       cl,
       ...(quotaCellRef ? { mix: quotaCellRef } : {}),
     };
+    // Models leaving the plan (data/discontinued.json): one level lower until the date, speculative from it.
+    const disc = DISCONTINUED.find((d) => new RegExp(d.plans).test(e.plan) && d.models.includes(e.baseModelId));
+    if (disc) {
+      const gone = historyDate >= disc.date;
+      const line = `${gone ? "Discontinued" : "About to be discontinued"} on ${disc.family} (${disc.date})`;
+      if (!chains[key].lines.includes(line)) chains[key].lines = [line, ...chains[key].lines];
+      e.discontinued = { date: disc.date, source: disc.source };
+      const pre = REL.worseLevel(REL.levelFromSigma(REL.qsum(rel.s, w.task, c.task)), REL.levelFromScore(rel.score.ii), rel.cap);
+      rel.cap = gone ? "speculative" : REL.worseLevel(rel.cap, REL.LEVELS[Math.min(REL.LEVELS.length - 1, REL.levelRank(pre) + 1)]);
+    }
     // Default view: AA Intelligence task cost, Intelligence Index score, Shared reading.
     const sigma = REL.qsum(rel.s, w.task, c.task);
     const level = REL.worseLevel(REL.levelFromSigma(sigma), REL.levelFromScore(rel.score.ii), rel.cap);

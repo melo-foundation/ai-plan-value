@@ -22,45 +22,45 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | 14 | Kimi Plus | Any CLI / API | borrowed from K3.1 Pro (1 account, Oct); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
 | 15 | Kimi Pro | Any CLI / API | borrowed from K3.1 Pro (1 account, Oct); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
 | 16 | Kimi Ultra | Any CLI / API | borrowed from K3.1 Pro (1 account, Nov); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 17 | Google AI Pro | Gemini CLI / Web | sources disagree on Gemini 3.8 Flash; 3 of 5 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov); Gemini 3.8 Flash: 3 accounts, Sept; 1 of 5 models older than 60 days | Gemini 3.8 Flash | [Kit: Antigravity CLI](harness/README.md) · untested |
-| 18 | Droid Pro | Factory Droid CLI | 1 tweet, Sept; low confidence; older than 60 days | Claude Opus 5.5 | [Kit: Factory Droid, meter typed by hand](harness/README.md) · untested |
-| 19 | Droid Max | Factory Droid CLI | 23 of 24 models borrowed; GPT-6 Astra from Claude Opus 5.5 (1 account, Sept); 13 of 24 models low confidence | GPT-6 Astra | [Kit: Factory Droid, meter typed by hand](harness/README.md) · untested |
-| 20 | Cursor Ultra (Fast) | Cursor IDE | 1 screenshot, Sept; low confidence; older than 60 days | Grok 4.6 | No kit yet |
-| 21 | SuperGrok Lite | Grok Web / App | 1 account, July; low confidence; older than 60 days | Grok 4.6 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
-| 22 | Command Code GOAT | Command Code CLI | no measurement, official quota table only; 3 of 30 models borrowed; Gemini 4 Carbon from Gemini 3.8 Flash; 4 of 30 models low confidence | Claude Sonnet 5.5 | Not needed (sold as $ at API prices) |
-| 23 | Devin Max | Devin Agent | 6 of 11 models borrowed; Claude Opus 5.5 from Gemini 4 Carbon (1 account, Nov); 6 of 11 models low confidence | Claude Opus 5.5 | [Kit: Devin, meter typed by hand](harness/README.md) · untested |
-| 24 | Claude Team Premium | Claude Code / Web | 1 gateway panel, Oct; low confidence | Claude Opus 5.5 | [Kit: Claude Code](claude-code/README.md) · untested |
-| 25 | Cursor Ultra (Other Models) | Cursor IDE | 1 tweet, Oct; low confidence | Claude Opus 5.5 | No kit yet |
-| 26 | X Plus | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
-| 27 | X Ultra | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
-| 28 | Google AI Ultra 20x | Gemini CLI / Web | 4 of 5 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov); 1 of 5 models low confidence; 1 of 5 models older than 60 days | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
-| 29 | Google AI Ultra 5x | Gemini CLI / Web | 4 of 5 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov); 1 of 5 models low confidence; 1 of 5 models older than 60 days | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
-| 30 | Ollama Max | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 31 | Ollama Pro | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 32 | OpenCode Go | OpenCode / API | no measurement, official quota table only; 1 of 19 models low confidence | Claude Haiku 5.5 | Not needed (sold as $ at API prices) |
-| 33 | Command Code Max 10× | Command Code CLI | no measurement, official quota table only | Muse Wonder | Not needed (sold as $ at API prices) |
-| 34 | MiniMax M Plan Go (CN) | Any CLI / API | 1 screenshot, Oct; low confidence | MiniMax-M3.1-Flash | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 35 | 阿里云百炼 Token Plan Essential (¥79) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 36 | 阿里云百炼 Token Plan Pro (¥312) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 37 | 阿里云百炼 Token Plan Standard (¥139) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 38 | GLM Coding Lite ¥118 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 39 | GLM Coding Max ¥1078 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 40 | GLM Coding Pro ¥538 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 41 | ChatGPT Pro 10x | Codex / Web | 3 of 8 models borrowed; GPT-6 Astra from GPT 5.6 Sol; 2 of 8 models low confidence; 2 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) · untested |
-| 42 | MiMo Token Plan Lite | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 43 | MiMo Token Plan Max | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 44 | MiMo Token Plan Pro | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 45 | MiMo Token Plan Standard | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 46 | Step Plan Max (¥699) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 47 | Step Plan Mini (¥49) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 48 | Step Plan Plus (¥99) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 49 | Step Plan Pro (¥199) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 50 | MiniMax Token Plan Max | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 51 | MiniMax Token Plan Max (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 52 | MiniMax Token Plan Plus | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 53 | MiniMax Token Plan Plus (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 54 | MiniMax Token Plan Ultra | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 55 | MiniMax Token Plan Ultra (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 17 | Droid Pro | Factory Droid CLI | 1 tweet, Sept; low confidence; older than 60 days | Claude Opus 5.5 | [Kit: Factory Droid, meter typed by hand](harness/README.md) · untested |
+| 18 | Droid Max | Factory Droid CLI | 23 of 24 models borrowed; GPT-6 Astra from Claude Opus 5.5 (1 account, Sept); 13 of 24 models low confidence | GPT-6 Astra | [Kit: Factory Droid, meter typed by hand](harness/README.md) · untested |
+| 19 | Cursor Ultra (Fast) | Cursor IDE | 1 screenshot, Sept; low confidence; older than 60 days | Grok 4.6 | No kit yet |
+| 20 | SuperGrok Lite | Grok Web / App | 1 account, July; low confidence; older than 60 days | Grok 4.6 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
+| 21 | Command Code GOAT | Command Code CLI | no measurement, official quota table only; 3 of 30 models borrowed; Gemini 4 Carbon from Gemini 3.8 Flash; 4 of 30 models low confidence | Claude Sonnet 5.5 | Not needed (sold as $ at API prices) |
+| 22 | Devin Max | Devin Agent | 6 of 11 models borrowed; Claude Opus 5.5 from Gemini 4 Carbon (1 account, Nov); 6 of 11 models low confidence | Claude Opus 5.5 | [Kit: Devin, meter typed by hand](harness/README.md) · untested |
+| 23 | Claude Team Premium | Claude Code / Web | 1 gateway panel, Oct; low confidence | Claude Opus 5.5 | [Kit: Claude Code](claude-code/README.md) · untested |
+| 24 | Cursor Ultra (Other Models) | Cursor IDE | 1 tweet, Oct; low confidence | Claude Opus 5.5 | No kit yet |
+| 25 | X Plus | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
+| 26 | X Ultra | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
+| 27 | Ollama Max | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 28 | Ollama Pro | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 29 | OpenCode Go | OpenCode / API | no measurement, official quota table only; 1 of 19 models low confidence | Claude Haiku 5.5 | Not needed (sold as $ at API prices) |
+| 30 | Command Code Max 10× | Command Code CLI | no measurement, official quota table only | Muse Wonder | Not needed (sold as $ at API prices) |
+| 31 | MiniMax M Plan Go (CN) | Any CLI / API | 1 screenshot, Oct; low confidence | MiniMax-M3.1-Flash | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 32 | 阿里云百炼 Token Plan Essential (¥79) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 33 | 阿里云百炼 Token Plan Pro (¥312) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 34 | 阿里云百炼 Token Plan Standard (¥139) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 35 | GLM Coding Lite ¥118 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 36 | GLM Coding Max ¥1078 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 37 | GLM Coding Pro ¥538 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 38 | ChatGPT Pro 10x | Codex / Web | 3 of 8 models borrowed; GPT-6 Astra from GPT 5.6 Sol; 2 of 8 models low confidence; 2 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) · untested |
+| 39 | MiMo Token Plan Lite | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 40 | MiMo Token Plan Max | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 41 | MiMo Token Plan Pro | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 42 | MiMo Token Plan Standard | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 43 | Step Plan Max (¥699) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 44 | Step Plan Mini (¥49) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 45 | Step Plan Plus (¥99) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 46 | Step Plan Pro (¥199) | Any CLI / API | no measurement, official quota table only | Step 5 Preview | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 47 | MiniMax Token Plan Max | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 48 | MiniMax Token Plan Max (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 49 | MiniMax Token Plan Plus | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 50 | MiniMax Token Plan Plus (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 51 | MiniMax Token Plan Ultra | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 52 | MiniMax Token Plan Ultra (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 53 | Google AI Pro | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
+| 54 | Google AI Ultra 20x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
+| 55 | Google AI Ultra 5x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
 | 56 | ChatGPT Plus | Codex / Web | 1 of 8 models borrowed; GPT-5.6 Terra from GPT 5.6 Sol (1 account, July); GPT-6 Astra: 2 accounts, Sept; 1 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) |
 | 57 | SuperGrok | Grok Web / App | Grok 4.7: 1 account, Sept; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
 | 58 | Cursor Pro | Cursor IDE | 1 account, Aug; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/README.md) · untested |

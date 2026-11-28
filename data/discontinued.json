@@ -1,0 +1,13 @@
+{
+  "note": "Models leaving a plan family. Before the date: confidence one level lower and left out of kits/NEEDED.md. From the date: speculative.",
+  "items": [
+    {
+      "plans": "^Google AI\\b",
+      "family": "Google AI plans",
+      "models": ["gemini-3-8-flash", "gemini-4-argon"],
+      "date": "2026-11-30",
+      "source": "https://smartscope.blog/en/blog/antigravity-ai-pro-supports-carbon-neon-argon-ends-2026/",
+      "basis": "Antigravity 'Choose a model' table, reviewed 2026-11-25: Leaving Soon"
+    }
+  ]
+}
