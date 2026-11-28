@@ -6,6 +6,7 @@
   "harnesses": [
     {
       "id": "antigravity",
+      "readme": "kits/harness/antigravity.md",
       "harness": "Antigravity CLI",
       "plans": ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"],
       "planTest": "^Google AI\\b",
@@ -21,6 +22,7 @@
     },
     {
       "id": "gemini",
+      "readme": "kits/harness/gemini.md",
       "harness": "Gemini CLI",
       "plans": ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"],
       "defaultModel": "gemini-3.8-flash",
@@ -34,6 +36,7 @@
     },
     {
       "id": "grok",
+      "readme": "kits/harness/grok.md",
       "harness": "Grok Build",
       "plans": ["SuperGrok Lite", "SuperGrok", "SuperGrok Plus", "SuperGrok Heavy", "X Plus", "X Ultra", "SuperGrok Lite, legacy", "SuperGrok, legacy", "SuperGrok Plus, legacy", "SuperGrok Heavy, legacy"],
       "planTest": "^(SuperGrok|X (Plus|Ultra))\\b",
@@ -48,6 +51,7 @@
     },
     {
       "id": "factory",
+      "readme": "kits/harness/factory.md",
       "harness": "Factory Droid",
       "plans": ["Droid Pro", "Droid Max"],
       "planTest": "^Droid (Pro|Max)$",
@@ -62,6 +66,7 @@
     },
     {
       "id": "kimi",
+      "readme": "kits/harness/kimi.md",
       "harness": "Kimi Code",
       "plans": ["Kimi Plus", "Kimi Pro", "Kimi Max", "Kimi Ultra", "Kimi Moderato", "Kimi Allegretto", "Kimi Allegro", "Kimi Moderato, legacy", "Kimi Allegretto, legacy", "Kimi Allegro, legacy"],
       "planTest": "^Kimi (Plus|Pro|Max|Ultra|Moderato|Allegretto|Allegro)(, legacy)?$",
@@ -76,6 +81,7 @@
     },
     {
       "id": "qwen",
+      "readme": "kits/harness/qwen.md",
       "harness": "Qwen Code",
       "plans": ["阿里云百炼 Token Plan Lite (¥39)", "阿里云百炼 Token Plan Essential (¥79)", "阿里云百炼 Token Plan Standard (¥139)", "阿里云百炼 Token Plan Pro (¥312)", "Qwen Token Plan Standard"],
       "planTest": "^(阿里云百炼 Token Plan (Lite|Essential|Standard|Pro) \\(¥\\d+\\)|Qwen Token Plan Standard)$",
@@ -90,6 +96,7 @@
     },
     {
       "id": "mistral",
+      "readme": "kits/harness/mistral.md",
       "harness": "Mistral Vibe",
       "plans": ["Mistral Vibe Pro"],
       "planTest": "^Mistral Vibe Pro$",
@@ -104,6 +111,7 @@
     },
     {
       "id": "muse",
+      "readme": "kits/harness/muse.md",
       "harness": "Muse Code",
       "plans": [
         { "plan": "Muse Code Everyday Usage", "usd": 5, "notOnSite": true, "source": "https://dev.meta.ai/products/muse-code/" },
@@ -124,6 +132,7 @@
     },
     {
       "id": "cursor",
+      "readme": "kits/harness/cursor.md",
       "harness": "Cursor CLI",
       "plans": ["Cursor Pro", "Cursor Pro+", "Cursor Ultra"],
       "planTest": "^Cursor (Pro\\+?|Ultra)$",
@@ -139,6 +148,7 @@
     },
     {
       "id": "devin",
+      "readme": "kits/harness/devin.md",
       "harness": "Devin",
       "plans": ["Devin Pro", "Devin Max"],
       "planTest": "^Devin (Pro|Max)$",

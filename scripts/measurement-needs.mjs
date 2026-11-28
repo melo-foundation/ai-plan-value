@@ -97,7 +97,9 @@ export function kitRegistry(kitsDir = path.join(path.dirname(fileURLToPath(impor
     }
     for (const h of k.harnesses || []) {
       if (!h.planTest) continue;
-      out.push({ re: new RegExp(h.planTest), name: h.harness, href: `${d}/README.md`, manual: h.meter === "manual", kit: k.kit || d, id: h.id });
+      // h.readme: the harness's own page, repo-relative ("kits/harness/grok.md"); hrefs are relative to kits/
+      const href = h.readme ? h.readme.replace(/^kits\//, "") : `${d}/README.md`;
+      out.push({ re: new RegExp(h.planTest), name: h.harness, href, manual: h.meter === "manual", kit: k.kit || d, id: h.id });
     }
   }
   return out;

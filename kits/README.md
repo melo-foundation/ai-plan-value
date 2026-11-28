@@ -16,7 +16,7 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, then read that kit's README and follow it exactly. Do not edit the kit's files.
+2. Read kits/README.md, pick the kit for my plan from its table, then read the page it links (a harness tool page: also kits/harness/README.md) and follow it exactly. Do not edit the kit's files.
 3. Run the smoke check for my plan. Show me the result and the issue link it prints.
 4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
 Never print, log or store my keys.
@@ -43,14 +43,15 @@ Every kit stops at ±10% precision over whole task cycles, or at 10% of the plan
 |---|---|---|---|
 | Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
 | ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
-| Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/README.md) | automatic | Untested |
-| SuperGrok, X Plus, X Ultra | [Grok Build](harness/README.md) | typed in¹ | Untested |
-| Droid Pro, Max | [Droid](harness/README.md) | typed in | Untested |
-| Mistral Vibe Pro | [Mistral Vibe](harness/README.md) | typed in¹ | Untested |
-| Kimi, 百炼 / Qwen Token Plan | [Kimi Code, Qwen Code](harness/README.md) | typed in¹ | Untested |
-| Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/README.md) | typed in | Untested |
-| Devin Pro, Max | [Devin](harness/README.md) | typed in | Untested |
-| Muse Code (not on the site yet) | [Muse Code](harness/README.md) | typed in¹ | Untested |
+| Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/antigravity.md) | automatic | Untested |
+| SuperGrok, X Plus, X Ultra | [Grok Build](harness/grok.md) | typed in¹ | Untested |
+| Droid Pro, Max | [Droid](harness/factory.md) | typed in | Untested |
+| Mistral Vibe Pro | [Mistral Vibe](harness/mistral.md) | typed in¹ | Untested |
+| Kimi | [Kimi Code](harness/kimi.md) | typed in¹ | Untested |
+| 百炼 / Qwen Token Plan | [Qwen Code](harness/qwen.md) | typed in¹ | Untested |
+| Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/cursor.md) | typed in | Untested |
+| Devin Pro, Max | [Devin](harness/devin.md) | typed in | Untested |
+| Muse Code (not on the site yet) | [Muse Code](harness/muse.md) | typed in¹ | Untested |
 | Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi and Step | Untested |
 
 ¹ `--auto-meter` reads it automatically through an unofficial route.

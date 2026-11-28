@@ -10,7 +10,8 @@
  *   kits/README.md            column Status; the row's Harness cell names the adapters
  *   kits/codex/README.md      column Status in the table with a `--plan` column
  *   kits/api-plan/README.md   column Status in the table with a `--provider` column
- *   kits/harness/README.md    row Status in each table whose header names harnesses
+ *   kits/harness/README.md    column Status in the Tools table
+ *   kits/harness/<id>.md      the `Status: …` line (page per harness: kit.json harnesses[].readme)
  * scripts/measurement-needs.mjs appends " · untested" to kits/NEEDED.md kit cells from the same file.
  */
 
@@ -129,22 +130,21 @@ function fillColumn(md, keyHeader, idsOf, status) {
   return { md: lines.join("\n"), filled };
 }
 
-/** Harness README: the Status row of each table whose header row names harnesses. */
-function fillHarnessRows(md, status) {
-  const lines = md.split("\n");
-  const ids = harnessIds();
+/** Harness tool page (kits/harness/<id>.md): its one `Status: …` line. */
+export const STATUS_LINE = /^Status: .*$/gm;
+function fillStatusLine(md, entry) {
   let filled = 0;
-  for (const t of tables(lines)) {
-    const h = cells(lines[t.head]);
-    if (h[0] !== "" || !h.slice(1).every((n) => ids[n])) continue;
-    const r = t.rows.find((x) => cells(lines[x])[0] === "Status");
-    if (r == null) continue;
-    h.slice(1).forEach((name, i) => {
-      lines[r] = setCell(lines[r], i + 1, cellText(entryOf(status, "harness", ids[name])));
-      filled++;
-    });
-  }
-  return { md: lines.join("\n"), filled };
+  const out = md.replace(STATUS_LINE, () => {
+    filled++;
+    return `Status: ${cellText(entry)}`;
+  });
+  return { md: out, filled };
+}
+
+/** kits/harness/kit.json harnesses with their tool page: [{ id, harness, readme }]. */
+export function harnessPages() {
+  const kit = JSON.parse(fs.readFileSync(path.join(ROOT, "kits", "harness", "kit.json"), "utf8"));
+  return kit.harnesses.map((h) => ({ id: h.id, harness: h.harness, readme: h.readme }));
 }
 
 const firstCode = (cell) => (/`([^`]+)`/.exec(cell) || [])[1] || cell.trim();
@@ -154,7 +154,8 @@ export const READMES = {
   "kits/README.md": (md, s) => fillColumn(md, (x) => x === "Tool", (c) => itemsForIndexHarness(c, s), s),
   "kits/codex/README.md": (md, s) => fillColumn(md, (x) => x === "`--plan`", (c) => [{ kit: "codex", id: firstCode(c), label: firstCode(c) }], s),
   "kits/api-plan/README.md": (md, s) => fillColumn(md, (x) => x === "`--provider`", (c) => [{ kit: "api-plan", id: firstCode(c), label: firstCode(c) }], s),
-  "kits/harness/README.md": (md, s) => fillHarnessRows(md, s),
+  "kits/harness/README.md": (md, s) => fillColumn(md, (x) => x === "Tool", (c) => itemsForIndexHarness(c, s), s),
+  ...Object.fromEntries(harnessPages().map((h) => [h.readme, (md, s) => fillStatusLine(md, entryOf(s, "harness", h.id))])),
 };
 
 /** { file: { current, rendered, filled } } for every README. */

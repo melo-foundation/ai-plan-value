@@ -3202,10 +3202,51 @@ test("kit status: README Status cells match kits/status.json (node scripts/kit-s
   const idx = fs.readFileSync(path.join(ROOT, "kits", "README.md"), "utf8");
   assert.match(idx, /\| \[Claude Code\]\([^)]*\) \| .* \| Tested: Ultra \(2026-11-28\)\. Untested: Pro, Max, Team \|/);
   assert.match(idx, /\| \[Codex CLI\]\([^)]*\) \| .* \| Tested: Plus \(2026-11-27\)\. Untested: Pro 10x, Pro 20x, Pro 500 \|/);
-  // a flipped status changes the cell
+  for (const h of KS.harnessPages()) {
+    assert.equal(all[h.readme]?.filled, 1, `${h.readme}: not exactly one Status line`);
+    const want = KS.cellText(KS.entryOf(KIT_STATUS, "harness", h.id));
+    assert.match(all[h.readme].current, new RegExp(`^Status: ${want.replace(/[()]/g, "\\$&")}$`, "m"), `${h.readme}: Status line`);
+  }
+  // a flipped status changes the tool page, the harness README table and the index
   const flipped = structuredClone(KIT_STATUS);
   flipped.kits.harness.adapters.grok = { status: "tested", date: "2026-12-01", evidence: "x" };
-  assert.match(KS.renderAll(flipped)["kits/harness/README.md"].rendered, /\| Status \| Untested \| Tested \(2026-12-01\) \|/);
+  const re = KS.renderAll(flipped);
+  assert.match(re["kits/harness/grok.md"].rendered, /^Status: Tested \(2026-12-01\)$/m);
+  assert.match(re["kits/harness/gemini.md"].rendered, /^Status: Untested$/m);
+  assert.match(re["kits/harness/README.md"].rendered, /\| \[Grok Build\]\(grok\.md\) \| `grok` \| Tested \(2026-12-01\) \|/);
+  assert.match(re["kits/README.md"].rendered, /\| \[Grok Build\]\(harness\/grok\.md\) \| .* \| Tested \(2026-12-01\) \|/);
+});
+
+test("harness kit: one page per adapter, linked from both indexes, with smoke, run and Status", () => {
+  const pages = KS.harnessPages();
+  assert.deepEqual(pages.map((h) => h.id).sort(), Object.keys(HARNESS_ADAPTERS).sort());
+  const readme = fs.readFileSync(path.join(ROOT, "kits", "harness", "README.md"), "utf8");
+  for (const h of pages) {
+    assert.equal(h.readme, `kits/harness/${h.id}.md`, `${h.id}: kit.json readme`);
+    const p = path.join(ROOT, h.readme);
+    assert.ok(fs.existsSync(p), `${h.readme} missing`);
+    const md = fs.readFileSync(p, "utf8");
+    assert.match(md, new RegExp(`^# ${h.harness.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"), `${h.readme}: title`);
+    assert.match(md, new RegExp(`^    node kits/harness/scripts/harness-quota\\.mjs smoke --harness ${h.id} --plan "`, "m"), `${h.readme}: smoke command`);
+    assert.match(md, new RegExp(`^    node kits/harness/scripts/harness-quota\\.mjs run --harness ${h.id} --plan "`, "m"), `${h.readme}: run command`);
+    assert.match(md, /^Status: (Untested|Tested \(\d{4}-\d{2}-\d{2}\))$/m, `${h.readme}: Status line`);
+    for (const sec of ["Plans", "Install and log in", "Smoke check", "Run", "Required inputs", "Model and effort", "Meter", "Tokens", "Sandbox", "When it fails"]) assert.match(md, new RegExp(`^## ${sec}$`, "m"), `${h.readme}: no ${sec} section`);
+    assert.ok(readme.includes(`](${h.id}.md)`), `kits/harness/README.md does not link ${h.id}.md`);
+    assert.ok(!/^\| \| /m.test(md), `${h.readme}: side-by-side table`);
+  }
+  // the shared README has no per-harness columns left
+  assert.ok(!/^\| \| /m.test(readme), "kits/harness/README.md still has side-by-side harness tables");
+  // every link in both indexes resolves
+  for (const rel of ["kits/README.md", "kits/harness/README.md"]) {
+    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    for (const [, href] of md.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+      if (/^https?:/.test(href)) continue;
+      assert.ok(fs.existsSync(path.join(ROOT, path.dirname(rel), href)), `${rel}: link ${href} does not exist`);
+    }
+  }
+  const idx = fs.readFileSync(path.join(ROOT, "kits", "README.md"), "utf8");
+  assert.ok(!idx.includes("](harness/README.md)"), "kits/README.md still links a tool to harness/README.md");
+  for (const id of ["antigravity", "grok", "factory", "mistral", "kimi", "qwen", "cursor", "devin", "muse"]) assert.ok(idx.includes(`](harness/${id}.md)`), `kits/README.md does not link harness/${id}.md`);
 });
 
 test("kit status: NEEDED.md kit cells say untested exactly for untested adapters", () => {

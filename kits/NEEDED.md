@@ -7,8 +7,8 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | # | Plan | Harness | What's wrong | Measure first | Kit |
 |---|---|---|---|---|---|
 | 1 | Claude Max | Claude Code / Web | sources disagree on Claude Opus 5; 5 of 6 models borrowed; Claude Opus 5 from Claude Opus 5 on Claude Ultra (1 account, Aug); all 6 models low confidence; 2 of 6 models older than 60 days | Claude Opus 5 | [Kit: Claude Code](claude-code/README.md) · untested |
-| 2 | SuperGrok Heavy | Grok Web / App | borrowed from Grok 4.7 on SuperGrok (1 account, Sept); both models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
-| 3 | SuperGrok Plus | Grok Web / App | borrowed from Grok 4.7 on SuperGrok (1 account, Sept); both models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
+| 2 | SuperGrok Heavy | Grok Web / App | borrowed from Grok 4.7 on SuperGrok (1 account, Sept); both models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
+| 3 | SuperGrok Plus | Grok Web / App | borrowed from Grok 4.7 on SuperGrok (1 account, Sept); both models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
 | 4 | Claude Pro | Claude Code / Web | sources disagree on Claude Opus 5; 2 of 4 models borrowed; Claude Sonnet 5.5 from Claude Opus 5.5 (2 accounts, Sept); Claude Opus 5: 2 accounts, Sept; 2 of 4 models low confidence; 3 of 4 models older than 60 days | Claude Opus 5 | [Kit: Claude Code](claude-code/README.md) · untested |
 | 5 | Claude Ultra | Claude Code / Web | sources disagree on Claude Opus 5; 2 of 6 models borrowed; Claude Sonnet 5.5 from Claude Opus 5.5 (1 account, Sept); Claude Opus 5: 1 account, Aug; 2 of 6 models low confidence; 5 of 6 models older than 60 days | Claude Opus 5 | [Kit: Claude Code](claude-code/README.md) |
 | 6 | Kimi Allegretto | Any CLI / API | borrowed from K3.1 Pro (1 account, Oct); low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
@@ -17,21 +17,21 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | 9 | ChatGPT Pro 20x | Codex / Web | sources disagree on GPT-6 Astra; 2 of 8 models borrowed; GPT-5.6 Terra from GPT 5.6 Sol (1 gateway panel, Sept); GPT-6 Astra: 1 screenshot, Sept; 3 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) · untested |
 | 10 | MiniMax M Plan Build (CN) | Any CLI / API | borrowed from MiniMax-M3.1-Flash on MiniMax M Plan Go (CN) (1 screenshot, Oct); low confidence | MiniMax-M3.1-Flash | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 11 | MiniMax M Plan Explore (CN) | Any CLI / API | borrowed from MiniMax-M3.1-Flash on MiniMax M Plan Go (CN) (1 screenshot, Oct); low confidence | MiniMax-M3.1-Flash | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 12 | Cursor Pro+ | Cursor IDE | borrowed from Grok 4.6 on Cursor Ultra (1 account, Sept); older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/README.md) · untested |
+| 12 | Cursor Pro+ | Cursor IDE | borrowed from Grok 4.6 on Cursor Ultra (1 account, Sept); older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
 | 13 | Kimi Max | Any CLI / API | borrowed from K3.1 Pro (1 account, Nov); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
 | 14 | Kimi Plus | Any CLI / API | borrowed from K3.1 Pro (1 account, Oct); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
 | 15 | Kimi Pro | Any CLI / API | borrowed from K3.1 Pro (1 account, Oct); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
 | 16 | Kimi Ultra | Any CLI / API | borrowed from K3.1 Pro (1 account, Nov); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 17 | Droid Pro | Factory Droid CLI | 1 tweet, Sept; low confidence; older than 60 days | Claude Opus 5.5 | [Kit: Factory Droid, meter typed by hand](harness/README.md) · untested |
-| 18 | Droid Max | Factory Droid CLI | 23 of 24 models borrowed; GPT-6 Astra from Claude Opus 5.5 (1 account, Sept); 13 of 24 models low confidence | GPT-6 Astra | [Kit: Factory Droid, meter typed by hand](harness/README.md) · untested |
+| 17 | Droid Pro | Factory Droid CLI | 1 tweet, Sept; low confidence; older than 60 days | Claude Opus 5.5 | [Kit: Factory Droid, meter typed by hand](harness/factory.md) · untested |
+| 18 | Droid Max | Factory Droid CLI | 23 of 24 models borrowed; GPT-6 Astra from Claude Opus 5.5 (1 account, Sept); 13 of 24 models low confidence | GPT-6 Astra | [Kit: Factory Droid, meter typed by hand](harness/factory.md) · untested |
 | 19 | Cursor Ultra (Fast) | Cursor IDE | 1 screenshot, Sept; low confidence; older than 60 days | Grok 4.6 | No kit yet |
-| 20 | SuperGrok Lite | Grok Web / App | 1 account, July; low confidence; older than 60 days | Grok 4.6 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
+| 20 | SuperGrok Lite | Grok Web / App | 1 account, July; low confidence; older than 60 days | Grok 4.6 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
 | 21 | Command Code GOAT | Command Code CLI | no measurement, official quota table only; 3 of 30 models borrowed; Gemini 4 Carbon from Gemini 3.8 Flash; 4 of 30 models low confidence | Claude Sonnet 5.5 | Not needed (sold as $ at API prices) |
-| 22 | Devin Max | Devin Agent | 6 of 11 models borrowed; Claude Opus 5.5 from Gemini 4 Carbon (1 account, Nov); 6 of 11 models low confidence | Claude Opus 5.5 | [Kit: Devin, meter typed by hand](harness/README.md) · untested |
+| 22 | Devin Max | Devin Agent | 6 of 11 models borrowed; Claude Opus 5.5 from Gemini 4 Carbon (1 account, Nov); 6 of 11 models low confidence | Claude Opus 5.5 | [Kit: Devin, meter typed by hand](harness/devin.md) · untested |
 | 23 | Claude Team Premium | Claude Code / Web | 1 gateway panel, Oct; low confidence | Claude Opus 5.5 | [Kit: Claude Code](claude-code/README.md) · untested |
 | 24 | Cursor Ultra (Other Models) | Cursor IDE | 1 tweet, Oct; low confidence | Claude Opus 5.5 | No kit yet |
-| 25 | X Plus | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
-| 26 | X Ultra | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
+| 25 | X Plus | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
+| 26 | X Ultra | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
 | 27 | Ollama Max | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 28 | Ollama Pro | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 29 | OpenCode Go | OpenCode / API | no measurement, official quota table only; 1 of 19 models low confidence | Claude Haiku 5.5 | Not needed (sold as $ at API prices) |
@@ -58,17 +58,17 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | 50 | MiniMax Token Plan Plus (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 51 | MiniMax Token Plan Ultra | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 52 | MiniMax Token Plan Ultra (Global) | Any CLI / API | no measurement, official quota table only | MiniMax-M3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 53 | Google AI Pro | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
-| 54 | Google AI Ultra 20x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
-| 55 | Google AI Ultra 5x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/README.md) · untested |
+| 53 | Google AI Pro | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/antigravity.md) · untested |
+| 54 | Google AI Ultra 20x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/antigravity.md) · untested |
+| 55 | Google AI Ultra 5x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/antigravity.md) · untested |
 | 56 | ChatGPT Plus | Codex / Web | 1 of 8 models borrowed; GPT-5.6 Terra from GPT 5.6 Sol (1 account, July); GPT-6 Astra: 2 accounts, Sept; 1 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) |
-| 57 | SuperGrok | Grok Web / App | Grok 4.7: 1 account, Sept; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/README.md) · untested |
-| 58 | Cursor Pro | Cursor IDE | 1 account, Aug; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/README.md) · untested |
-| 59 | Cursor Ultra | Cursor IDE | 1 account, Sept; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/README.md) · untested |
+| 57 | SuperGrok | Grok Web / App | Grok 4.7: 1 account, Sept; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
+| 58 | Cursor Pro | Cursor IDE | 1 account, Aug; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
+| 59 | Cursor Ultra | Cursor IDE | 1 account, Sept; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
 | 60 | Qwen Token Plan Standard | Any CLI / API | Qwen4 Max: Priors, 1 user, Nov; 1 of 2 models low confidence | Qwen4 Max | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 61 | ChatGPT Pro 500 | Codex / Web | GPT-6 Astra: Priors, Sept; 1 of 8 models low confidence; 4 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) · untested |
-| 62 | Mistral Vibe Pro | Le Chat / Vibe | DeepSeek V4.1 Flash 1017: Priors, 1 user, Nov; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: Mistral Vibe, meter typed by hand](harness/README.md) · untested |
-| 63 | Devin Pro | Devin Agent | Claude Haiku 5.5: 1 account, Oct; 1 of 5 models low confidence | Claude Haiku 5.5 | [Kit: Devin, meter typed by hand](harness/README.md) · untested |
+| 62 | Mistral Vibe Pro | Le Chat / Vibe | DeepSeek V4.1 Flash 1017: Priors, 1 user, Nov; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: Mistral Vibe, meter typed by hand](harness/mistral.md) · untested |
+| 63 | Devin Pro | Devin Agent | Claude Haiku 5.5: 1 account, Oct; 1 of 5 models low confidence | Claude Haiku 5.5 | [Kit: Devin, meter typed by hand](harness/devin.md) · untested |
 | 64 | OpenCode Go Plus | OpenCode / API | Grok 4.7: Priors, Sept; 1 of 19 models low confidence; 3 of 19 models older than 60 days | Grok 4.7 | Not needed (sold as $ at API prices) |
 | 65 | OpenCode Go Teams | OpenCode / API | Grok 4.7: Priors, Sept; 1 of 19 models low confidence; 3 of 19 models older than 60 days | Grok 4.7 | Not needed (sold as $ at API prices) |
 
