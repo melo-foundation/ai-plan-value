@@ -131,11 +131,11 @@ test("5h pause keeps room for the largest task", () => {
 });
 
 // Full `run` against fake-codex.mjs: no real codex, no network; everything under a temp dir.
-function fakeRun({ model, tag, targetPp, env = {} }) {
+function fakeRun({ model, tag, args = [], env = {} }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-quota-run-"));
   const home = path.join(tmp, "codex-home");
   fs.mkdirSync(path.join(home, "sessions"), { recursive: true });
-  const r = cli(["run", "--arm", "A", "--model", model, "--tag", tag, "--target-pp", String(targetPp), "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force"], {
+  const r = cli(["run", "--arm", "A", "--model", model, "--tag", tag, "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", ...args], {
     CODEX_HOME: home,
     CODEX_QUOTA_SCRATCH: path.join(tmp, "scratch"),
     ...env,
@@ -145,31 +145,34 @@ function fakeRun({ model, tag, targetPp, env = {} }) {
   return out;
 }
 
-test("run with --model gpt-6.2-astra stops on the meter at the target, not on Sol's $/pp", () => {
+test("run with --model gpt-6.2-astra stops on the meter (the rule on Astra's own $/pp), not on Sol's", () => {
   // Astra prices; meter at the site's Astra multiple: each task (≈ $0.37) moves weekly ≈ 1 pp (Sol: ≈ 0.1)
   const betaWk = (ASTRA_PLUS * 20) / 400;
   const { r, tmp, manifest, result } = fakeRun({
     model: "gpt-6.2-astra",
     tag: "astra-e2e",
-    targetPp: 12,
     env: { FAKE_CODEX_PRICE: JSON.stringify(ASTRA_PRICE), FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.06, weekly: betaWk }), FAKE_CODEX_CALLS: "4" },
   });
   try {
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(manifest.model, "gpt-6.2-astra");
-    assert.equal(manifest.stopReason, "target reached");
+    assert.equal(manifest.stopReason, "precision reached", JSON.stringify(manifest.stopRule));
+    // only the weekly (plan) meter decides; the 5h fit is reported
+    assert.equal(manifest.stopRule.stopWindow, "weekly");
+    assert.ok(manifest.stopRule.halfWidth <= 0.1 && manifest.stopRule.steps >= 3, JSON.stringify(manifest.stopRule));
+    assert.deepEqual(manifest.stopRule.fine.map((x) => x.window), ["5h"]);
     const n = manifest.tasks.length;
     const usdPerTask = manifest.tasks.reduce((s, t) => s + t.usd, 0) / n;
     assert.ok(usdPerTask > 0.3 && usdPerTask < 0.45, `task $ ${usdPerTask} (Astra prices)`);
-    const expectTasks = (12 * betaWk) / usdPerTask;
-    assert.ok(n >= expectTasks - 2 && n <= expectTasks + 1, `${n} tasks, expected about ${expectTasks.toFixed(1)}`);
+    // ≈ 1 weekly pp per Astra task (≈ 0.1 on Sol's $/pp)
     const wk = result.windows.weekly;
     const moved = wk.lastReading - wk.firstReading;
-    assert.ok(moved >= 12 && moved <= 12 + 3, `moved ${moved} pp`);
+    assert.ok(moved >= 3 && moved <= 6, `moved ${moved} pp`);
+    assert.ok(n <= Math.ceil((5 * betaWk) / usdPerTask) + 1, `${n} tasks`);
     assert.equal(result.model, "gpt-6.2-astra");
     assert.ok(!codes(result).includes("model_mismatch"));
-    assert.ok(within(wk.usdPerPp.est, betaWk, 0.05), String(wk.usdPerPp.est));
-    assert.ok(within(result.subsidy.site.ratio, 1, 0.05), String(result.subsidy.site.ratio));
+    assert.ok(within(wk.usdPerPp.est, betaWk, 0.1) && wk.usdPerPp.ci95[0] <= betaWk && wk.usdPerPp.ci95[1] >= betaWk, JSON.stringify(wk.usdPerPp));
+    assert.ok(within(result.subsidy.site.ratio, 1, 0.1), String(result.subsidy.site.ratio));
     assert.ok(r.stdout.includes(`site gpt-6.2-astra Plus ${ASTRA_PLUS.toFixed(2)}×`), r.stdout);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -177,7 +180,7 @@ test("run with --model gpt-6.2-astra stops on the meter at the target, not on So
 });
 
 test("run flags model_mismatch when the rollouts are not on the manifest's model", () => {
-  const { r, tmp, manifest, result } = fakeRun({ model: "gpt-6.2-astra", tag: "mismatch-e2e", targetPp: 3, env: { FAKE_CODEX_MODEL: "gpt-6.1-sol", FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.03, weekly: 0.15 }) } });
+  const { r, tmp, manifest, result } = fakeRun({ model: "gpt-6.2-astra", tag: "mismatch-e2e", args: ["--max-pct", "3"], env: { FAKE_CODEX_MODEL: "gpt-6.1-sol", FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.03, weekly: 0.15 }) } });
   try {
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(manifest.model, "gpt-6.2-astra");

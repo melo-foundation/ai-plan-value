@@ -14,6 +14,7 @@ import path from "node:path";
 import * as RF from "./rollout-fit.mjs";
 import * as TW from "../../lib/token-weights.mjs";
 import { WEIGHT_ARMS, ARM_KIND } from "../workload/arms.mjs";
+import { DEFAULT_PRECISION, weightsPrecision } from "../../lib/stop.mjs";
 
 export const WEIGHTS_SCHEMA = "codex-quota.weights/1";
 export const KINDS = ["input", "cached", "output", "reasoning"];
@@ -154,6 +155,9 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
   }
   const compared = windows["5h"] && windows.weekly ? TW.compareWindows(windows["5h"], windows.weekly, KINDS) : null;
   if (compared?.comparable && compared.same === false) flag("windows_differ", "info", `5h and weekly weights differ: ${Object.entries(compared.kinds).filter(([, v]) => v.same === false).map(([k]) => k).join(", ")}`);
+  // each arm stopped on its own scale (its run's stopRule); the joint fit's precision per window
+  const precision = weightsPrecision({ windows, runs, target: runs.find((r) => r.stopRule)?.stopRule.precision ?? DEFAULT_PRECISION });
+  for (const r of precision.runs) if (r.reached === false) flag("arm_low_precision", "info", `${r.tag}: ${r.halfWidth == null ? "no 95% interval" : `±${Math.round(r.halfWidth * 1000) / 10}%`} on the ${r.stopWindow} meter at its stop; target ±${Math.round(precision.target * 100)}%`);
   const sev = new Set(flags.map((f) => f.severity));
   const p = prices.models[model];
   return TW.roundDeep({
@@ -187,6 +191,7 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
     }),
     windows,
     windowsCompared: compared,
+    precision,
     options: { boot, seed },
     flags,
   });

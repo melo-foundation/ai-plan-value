@@ -16,7 +16,7 @@ function mulberry32(seed) {
 }
 
 /**
- * opts: { seed, adapter, mode, calls, pollEvery, model, responseModel(i), windows: { w: { beta, start, q, capacity, unit } },
+ * opts: { seed, adapter, mode, calls, pollEvery, every (manual: calls between readings during the run), model, responseModel(i), windows: { w: { beta, start, q, capacity, unit } },
  *   idleBump: { phase: "before"|"after", window, amount }, resetAt: { call, window }, fee, siteRef, usd: [min, max] }
  */
 export function simulateRun(opts = {}) {
@@ -78,7 +78,7 @@ export function simulateRun(opts = {}) {
     run.calls.push({ n: i, id: `c${i}`, profile: i % 3 === 2 ? "unique" : "shared", t0, t1: t, ok: true, status: 200, usage: { uncached: 1000, cached: 6000, cacheWrite: 0, output: 800, reasoning: 0 }, responseModel: o.responseModel ? o.responseModel(i) : o.model, usd, parts: { uncachedInput: usd * 0.3, cachedInput: usd * 0.1, cacheWrite: 0, output: usd * 0.6 } });
     total += usd;
     for (const [w, x] of Object.entries(W)) used[w] += usd / x.beta;
-    if (o.mode === "auto" && (i + 1) % o.pollEvery === 0) read("run");
+    if ((o.mode === "auto" && (i + 1) % o.pollEvery === 0) || (o.mode === "manual" && o.every && (i + 1) % o.every === 0)) read("run");
   }
   t += 120000;
   idle("after");

@@ -23,7 +23,7 @@ test("every adapter has an env var, a base URL, a meter mode, a dashboard and a 
     assert.match(ad.meter.dashboard, /^https:\/\//, ad.id);
     assert.ok(ad.meter.windows[ad.meter.primary]?.monthFactor > 0, `${ad.id} primary ${ad.meter.primary}`);
     if (ad.meter.default === "auto") assert.equal(typeof ad.meter.parse, "function", ad.id);
-    assert.ok(ad.meter.target > 0);
+    assert.ok(!("target" in ad.meter), "every run stops on the shared rule");
   }
   assert.equal(ADAPTERS.kimi.meter.default, "manual");
   assert.equal(ADAPTERS.step.meter.default, "manual");

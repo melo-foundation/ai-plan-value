@@ -6,7 +6,7 @@
  *
  *   node kits/codex/scripts/codex-quota.mjs smoke [--plan <plan>] [--model <slug>]
  *   node kits/codex/scripts/codex-quota.mjs check [--plan <plan>]
- *   node kits/codex/scripts/codex-quota.mjs run --arm A|B|cache|input|output|reasoning [--plan <plan>] [--model <slug>] [--tag <tag>] [--target-pp N] [--dry-run] [options]
+ *   node kits/codex/scripts/codex-quota.mjs run --arm A|B|cache|input|output|reasoning [--plan <plan>] [--model <slug>] [--tag <tag>] [--precision F] [--max-pct N] [--dry-run] [options]
  *   node kits/codex/scripts/codex-quota.mjs analyse --run <tag> | --dir <folder> | --from <ISO> --to <ISO> [options]
  *   node kits/codex/scripts/codex-quota.mjs weights --runs <tag>,<tag>,… [--runs-dir <folder>] [options]
  *   node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json>
@@ -32,9 +32,10 @@ import { PLANS, PLAN_IDS, DEFAULT_PLAN_ID, planById, planFee, resolvePlan } from
 import * as Smoke from "../../lib/smoke.mjs";
 import { WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPrompt, cacheFirst, cacheFresh } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, decide, ruleRecord, updateRule, usedPp, weightsPrecisionLine } from "../../lib/stop.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-const KIT_VERSION = "1.2.0";
+const KIT_VERSION = "1.3.0";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
 const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
@@ -51,24 +52,22 @@ export const DEFAULT_MODEL = "gpt-6.2-sol";
 /** Models `prices` reads from the site by default. Codex slug → site baseModelId: dots become hyphens. */
 export const PRICED_MODELS = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6-astra"];
 const siteBaseId = (slug) => slug.replace(/\./g, "-");
-// targetPp: the most weekly pp a run uses by default. maxHours: the run stops at this time once the
-// weekly meter has made MIN_STEPS steps. usdPerHour: API $ one task stream spends per hour on
-// DEFAULT_MODEL, from the 2026-11-27 Plus runs (A $7.43 in about 2 h, B $4.00 in about 1.25 h);
-// only used to size the default target and parallel streams before the run.
-// Weight arms (workload/arms.mjs): one token type each, 3 weekly pp by default (or 6 pp of the 5h
-// meter with --window 5h); usdPerHour per stream is an estimate at API prices from the prompt sizes
-// (cache ≈ 45k cached tokens in ≈ 7 s, input ≈ 30k uncached in ≈ 15 s, output ≈ 6k tokens in
-// ≈ 70 s, reasoning ≈ 7k reasoning tokens in ≈ 120 s).
+// Every arm stops on the shared rule (kits/lib/stop.mjs): ±--precision of the fitted weekly $/pp
+// with 3+ steps, or +--max-pct weekly pp since the start; maxHours is one more cap
+// (once the meter has made MIN_STOP_STEPS steps). usdPerHour: API $ one task stream spends per hour
+// on DEFAULT_MODEL, from the 2026-11-27 Plus runs (A $7.43 in about 2 h, B $4.00 in about 1.25 h);
+// only used to size parallel streams and the dry-run estimate.
+// Weight arms (workload/arms.mjs): one token type each; usdPerHour per stream is an estimate at API
+// prices from the prompt sizes (cache ≈ 45k cached tokens in ≈ 7 s, input ≈ 30k uncached in ≈ 15 s,
+// output ≈ 6k tokens in ≈ 70 s, reasoning ≈ 7k reasoning tokens in ≈ 120 s).
 export const ARMS = {
-  A: { targetPp: 12, maxHours: 3, usdPerHour: 3.7, effort: "medium", sandbox: "workspace-write", label: "coding tasks, medium effort" },
-  B: { targetPp: 8, maxHours: 2, usdPerHour: 3.2, effort: "medium", sandbox: "read-only", label: "low-cache prompts, medium effort" },
-  cache: { targetPp: 3, targetPp5h: 6, maxHours: 2, usdPerHour: 2.6, parallel: 2, effort: "low", sandbox: "read-only", label: "cached input: one long prefix resent", weights: true },
-  input: { targetPp: 3, targetPp5h: 6, maxHours: 2, usdPerHour: 15, parallel: 1, effort: "low", sandbox: "read-only", label: "uncached input: unique long prompts", weights: true },
-  output: { targetPp: 3, targetPp5h: 6, maxHours: 2, usdPerHour: 3.2, parallel: 3, effort: "low", sandbox: "read-only", label: "visible output: long answers, low effort", weights: true },
-  reasoning: { targetPp: 3, targetPp5h: 6, maxHours: 2, usdPerHour: 2.1, parallel: 3, effort: "high", sandbox: "read-only", label: "reasoning: short puzzles, high effort", weights: true },
+  A: { maxHours: 3, usdPerHour: 3.7, effort: "medium", sandbox: "workspace-write", label: "coding tasks, medium effort" },
+  B: { maxHours: 2, usdPerHour: 3.2, effort: "medium", sandbox: "read-only", label: "low-cache prompts, medium effort" },
+  cache: { maxHours: 2, usdPerHour: 2.6, parallel: 2, effort: "low", sandbox: "read-only", label: "cached input: one long prefix resent", weights: true },
+  input: { maxHours: 2, usdPerHour: 15, parallel: 1, effort: "low", sandbox: "read-only", label: "uncached input: unique long prompts", weights: true },
+  output: { maxHours: 2, usdPerHour: 3.2, parallel: 3, effort: "low", sandbox: "read-only", label: "visible output: long answers, low effort", weights: true },
+  reasoning: { maxHours: 2, usdPerHour: 2.1, parallel: 3, effort: "high", sandbox: "read-only", label: "reasoning: short puzzles, high effort", weights: true },
 };
-/** 5h pp per weekly pp on Plus with GPT-6.2 Sol (2026-11-27 runs); only sizes --window 5h runs. */
-export const FIVE_H_PER_WEEKLY = 6;
 /** --arm value → ARMS key (A, B upper case; weight arms lower case). */
 export const armKey = (x) => {
   const s = String(x ?? "");
@@ -142,14 +141,12 @@ export function siteRefFor(prices, model, planName = "ChatGPT Plus") {
 /**
  * Default pacing of one run on one plan: the site's $ per weekly pp for the model on the plan
  * (subsidy × fee ÷ 400), the arm's API $ per hour per task stream scaled by the model's price, and
- * from them the parallel task streams (fewest that reach MIN_STEPS pp within maxHours, at most
- * MAX_PARALLEL), the target pp (arm target, cut to what fits in maxHours, at least MIN_STEPS), and
- * the expected hours and API $. Explicit targetPp / parallel / maxHours are kept as given.
+ * from them the parallel task streams (fewest that reach the +maxPct weekly pp cap within maxHours,
+ * at most MAX_PARALLEL) and the most the run can take before a cap stops it: hours, weekly pp and
+ * API $ (est; the precision stop usually comes earlier). Explicit parallel / maxHours are kept.
  */
-export function pacing({ arm, plan, model, prices, targetPp = null, parallel = null, maxHours = null, window = "weekly" }) {
+export function pacing({ arm, plan, model, prices, parallel = null, maxHours = null, maxPct = DEFAULT_MAX_PCT }) {
   const cfg = ARMS[arm];
-  const perWeekly = window === "5h" ? FIVE_H_PER_WEEKLY : 1;
-  const armTarget = window === "5h" ? cfg.targetPp5h ?? cfg.targetPp * FIVE_H_PER_WEEKLY : cfg.targetPp;
   const fee = planFee(plan);
   const ref = siteRefFor(prices, model, plan.name);
   const usdPerPp = ref && fee ? (ref.subsidy * fee) / (100 * RF.WEEKS_PER_MONTH) : null;
@@ -158,30 +155,21 @@ export function pacing({ arm, plan, model, prices, targetPp = null, parallel = n
   const scale = base && m ? (m.input + m.output) / (base.input + base.output) : 1;
   const usdPerHour = cfg.usdPerHour * scale;
   const hours = maxHours ?? cfg.maxHours;
-  const ppPerHour = usdPerPp ? (usdPerHour / usdPerPp) * perWeekly : null;
+  const ppPerHour = usdPerPp ? usdPerHour / usdPerPp : null;
   let par = parallel;
   if (par == null) {
     par = cfg.parallel ?? 1;
-    if (ppPerHour) while (par < MAX_PARALLEL && par * ppPerHour * hours < RF.MIN_STEPS) par++;
+    if (ppPerHour) while (par < MAX_PARALLEL && par * ppPerHour * hours < maxPct) par++;
   }
-  let target = targetPp;
-  if (target == null) target = ppPerHour ? Math.max(RF.MIN_STEPS, Math.min(armTarget, Math.floor(par * ppPerHour * hours))) : armTarget;
-  let estHours = null;
-  let estPp = null;
+  let est = null;
   if (ppPerHour) {
     const rate = par * ppPerHour;
-    estHours = Math.max(Math.min(target / rate, hours), Math.min(RF.MIN_STEPS, target) / rate);
-    estPp = Math.min(target, rate * estHours);
+    // the hours cap counts once the meter has made MIN_STOP_STEPS steps
+    const h = Math.max(Math.min(maxPct / rate, hours), Math.min(MIN_STOP_STEPS, maxPct) / rate);
+    const pp = Math.min(maxPct, rate * h);
+    est = { hours: RF.round(h, 2), pp: RF.round(pp, 2), usd: RF.round(pp * usdPerPp, 2) };
   }
-  return {
-    usdPerPp,
-    usdPerHour: usdPerHour * par,
-    parallel: par,
-    targetPp: target,
-    maxHours: hours,
-    window,
-    est: estHours != null ? { hours: RF.round(estHours, 2), pp: RF.round(estPp, 2), usd: RF.round((estPp / perWeekly) * usdPerPp, 2) } : null,
-  };
+  return { usdPerPp, usdPerHour: usdPerHour * par, parallel: par, maxHours: hours, maxPct, est };
 }
 
 /** Latest plan_type in a reading list, as resolvePlan takes it. */
@@ -197,6 +185,23 @@ const MODEL_SLUG = /^[a-z0-9][a-z0-9.-]*$/;
 /** Pause before the next task: limit reached, 5h at the pause threshold, or no room left for the largest task so far. */
 export function fiveHourPause(fh, maxTask5h, reachedType = null) {
   return !!reachedType || (fh != null && (fh.pct >= FIVE_H_PAUSE_PCT || fh.pct + maxTask5h >= FIVE_H_HARD_PCT));
+}
+
+/**
+ * The stopping rule on a run's rollouts so far: sessions (parsed, the run's only), from the start
+ * reading's time on. The weekly meter is the plan window: precision, cap and subsidy. The 5h
+ * meter, when the readings have one (Plus), is fitted and reported in fine[] but never stops the
+ * run. Pro reports weekly only.
+ * Returns decide()'s result plus fineWindow and weeklySteps (the subsidy window's steps).
+ */
+export function codexStop({ sessions, prices, model, fromMs = null, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
+  const priced = RF.priceTimeline(RF.buildTimeline(sessions, { fromMs }).events, prices.models, model);
+  const weekly = RF.readingsFor(priced, "weekly");
+  const fineWindow = RF.readingsFor(priced, "5h").length >= 2 ? "5h" : null;
+  const wk = RF.fitWindow(priced, "weekly");
+  const tests = [{ window: "weekly", plan: true, fit: wk }];
+  if (fineWindow) tests.unshift({ window: fineWindow, fit: RF.fitWindow(priced, fineWindow) });
+  return { ...decide({ tests, used: usedPp(weekly.map((x) => ({ pct: x.r }))), precision, maxPct }), fineWindow, weeklySteps: wk.usable ? wk.crossings : 0 };
 }
 
 function codexVersion(bin) {
@@ -278,8 +283,8 @@ function cmdCheck(a) {
     if (fee == null) warn.push(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
   }
   const wk = last?.rate?.windows?.weekly?.pct;
-  const need = plan && p && planFee(plan) != null ? ["A", "B"].reduce((s, arm) => s + pacing({ arm, plan, model, prices: p }).targetPp, 0) : ARMS.A.targetPp + ARMS.B.targetPp;
-  if (wk != null && wk + need > 85) warn.push(`weekly at ${wk}%: A + B need about ${need} pp; start below ${85 - need}%`);
+  const need = 2 * DEFAULT_MAX_PCT;
+  if (wk != null && wk + need > DEFAULT_CEILING_PCT) warn.push(`weekly at ${wk}%: A + B use up to ${need} pp; start below ${DEFAULT_CEILING_PCT - need}%`);
   if (p) for (const [id, m] of Object.entries(p.models)) log(`prices ${id} $${m.input} / $${m.cachedInput} / $${m.output} per 1M (input / cached / output), as of ${m.asOf ?? p.asOf}`);
   else log("prices missing");
   if (!p) warn.push("prices.json missing");
@@ -456,20 +461,25 @@ async function cmdRun(a) {
   const arm = armKey(a.arm);
   if (!arm) fail(`--arm ${Object.keys(ARMS).join(" | ")}`);
   const cfg = ARMS[arm];
-  const targetWindow = a.window == null ? "weekly" : String(a.window);
-  if (!["weekly", "5h"].includes(targetWindow)) fail("--window weekly | 5h");
+  if (a["target-pp"] != null) fail("--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points of the weekly meter (default 5)");
+  if (a.window != null) fail("--window is gone: the run tests the 5h and weekly meters and stops at --precision (default 0.1) or --max-pct weekly points (default 5)");
   const cacheMode = a["cache-mode"] == null ? "resume" : String(a["cache-mode"]);
   if (!["resume", "fresh"].includes(cacheMode)) fail("--cache-mode resume | fresh");
   const effort = a.effort || cfg.effort;
   const model = a.model || DEFAULT_MODEL;
   if (model === true || !MODEL_SLUG.test(model)) fail("--model <slug>, e.g. gpt-6.2-astra");
-  const maxWeekly = Number(a["max-weekly"] ?? 85);
+  // --max-weekly: the old name of --ceiling-pct
+  const maxWeekly = Number(a["ceiling-pct"] ?? a["max-weekly"] ?? DEFAULT_CEILING_PCT);
+  const precision = Number(a.precision ?? DEFAULT_PRECISION);
+  const maxPct = Number(a["max-pct"] ?? DEFAULT_MAX_PCT);
   const idleMin = Number(a["idle-min"] ?? 5);
   const settleMin = Number(a["settle-min"] ?? 2);
   const timeoutMs = Number(a["task-timeout-min"] ?? 25) * 60000;
-  const asked = { targetPp: numOpt(a, "target-pp"), parallel: numOpt(a, "parallel"), maxHours: numOpt(a, "max-hours") };
+  const asked = { parallel: numOpt(a, "parallel"), maxHours: numOpt(a, "max-hours"), maxPct };
   if (asked.parallel != null && !(Number.isInteger(asked.parallel) && asked.parallel >= 1 && asked.parallel <= MAX_PARALLEL)) fail(`--parallel 1 to ${MAX_PARALLEL}`);
-  if (asked.targetPp != null && !(asked.targetPp > 0)) fail("--target-pp: a number above 0");
+  if (!(precision > 0 && precision < 1)) fail("--precision: a fraction between 0 and 1, e.g. 0.1");
+  if (!(maxPct > 0)) fail("--max-pct: a number above 0");
+  if (!(maxWeekly > 0 && maxWeekly <= 100)) fail("--ceiling-pct: a number from 0 to 100");
   if (asked.maxHours != null && !(asked.maxHours > 0)) fail("--max-hours: a number above 0");
   // a path is made absolute: resumed calls start in the stream's folder
   const bin = typeof a.codex === "string" ? (a.codex.includes("/") ? path.resolve(a.codex) : a.codex) : "codex";
@@ -511,19 +521,22 @@ async function cmdRun(a) {
     fail(err.message);
   }
   if (planFee(plan) == null) fail(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
-  let pace = pacing({ arm, plan, model, prices, ...asked, window: targetWindow });
-  const paceLine = (p) =>
+  let pace = pacing({ arm, plan, model, prices, ...asked });
+  // only the weekly meter decides; Plus's 5h meter is reported
+  const stopText = (fine) => `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ weekly meter steps, or +${maxPct} pp of the weekly meter, or ${pace.maxHours} h · ceiling ${maxWeekly}%${fine ? " · 5h meter reported" : ""}`;
+  const paceLine = (p, fine) =>
     `plan       ${plan.name} · $${planFee(plan)}/month · ${p.usdPerPp ? `site $${p.usdPerPp.toFixed(2)}/weekly pp` : "no site value"}\n` +
-    `pacing     target +${p.targetPp} pp ${targetWindow} · stop at ${p.maxHours} h with ${RF.MIN_STEPS}+ steps · ${p.parallel} parallel${p.est ? ` · expected ${p.est.hours} h, +${p.est.pp} pp, API $${p.est.usd}` : ""}`;
+    `stop       ${stopText(fine)}\n` +
+    `pacing     ${p.parallel} parallel${p.est ? ` · at most ${p.est.hours} h, +${p.est.pp} pp weekly, API $${p.est.usd}` : ""}`;
 
   if (dry) {
-    log(`dry run · arm ${arm} (${cfg.label}) · tag ${tag} · stop at weekly ${maxWeekly}% · model ${model} · effort ${effort}`);
-    log(paceLine(pace));
+    log(`dry run · arm ${arm} (${cfg.label}) · tag ${tag} · model ${model} · effort ${effort}`);
+    log(paceLine(pace, plan.id === "plus"));
     log(`prices     ${model} $${price.input} / $${price.cachedInput} / $${price.output} per 1M (input / cached / output), as of ${price.asOf ?? prices.asOf}`);
     log(`work dir   ${workRoot}`);
     log(`run dir    ${runDir}`);
     if (cfg.weights) log(`workload   arms v${ARM_WORKLOAD_VERSION} ${armWorkloadHash()} · ${cfg.label}${arm === "cache" ? ` · ${cacheMode}` : ""}`);
-    else log(`workload   v${WORKLOAD_VERSION} ${workloadHash()}${arm === "B" ? ` · ${B_ROWS} CSV rows per prompt` : ` · ${TASKS_A.length} tasks, repeated in rounds until the target`}`);
+    else log(`workload   v${WORKLOAD_VERSION} ${workloadHash()}${arm === "B" ? ` · ${B_ROWS} CSV rows per prompt` : ` · ${TASKS_A.length} tasks, repeated in rounds until the stop`}`);
     log(`\nidle check (before and after): ping, ${settleMin} min, ping, ${idleMin} min, ping`);
     log(`  echo ${sq(PING)} | ${bin} ${pingArgs(path.join(workRoot, "ping")).map(sq).join(" ")}`);
     if (arm === "cache" && cacheMode === "resume") {
@@ -538,7 +551,7 @@ async function cmdRun(a) {
         log(`  ${bin} ${resumeArgs({ sessionId: "<stream 1 session id>", model, effort, lastFile: path.join(runDir, "logs", `${t.id}.last.txt`) }).map(sq).join(" ")}  < prompt`);
         log(`  prompt: ${t.prompt}`);
       }
-      log(`\n… ${pace.parallel} stream(s), each one session resumed up to ${CACHE_TURNS_PER_SESSION} times, until ${targetWindow} has moved ${pace.targetPp} pp or ${pace.maxHours} h have passed with ${RF.MIN_STEPS}+ steps. No calls made.`);
+      log(`\n… ${pace.parallel} stream(s), each one session resumed up to ${CACHE_TURNS_PER_SESSION} times, until ${stopText(plan.id === "plus").split(" · ")[0]}. No calls made.`);
       return;
     }
     for (let n = 0; n < 3; n++) {
@@ -548,7 +561,7 @@ async function cmdRun(a) {
       log(`  ${bin} ${codexArgs({ dir, sandbox: cfg.sandbox, model, effort, lastFile: path.join(runDir, "logs", `${t.id}.last.txt`) }).map(sq).join(" ")}  < prompt`);
       log(`  prompt: ${t.prompt.split("\n")[0].slice(0, 160)}${t.prompt.length > 160 ? " …" : ""}`);
     }
-    log(`\n… then more tasks, ${pace.parallel} at a time, until ${targetWindow} has moved ${pace.targetPp} pp or ${pace.maxHours} h have passed with ${RF.MIN_STEPS}+ steps. No calls made.`);
+    log(`\n… then more tasks, ${pace.parallel} at a time, until ${stopText(plan.id === "plus").split(" · ")[0]}. No calls made.`);
     return;
   }
 
@@ -574,11 +587,9 @@ async function cmdRun(a) {
     codexVersion: v,
     workload: cfg.weights ? { version: `arms-${ARM_WORKLOAD_VERSION}`, hash: armWorkloadHash() } : { version: WORKLOAD_VERSION, hash: workloadHash() },
     plan: { id: plan.id, name: plan.name, feeUsd: planFee(plan), planType: null },
-    targetWindow,
     ...(arm === "cache" ? { cacheMode } : {}),
-    targetPp: pace.targetPp,
+    stopRule: ruleRecord({ precision, maxPct, window: "weekly", extra: { maxHours: pace.maxHours } }),
     maxHours: pace.maxHours,
-    minSteps: RF.MIN_STEPS,
     parallel: pace.parallel,
     maxWeeklyPct: maxWeekly,
     root: workRoot,
@@ -634,25 +645,40 @@ async function cmdRun(a) {
     if (seen && seen.id !== plan.id) {
       plan = seen;
       if (planFee(plan) == null) fail(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
-      pace = pacing({ arm, plan, model, prices, ...asked, window: targetWindow });
+      pace = pacing({ arm, plan, model, prices, ...asked });
     }
   } catch (err) {
     fail(err.message);
   }
-  Object.assign(m, { plan: { id: plan.id, name: plan.name, feeUsd: planFee(plan), planType: first?.planType ?? null }, targetPp: pace.targetPp, maxHours: pace.maxHours, parallel: pace.parallel });
+  const fine = first?.windows?.["5h"] ? "5h" : null;
+  m.stopRule.fineWindow = fine;
+  Object.assign(m.stopRule, { maxHours: pace.maxHours });
+  Object.assign(m, { plan: { id: plan.id, name: plan.name, feeUsd: planFee(plan), planType: first?.planType ?? null }, maxHours: pace.maxHours, parallel: pace.parallel });
   saveManifest(runDir, m);
-  log(paceLine(pace));
-  const targetPp = pace.targetPp;
+  log(paceLine(pace, !!fine));
   const parallel = pace.parallel;
   const w0 = first?.windows?.weekly?.pct;
   if (w0 == null) fail("no weekly reading after the ping");
-  const t0 = first?.windows?.[targetWindow]?.pct;
-  if (t0 == null) fail(`no ${targetWindow} reading after the ping`);
-  const weeklyNeed = targetWindow === "weekly" ? targetPp : targetPp / FIVE_H_PER_WEEKLY;
-  if (w0 + weeklyNeed > maxWeekly) fail(`weekly at ${w0}%: +${RF.round(weeklyNeed, 2)} pp would pass ${maxWeekly}%`);
-  // movedPp, readings: the target window
-  const st = { ts: firstEv.ts, weekly: w0, fiveH: first?.windows?.["5h"]?.pct ?? null, maxTask5h: 0, target: t0, movedPp: 0, readings: [{ r: t0 }], failures: 0 };
-  const steps = () => Math.round(st.movedPp / RF.detectStep(st.readings));
+  if (w0 + maxPct > maxWeekly) fail(`weekly at ${w0}%: +${maxPct} pp would pass ${maxWeekly}%`);
+  // the rule's readings start at the ping's reading; parsed rollouts are kept while their size holds
+  const parsed = new Map();
+  const runSessions = () =>
+    RF.listRolloutFiles(SESSIONS_DIR, startMs)
+      .map((f) => {
+        const size = fs.statSync(f).size;
+        const c = parsed.get(f);
+        if (c && c.size === size) return c.s;
+        const s = RF.parseRolloutFile(f);
+        parsed.set(f, { size, s });
+        return s;
+      })
+      .filter((s) => RF.isUnder(s.cwd, workRoot));
+  const stopNow = () => {
+    const r = codexStop({ sessions: runSessions(), prices, model, fromMs: firstEv.ts, precision, maxPct });
+    updateRule(m.stopRule, r);
+    return r;
+  };
+  const st = { ts: firstEv.ts, weekly: w0, fiveH: first?.windows?.["5h"]?.pct ?? null, maxTask5h: 0, failures: 0, rule: { stop: false, usedPp: 0, halfWidth: null, steps: 0, weeklySteps: 0, window: "weekly" } };
   let pauseUntil = null;
   let n = 0;
   const loopStart = Date.now();
@@ -706,26 +732,23 @@ async function cmdRun(a) {
     const rate = ev?.rate;
     const wk = rate?.windows?.weekly;
     const fh = rate?.windows?.["5h"];
-    const tw = rate?.windows?.[targetWindow];
     if (ev && ev.ts > st.ts) {
       st.ts = ev.ts;
       if (wk) st.weekly = wk.pct;
-      if (tw) {
-        if (tw.pct >= st.target) st.movedPp += tw.pct - st.target;
-        st.target = tw.pct;
-        st.readings.push({ r: tw.pct });
-      }
       if (fh) {
         if (st.fiveH != null && fh.pct >= st.fiveH) st.maxTask5h = Math.max(st.maxTask5h, fh.pct - st.fiveH);
         st.fiveH = fh.pct;
       }
+      // a new reading: refit
+      st.rule = stopNow();
+      saveManifest(runDir, m);
     }
     const hours = (Date.now() - loopStart) / 3600000;
-    const rateH = st.movedPp > 0 ? st.movedPp / hours : null;
-    const etaTarget = rateH ? ((targetPp - st.movedPp) / rateH) * 60 : null;
-    const etaCap = rateH ? Math.max((pace.maxHours - hours) * 60, ((RF.MIN_STEPS - steps()) / rateH) * 60) : null;
-    const eta = etaTarget != null ? Math.min(etaTarget, etaCap) : null;
-    log(`${hhmm(Date.now())} ${t.id.padEnd(16)} exit ${String(rec.exit).padEnd(7)} calls ${String(rec.calls).padStart(3)}  $${usd.toFixed(3).padStart(7)}  ${st.fiveH != null ? `5h ${st.fiveH}%  ` : ""}weekly ${st.weekly}%  +${RF.round(st.movedPp, 2)}/${targetPp} pp${targetWindow === "weekly" ? "" : ` ${targetWindow}`}${rec.cachedShare != null && arm === "cache" ? `  cached ${Math.round(100 * rec.cachedShare)}%` : ""}${eta != null && eta > 0 ? `  ~${Math.round(eta)} min left` : ""}`);
+    const used = st.rule.usedPp ?? 0;
+    const rateH = used > 0 ? used / hours : null;
+    const etaCap = rateH ? Math.min(((maxPct - used) / rateH) * 60, Math.max((pace.maxHours - hours) * 60, 0)) : null;
+    const hw = st.rule.halfWidth == null ? "no interval yet" : `±${Math.round(st.rule.halfWidth * 1000) / 10}%`;
+    log(`${hhmm(Date.now())} ${t.id.padEnd(16)} exit ${String(rec.exit).padEnd(7)} calls ${String(rec.calls).padStart(3)}  $${usd.toFixed(3).padStart(7)}  ${st.fiveH != null ? `5h ${st.fiveH}%  ` : ""}weekly ${st.weekly}%  +${RF.round(used, 2)}/${maxPct} pp  ${hw} (${st.rule.steps} steps, ${st.rule.window})${rec.cachedShare != null && arm === "cache" ? `  cached ${Math.round(100 * rec.cachedShare)}%` : ""}${etaCap != null && etaCap > 0 ? `  cap in ~${Math.round(etaCap)} min` : ""}`);
     if (arm === "cache" && idx === 4 && rec.cachedShare != null && rec.cachedShare < 0.8) log(`  cached ${Math.round(100 * rec.cachedShare)}% of input: below 80%; stop with Ctrl-C and rerun with --cache-mode fresh if it stays there`);
     if (interrupted || m.stopReason) return;
     if (rec.exit !== 0) {
@@ -737,9 +760,9 @@ async function cmdRun(a) {
       }
     } else st.failures = 0;
     if (st.failures >= 3) m.stopReason = "3 failed tasks in a row";
-    else if (st.movedPp >= targetPp) m.stopReason = "target reached";
+    else if (st.rule.stop) m.stopReason = st.rule.reason;
     else if (st.weekly >= maxWeekly) m.stopReason = `weekly at ${st.weekly}%`;
-    else if (hours >= pace.maxHours && steps() >= RF.MIN_STEPS) m.stopReason = `${pace.maxHours} h with ${steps()} steps`;
+    else if (hours >= pace.maxHours && st.rule.weeklySteps >= MIN_STOP_STEPS) m.stopReason = `${pace.maxHours} h cap reached with ${st.rule.weeklySteps} weekly steps`;
     else if (!pauseUntil && fiveHourPause(st.fiveH != null ? { pct: st.fiveH } : null, st.maxTask5h * parallel, rate?.reachedType)) {
       pauseUntil = (fh?.resetsAt ? fh.resetsAt * 1000 : Date.now() + 3600000) + 60000;
       log(`5h at ${st.fiveH}% (largest task +${st.maxTask5h} pp): paused until ${hhmm(pauseUntil)}`);
@@ -763,10 +786,13 @@ async function cmdRun(a) {
     }
   }
   await Promise.all(running);
+  // tasks still running at another stop add readings: refit on everything the run did
+  if (m.tasks.length && !m.stopRule.reached) stopNow();
   if (interrupted) m.stopReason = "interrupted";
   else await idleCheck("after");
   m.endedAt = nowIso();
   saveManifest(runDir, m);
+  if (!m.stopRule.reached && m.tasks.length) log(`low precision: ${m.stopRule.halfWidth == null ? "no 95% interval" : `±${Math.round(m.stopRule.halfWidth * 1000) / 10}%`} at the stop; target ±${Math.round(precision * 100)}%`);
 
   // other Codex sessions during the run (ids only)
   const all = RF.listRolloutFiles(SESSIONS_DIR, startMs).map((f) => RF.parseRolloutFile(f));
@@ -1071,6 +1097,7 @@ function cmdWeights(a) {
     run.verdict = res.verdict;
     run.flags = res.flags;
     run.source = loc.source;
+    run.stopRule = m?.stopRule ?? null;
     if (!run.calls) fail(`${loc.tag}: no calls in its rollouts (${loc.source})`);
     runs.push(run);
     log(`${loc.tag.padEnd(18)} ${String(arm ?? "—").padEnd(9)} ${run.role.padEnd(7)} calls ${String(run.calls).padStart(4)}  API $${run.usd.reduce((x, y) => x + y, 0).toFixed(3)}  ${loc.source}  verdict ${res.verdict}`);
@@ -1109,6 +1136,7 @@ export function printWeights(r, out = console.log) {
   if (c?.comparable) {
     out(`\n5h ÷ weekly: ${Object.entries(c.kinds).map(([k, v]) => `${k} ${f(v.ratio)} (95% ${ci(v.ci95)})`).join(" · ")} · ${c.same ? "same weights" : "weights differ"}`);
   }
+  if (r.precision) out(`\n${weightsPrecisionLine(r.precision)}`);
   for (const fl of r.flags) out(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
 }
 
@@ -1125,17 +1153,16 @@ const HELP = `codex-quota ${KIT_VERSION}
   node kits/codex/scripts/codex-quota.mjs prices [--site public/data/combined.json] [--models ${PRICED_MODELS.join(",")}]
 
 run options
-  --arm               A (coding tasks, up to +${ARMS.A.targetPp} pp) | B (low-cache prompts, up to +${ARMS.B.targetPp} pp)
-                      cache | input | output | reasoning (token weights, +${ARMS.cache.targetPp} pp weekly or +${ARMS.cache.targetPp5h} pp 5h each)
-  --window            weekly | 5h: the window --target-pp counts (default weekly)
+  --arm               A (coding tasks) | B (low-cache prompts) | cache | input | output | reasoning (token weights)
   --cache-mode        resume | fresh (cache arm; default resume)
   --plan              ${PLAN_IDS.join(" | ")} (default from plan_type; required for Pro)
   --model             codex model slug, passed as -m (default ${DEFAULT_MODEL}); needs a price in prices.json
   --tag               run name (default <date>-<arm>)
-  --target-pp         pp of --window to use (default per plan, at most A ${ARMS.A.targetPp}, B ${ARMS.B.targetPp}, weight arms ${ARMS.cache.targetPp})
-  --max-hours         stop after this many hours once the window made ${RF.MIN_STEPS} steps (default A ${ARMS.A.maxHours}, B ${ARMS.B.maxHours}, weight arms ${ARMS.cache.maxHours})
+  --precision         stop when the 95% interval of weekly $/pp is within ± this fraction (default ${DEFAULT_PRECISION})
+  --max-pct           stop after this many weekly points since the start (default ${DEFAULT_MAX_PCT})
+  --max-hours         stop after this many hours once weekly made ${MIN_STOP_STEPS} steps (default A ${ARMS.A.maxHours}, B ${ARMS.B.maxHours}, weight arms ${ARMS.cache.maxHours})
   --parallel          tasks at a time, 1 to ${MAX_PARALLEL} (default per plan)
-  --max-weekly        stop at this weekly % (default 85)
+  --ceiling-pct       never pass this weekly % (default ${DEFAULT_CEILING_PCT})
   --effort            default medium (A, B); low (cache, input, output); high (reasoning)
   --idle-min          idle check length, minutes (default 5)
   --settle-min        wait before the idle check, minutes (default 2)

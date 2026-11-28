@@ -37,6 +37,8 @@
  *       where     "/stats model in an interactive gemini session"   shown when asking
  *       url       dashboard URL or null
  *       allowLeft true when the screen shows % left
+ *       resolution  optional: points per shown step (0.1 for one decimal); unset = whole % or
+ *                 unknown, and manual readings then come after every task
  *     }
  *     auto: null | {
  *       route     "retrieveUserQuota (undocumented)"  recorded in the result
@@ -44,9 +46,9 @@
  *                 throws Error with a one-line reason; the kit then falls back to manual
  *     }
  *   }
- *   pacing        { every }                        default for --every
+ *   pacing        { every }                        --every default when meter.manual.resolution < 1
  *
- * Every adapter stops on the same rule (lib/stop.mjs): ±--precision of the fitted $/pp, or
+ * Every adapter stops on the same rule (kits/lib/stop.mjs): ±--precision of the fitted $/pp, or
  * +--max-pct points of the plan's window since the start.
  *
  * Optional (muse.mjs, cursor.mjs, devin.mjs):
@@ -54,7 +56,8 @@
  *   inputs        [{ key, values? | type: "number", required? }]  extra --<key> flags; recorded in
  *                 the result as inputs; passed to command() and meter.manual.ask()
  *   meter.windowFor(plan) → window id               per-plan default window
- *   meter.fineWindow  window id                     a finer window auto.read() can also read
+ *   meter.fineWindow  window id                     a finer window auto.read() can also read; fitted and
+ *                                                  reported, never stops the run
  *                                                  (e.g. "5h"); the precision stop test uses it
  *   meter.manual.ask(io, label, { plan, inputs }) → { pct, extraUsed? } | { skip } | { stop }
  *                                                  custom manual prompt (e.g. dashboard $ → %)

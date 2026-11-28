@@ -13,7 +13,7 @@ On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. Open the link it prints a
 - ChatGPT Plus, Pro 10x, Pro 20x or Pro 500.
 - Node.js 20 or newer.
 - Codex CLI (`codex`) on your `PATH`, logged in with that ChatGPT account.
-- Weekly limit below 65% at the start (Plus) or below 75% (Pro).
+- Weekly limit below 75% at the start.
 - A plain terminal, not one inside Codex, Claude Code or an IDE agent.
 
 ## Plans
@@ -29,20 +29,20 @@ Pass `--plan` on Pro: its `plan_type` (`pro`, `prolite` or `promax`) does not na
 
 ## Values
 
-Defaults with GPT-6.2 Sol, medium effort. A run stops at the target, or at `--max-hours` once the weekly meter has moved 3 points, whichever comes first.
+Defaults with GPT-6.2 Sol, medium effort. Stops at ±10% precision or 5% of the limit, whichever comes first; the precision is the weekly meter's. A run also stops at `--max-hours` once the weekly meter has moved 3 points.
 
-| Plan | Run | Uses | Tasks at a time | Takes | API value spent |
-|---|---|---|---|---|---|
-| Plus | A | +12% of the weekly limit | 1 | 1–3 h | about $8 |
-| Plus | B | +8% | 1 | 1–2 h | about $5 |
-| Pro 10x | A | +4% | 2 | about 2.6 h | about $19 |
-| Pro 10x | B | +3% | 3 | about 1.5 h | about $15 |
-| Pro 20x | A | +3% | 3 | about 2.6 h | about $29 |
-| Pro 20x | B | +3% | 5 | about 1.8 h | about $29 |
-| Pro 500 | A | +3% | 6 | about 3.3 h | about $73 |
-| Pro 500 | B | +3% | 6 | about 3.8 h | about $73 |
+| Plan | Run | Uses | Tasks at a time | Takes |
+|---|---|---|---|---|
+| Plus | A | +3–5% of the weekly limit, usually +4% | 1 | about 40 min (20–60 min) |
+| Plus | B | +4–5%, usually +5% | 1 | about 55 min (40–60 min) |
+| Pro 10x | A | up to +5% | 3 | unknown until the first real run |
+| Pro 10x | B | up to +5% | 4 | unknown until the first real run |
+| Pro 20x | A | up to +5% | 5 | unknown until the first real run |
+| Pro 20x | B | up to +5% | 6 | unknown until the first real run |
+| Pro 500 | A | up to +5% | 6 | unknown until the first real run |
+| Pro 500 | B | up to +5% | 6 | unknown until the first real run |
 
-Add 14 min of idle checks to each run. `run --dry-run` prints the target, tasks at a time and expected hours for your plan and `--model`.
+Add 14 min of idle checks to each run. `run --dry-run` prints the stop rule, tasks at a time and the most time and API value a run can take for your plan and `--model`.
 
 If the 5-hour limit reaches 95%, the run pauses until its reset and prints the time.
 
@@ -92,7 +92,7 @@ Task folders: `~/.cache/codex-quota-runs/<tag>/`. Logs and manifest: `kits/codex
 
 One line per task:
 
-    14:02 r1-lru           exit 0       calls  18  $  0.412  5h 6%  weekly 20%  +1/12 pp  ~95 min left
+    14:02 r1-lru           exit 0       calls  18  $  0.412  5h 6%  weekly 22%  +3/5 pp  ±12.1% (3 steps, weekly)  cap in ~20 min
 
 Plans without a 5-hour window show no `5h` column.
 
@@ -101,6 +101,7 @@ Plans without a 5-hour window show no `5h` column.
 | `calls` above 0 and `$` rising | nothing |
 | `exit` not 0 three times in a row | the run stops; send the `stderr` lines with your result |
 | weekly not moving after 10 tasks (Plus) or 40 tasks (Pro) | press `Ctrl-C` and send the output |
+| `low precision: ±x% at the stop` | send the result as is |
 
 ## 4. Result
 
@@ -127,7 +128,7 @@ To analyse a run again:
 
 Measures the meter's weight for uncached input, cached input, visible output and reasoning, each relative to its API price (uncached input = 1), on the 5-hour and weekly windows.
 
-Start with the weekly limit below 70% and the 5-hour limit below 20%. Run the four arms one after another:
+Start with the weekly limit below 65% and the 5-hour limit below 20%. Run the four arms one after another:
 
     node kits/codex/scripts/codex-quota.mjs run --arm cache --tag plus-cache1
     node kits/codex/scripts/codex-quota.mjs run --arm input --tag plus-input1
@@ -142,16 +143,14 @@ Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json
 
 Plus, GPT-6.2 Sol, defaults:
 
-| Arm | Calls | Effort | Tasks at a time | Uses | Takes | API value spent |
-|---|---|---|---|---|---|---|
-| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | +3% of the weekly limit, about +18% of the 5-hour limit | about 25 min | about $2 |
-| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | same | about 10 min | about $2 |
-| `output` | a short prompt for 400 numbered lines | low | 3 | same | about 15 min | about $2 |
-| `reasoning` | a short puzzle, number-only answer | high | 3 | same | about 20 min | about $2 |
+| Arm | Calls | Effort | Tasks at a time | Uses | Takes |
+|---|---|---|---|---|---|
+| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | +3–5% of the weekly limit, usually +4% | about 25 min (15–35 min) |
+| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | +4–5%, usually +4% | about 10 min (8–15 min) |
+| `output` | a short prompt for 400 numbered lines | low | 3 | +4–5%, usually +4% | about 15 min (12–25 min) |
+| `reasoning` | a short puzzle, number-only answer | high | 3 | +4–5%, usually +4% | about 25 min (15–35 min) |
 
-All four: +12% of the weekly limit. Add 14 min of idle checks to each arm. An arm stops at 2 h once the meter has moved 3 points. `run --arm <arm> --dry-run` prints the commands and the expected time.
-
-With `--window 5h` an arm targets +6% of the 5-hour limit (about +1% of the weekly limit) instead; `weights` then fits the 5-hour window only.
+Each arm stops at ±10% precision or 5% of the limit, whichever comes first, or at 2 h once the weekly meter has moved 3 points. All four: up to +20% of the weekly limit. Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands and the most time an arm can take.
 
 | Line | Value |
 |---|---|
@@ -160,13 +159,16 @@ With `--window 5h` an arm targets +6% of the 5-hour limit (about +1% of the week
 | `holdout plus-A1 predicted ÷ measured` | the run's meter use predicted from the weights ÷ measured; 1 inside the interval passes |
 | `at API prices` | the same ratio with every weight 1 |
 | `5h ÷ weekly` | weight on the 5-hour window ÷ weight on the weekly window; `same weights` when every interval contains 1 |
+| `precision target ±10% · reached` | every arm stopped at ±10% and one window's widest interval (scale or weight) is within ±10% |
+| `<window> worst ±x%` | the widest 95% interval on that window, scale or weight |
 
 | Message or flag | Do |
 |---|---|
 | `cached N% of input: below 80%` (cache arm) | press `Ctrl-C`, rerun with `--cache-mode fresh` and a new `--tag` |
 | `cache_low` | same |
 | `run <tag> not found` | pass `--runs-dir <folder holding <tag>/manifest.json>` |
-| `run_short`, `window_unusable` | rerun that arm with `--target-pp 4` and a new `--tag` |
+| `run_short`, `window_unusable` | rerun that arm with `--max-pct 8` and a new `--tag` |
+| `arm_low_precision`, `precision … not reached` | send the result as is |
 | `arm_impure`, `holdout_miss`, `windows_differ`, `weight_unidentified` | send the result as is |
 | `run_contaminated` | rerun that arm with a new `--tag` |
 
@@ -187,13 +189,16 @@ To read rollouts straight from the sessions folder:
 | `--plan … does not match plan_type …` | log in with the account for that plan, or fix `--plan` |
 | `plan_type … is not a plan this kit measures` | log in with a Plus or Pro account |
 | `ChatGPT Business: no monthly fee in scripts/billing-periods.mjs` | add a `ChatGPT Business` record to `scripts/billing-periods.mjs` |
-| `weekly at N%: +X pp would pass 85%` | run after the weekly reset |
+| `weekly at N%: +X pp would pass 85%` | run after the weekly reset, or pass a smaller `--max-pct` |
+| `--target-pp is gone` | drop `--target-pp`; use `--max-pct` or `--precision` |
+| `--window is gone` | drop `--window` |
+| `low_precision` | send the result as is |
 | `run <tag> exists` | pick another `--tag` |
 | `no price for <model>` | run the `prices` command it prints |
 | `meter_jump`, `meter_moved_idle` | close everything else using the account; rerun with a new `--tag` |
 | `other_codex_session` | close that session; rerun with a new `--tag` |
 | `window_reset` on weekly | rerun inside one week |
-| `window_unusable` on weekly | rerun with a larger `--target-pp` or `--max-hours` |
+| `window_unusable` on weekly | rerun with a larger `--max-pct` or `--max-hours` |
 | `window_missing` | send the result as is |
 | `plan_mismatch`, `plan_unknown`, `plan_ambiguous` | analyse again with the right `--plan` |
 | `credits` | rerun after the weekly reset |
@@ -204,15 +209,15 @@ To read rollouts straight from the sessions folder:
 | Option | Values | Default |
 |---|---|---|
 | `--arm` | `A`, `B`, `cache`, `input`, `output`, `reasoning` | none |
-| `--window` | `weekly`, `5h` | `weekly` |
 | `--cache-mode` | `resume`, `fresh` | `resume` |
 | `--plan` | `plus`, `pro-10x`, `pro-20x`, `pro-500` | from `plan_type`; required on Pro |
 | `--model` | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-6-astra` | `gpt-6.2-sol` |
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<arm>` |
-| `--target-pp` | % of the `--window` limit | per plan: see Values; at most A 12, B 8; token-weight arms 3 (weekly) or 6 (5h) |
-| `--max-hours` | hours; applies once the window has moved 3 points | A 3, B 2, token-weight arms 2 |
+| `--precision` | 95% half-width ÷ estimate of weekly $/pp to stop at | 0.1 |
+| `--max-pct` | weekly points since the start | 5 |
+| `--max-hours` | hours; applies once the weekly meter has moved 3 points | A 3, B 2, token-weight arms 2 |
 | `--parallel` | tasks at a time, 1–6 | per plan: see Values and Token weights |
-| `--max-weekly` | weekly % to stop at | 85 |
+| `--ceiling-pct` | weekly % never to pass | 85 |
 | `--effort` | `low`, `medium`, `high`, `xhigh`, `max` | `medium`; `cache`, `input`, `output`: `low`; `reasoning`: `high` |
 | `--idle-min` | minutes | 5 |
 | `--settle-min` | minutes | 2 |

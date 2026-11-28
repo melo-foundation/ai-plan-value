@@ -13,6 +13,7 @@
 import * as TW from "../../lib/token-weights.mjs";
 import { adapterFor, windowDef } from "./adapters.mjs";
 import { API_ARMS, ARM_KIND } from "../workload/arms.mjs";
+import { DEFAULT_PRECISION, weightsPrecision } from "../../lib/stop.mjs";
 
 export const WEIGHTS_SCHEMA = "api-plan.weights/1";
 export const KINDS = ["input", "cached", "cacheWrite", "output", "reasoning"];
@@ -54,7 +55,7 @@ export function runFromRecord(run, role = null) {
     }
   }
   const arm = run.arm ?? null;
-  return { tag: run.tag, arm, role: role || (API_ARMS.includes(arm) ? "fit" : "holdout"), usd: C[C.length - 1], tokens: tok, calls, windows, units, adapter: run.adapter, model: run.model, api: run.api };
+  return { tag: run.tag, arm, role: role || (API_ARMS.includes(arm) ? "fit" : "holdout"), usd: C[C.length - 1], tokens: tok, calls, windows, units, adapter: run.adapter, model: run.model, api: run.api, stopRule: run.stopRule ?? null };
 }
 
 /** fitRuns({ records, holdout: Set of tags, boot, seed }) → result (schema api-plan.weights/1). */
@@ -97,6 +98,9 @@ export function fitRuns({ records, holdout = new Set(), boot = 400, seed = 1, ki
   const compared = [];
   for (let i = 0; i < usable.length; i++) for (let j = i + 1; j < usable.length; j++) compared.push(TW.compareWindows(usable[i], usable[j], KINDS));
   for (const c of compared) if (c.comparable && c.same === false) flag("windows_differ", "info", `${c.windows.join(" and ")} weights differ`);
+  // each arm stopped on its own scale (its run's stopRule); the joint fit's precision per window
+  const precision = weightsPrecision({ windows, runs, target: runs.find((r) => r.stopRule)?.stopRule.precision ?? DEFAULT_PRECISION });
+  for (const r of precision.runs) if (r.reached === false) flag("arm_low_precision", "info", `${r.tag}: ${r.halfWidth == null ? "no 95% interval" : `±${Math.round(r.halfWidth * 1000) / 10}%`} on the ${r.stopWindow} meter at its stop; target ±${Math.round(precision.target * 100)}%`);
   const sev = new Set(flags.map((f) => f.severity));
   return TW.roundDeep({
     schema: WEIGHTS_SCHEMA,
@@ -118,6 +122,7 @@ export function fitRuns({ records, holdout = new Set(), boot = 400, seed = 1, ki
     }),
     windows,
     windowsCompared: compared,
+    precision,
     options: { boot, seed },
     flags,
   });

@@ -15,23 +15,23 @@ Use your provider's `--provider`, key variable and `--model` from the table belo
 - Node.js 20 or newer.
 - Automatic Bailian runs: the `bl` CLI, logged in with `bl auth login` on the account that holds the plan.
 - Automatic DeepRelay runs: the `deeprelay` CLI, logged in on the account that holds the plan.
-- The primary window below 85% used at the start.
+- The primary window below 80% used at the start.
 - No other tool or device using the same plan until the run ends.
 
 ## Providers
 
-| `--provider` | Plans | Key variable | Meter | Meter source | Dashboard | One run uses | Takes | Status |
-|---|---|---|---|---|---|---|---|---|
-| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | +1% of the monthly total | 20 min – 4.5 h | Untested |
-| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | +5% of the weekly limit | 40 min – 11.5 h | Untested |
-| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | +3% of the weekly limit | 1 – 17.5 h | Untested |
-| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | +1% of the monthly quota | 20 min – 2.5 h | Untested |
-| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | +1% of the monthly input allowance | 30 min – 1.7 h | Untested |
-| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | +1% of the monthly credits | Pro 4 h, Max 18 h | Untested |
-| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | +1% of the monthly credits | 50 min – 14 h (Max 67 h) | Untested |
-| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | +1% of the monthly credits | 20 min – 4.5 h | Untested |
+| `--provider` | Plans | Key variable | Meter | Meter source | Dashboard | One run uses | Status |
+|---|---|---|---|---|---|---|---|
+| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | up to +5% of the monthly total | Untested |
+| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | up to +5% of the weekly limit | Untested |
+| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | up to +5% of the weekly limit | Untested |
+| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | up to +5% of the monthly quota | Untested |
+| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | up to +5% of the monthly input allowance | Untested |
+| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | up to +5% of the monthly credits | Untested |
+| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | up to +5% of the monthly credits | Untested |
+| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | up to +5% of the monthly credits | Untested |
 
-Times include 10 minutes of idle checks. Per-plan figures (API $, calls, time):
+Stops at ±10% precision or 5% of the limit, whichever comes first. Time: unknown until the first real run. Per-plan figures at the 5% cap (API $, calls, time):
 
     node kits/api-plan/scripts/api-plan.mjs estimate
 
@@ -104,7 +104,7 @@ At each `meter>` prompt, open the dashboard and type the window's value with eve
 | 1,234,567 credits used | `1234567` |
 | 765,433 credits left | `765433 left` (with `--capacity <window size>`) |
 
-A manual run asks four times: before, after a 2-minute idle check, 5 minutes after the last call, and 2 minutes later.
+A manual run asks before the run, after a 2-minute idle check, after every call (every 5 calls when your first reading has decimals; `--every N` to change), 5 minutes after the last call, and 2 minutes later.
 
 Press `Ctrl-C` once to stop after the current call and analyse up to that point; press it again to quit at once.
 
@@ -114,13 +114,14 @@ Run file: `kits/api-plan/results/runs/<tag>/run.json`.
 
 One line per call:
 
-    14:02 s0004 shared 200 in 7360 (cached 6615) out 912  $0.0068  Σ$0.412  weekly 24.00% +3.00/5  5h 41.0%  ~12 min left
+    14:02 s0004 shared 200 in 7360 (cached 6615) out 912  $0.0068  Σ$0.412  weekly 24.00% +3.00/5  ±14.2% (3 steps, weekly)  5h 41.0%  cap in ~12 min
 
 | You see | Do |
 |---|---|
 | status `200` and `Σ$` rising | nothing |
 | `failed` three times in a row | the run stops; send the output with your result |
 | the meter not moving after 30 calls | press `Ctrl-C` and send the output |
+| `low precision: ±x% at the stop` | send the result as is |
 
 ## 4. Result
 
@@ -162,15 +163,16 @@ On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is 
 | `reasoning` | a short puzzle, number-only answer | 16000 | `reasoning_effort: high` (OpenAI); `thinking` (Anthropic); `think: true` (Ollama) |
 | `write` | a unique ≈ 30k-token system prompt with `cache_control` (Anthropic API only) | 16 | none |
 
-Each arm uses the provider's target from the Providers table (`--target` to change it); five arms use five times that. `--window` picks the window the target counts.
+Each arm stops at ±10% precision or 5% of the limit, whichever comes first; five arms use up to 25%. `--window` picks the plan window.
 
 | Message or flag | Do |
 |---|---|
 | `--arm … needs an automatic meter` | use a provider with an automatic meter |
 | `--arm write needs the Anthropic API` | add `--api anthropic` where the provider has one, or skip the write arm |
 | HTTP 400 on `output` or `reasoning` | rerun that arm with `--no-effort` |
-| `cache_low` | send the result as is: the provider served under 80% of the cache arm's input from cache |
-| `run_short`, `window_unusable` | rerun that arm with a larger `--target` and a new `--tag` |
+| `cache_low` | send the result as is |
+| `run_short`, `window_unusable` | rerun that arm with a larger `--max-pct` and a new `--tag` |
+| `arm_low_precision`, `precision … not reached` | send the result as is |
 | `arm_impure`, `holdout_miss`, `windows_differ` | send the result as is |
 | `run <tag> not found` | pass `--runs-dir <folder holding <tag>/run.json>` |
 
@@ -188,12 +190,13 @@ Each arm uses the provider's target from the Providers table (`--target` to chan
 | `meter: unexpected response` | rerun with `--manual` and send the message with your result |
 | `bl not found`, `deeprelay not found` | install the CLI, pass `--bl <path>` / `--deeprelay <path>`, or rerun with `--manual` |
 | `hasQuotaData is false` | run `bl auth login` with the account that holds the plan |
-| `<window> at N%: +T pp would pass` | run after the window resets |
+| `<window> at N%: +T pp would pass` | run after the window resets, or pass a smaller `--max-pct` |
+| `--target is gone`, `--usd-target is gone` | drop the option; use `--max-pct` or `--precision` |
+| `low_precision` | send the result as is; on a manual meter, for a tighter result rerun with `--every 1` if you passed a larger `--every` |
 | `run <tag> exists` | pick another `--tag` |
-| `no site multiple … pass --usd-target` | pass `--usd-target <API $ to spend>` |
 | `meter_moved_idle`, `meter_jump` | close everything else using the plan; rerun with a new `--tag` |
 | `window_reset` (error) | rerun inside one window |
-| `window_unusable` | rerun with a larger `--target` |
+| `window_unusable` | rerun with a larger `--max-pct` |
 | `model_mismatch` | pass `--expect-model <name the responses carry>` if it is an alias; otherwise send the result as is |
 | `no_usage` | send the result as is |
 
@@ -209,7 +212,10 @@ Each arm uses the provider's target from the Providers table (`--target` to chan
 | `--no-effort` | omit the effort field on `output` and `reasoning` | off |
 | `--manual` | type the meter from the dashboard | automatic where the table says so |
 | `--window` | a window the meter reports | per provider |
-| `--target` | % of that window | per provider (table above) |
+| `--precision` | 95% half-width ÷ estimate to stop at | 0.1 |
+| `--max-pct` | points of the plan window since the start | 5 |
+| `--ceiling-pct` | % of any monthly or weekly window never to pass | 85 |
+| `--every` | calls between manual readings | 1; 5 when your first reading has decimals |
 | `--region` | `glm`, `minimax`: `cn`; `bailian`, `step`: `intl`; `mimo`: `sgp` | global (`bailian`, `step`, `mimo`: mainland China) |
 | `--api` | `openai`, `anthropic`, `ollama` | `minimax`: `anthropic`; `ollama`: `ollama`; others `openai` |
 | `--base-url` | API base URL | per provider and region |
@@ -219,9 +225,7 @@ Each arm uses the provider's target from the Providers table (`--target` to chan
 | `--site-model` | a `combined.json` `baseModelId` | `--model` lowercased, `.` → `-` |
 | `--expect-model` | model name in the responses | `--model` |
 | `--capacity` | window size in the meter's unit | from the meter |
-| `--usd-target` | API $ to spend (manual runs) | target × the site's $ per % |
-| `--max-pct` | % of any monthly or weekly window to stop at | 90 |
-| `--max-usd` | API $ to stop at | 3 × the expected $ |
+| `--max-usd` | API $ to stop at | 3 × the expected $ of `--max-pct` points |
 | `--max-calls` | calls | 3000 |
 | `--max-tokens` | output tokens per call | 4000; arms: see Token weights |
 | `--poll-every` | calls between meter reads | 1 |

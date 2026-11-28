@@ -124,7 +124,7 @@ Cursor CLI: close the Cursor editor too. Muse Code: no image or 3D generation on
 
 ### Manual readings
 
-The kit asks for the meter before the run, after 5 minutes idle, after every 5 tasks until the run stops, and after 5 more idle minutes.
+The kit asks for the meter before the run, after 5 minutes idle, after every task until the run stops (Cursor: every 5 tasks), and after 5 more idle minutes.
 
 | Type | Means |
 |---|---|
@@ -157,7 +157,7 @@ Paste mode (default): the kit prints each task between `==== task … ====` line
 
 ### Automatic readings
 
-With `--auto-meter` the kit reads the meter after every task; Kimi Code, Qwen Code and Muse Code also read the 5-hour meter for the ±10% test. If a reading fails, it prints `auto meter failed: <reason>; switching to manual` and asks for manual readings from then on.
+With `--auto-meter` the kit reads the meter after every task; Kimi Code, Qwen Code and Muse Code also read the 5-hour meter and report it in the result. If a reading fails, it prints `auto meter failed: <reason>; switching to manual` and asks for manual readings from then on.
 
 Press `Ctrl-C` once to stop after the current task, give the final reading and analyse; press it again to quit at once.
 
@@ -212,7 +212,7 @@ The result file records `--contributor`, `--included-usd` and `--acu-usd` under 
 | `meter_moved_idle`, `meter_jump` | close everything else on the account; rerun with a new `--tag` |
 | `window_reset` | rerun inside one window |
 | `window_unusable`, `too_few_steps` | rerun with a smaller `--every`, or `--auto-meter` |
-| `low_precision` | send the result as is; for a tighter result rerun with `--auto-meter` or `--every 1` |
+| `low_precision` | send the result as is; for a tighter result rerun with `--auto-meter`, or `--every 1` if you passed a larger `--every` |
 | `--target-pp is gone` | drop `--target-pp`; use `--max-pct` or `--precision` |
 | `model_mismatch` | send the result as is |
 | `plan_mismatch` | rerun with the `--plan` the meter reports |
@@ -234,7 +234,7 @@ The result file records `--contributor`, `--included-usd` and `--acu-usd` under 
 | `--model` | harness model id | per harness |
 | `--effort` | Grok Build, Factory Droid, Mistral Vibe: see the tables | `medium`; Mistral `default` |
 | `--auto-meter` | on / off | off |
-| `--every` | tasks between manual readings | 5 |
+| `--every` | tasks between manual readings | 1; Cursor 5 |
 | `--precision` | 95% half-width ÷ estimate to stop at | 0.1 |
 | `--max-pct` | meter points since the start to stop at | 5 |
 | `--ceiling-pct` | meter % never passed | 85 |
