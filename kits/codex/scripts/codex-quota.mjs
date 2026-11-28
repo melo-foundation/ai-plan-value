@@ -52,8 +52,8 @@ export const DEFAULT_MODEL = "gpt-6.2-sol";
 /** Models `prices` reads from the site by default. Codex slug → site baseModelId: dots become hyphens. */
 export const PRICED_MODELS = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6-astra"];
 const siteBaseId = (slug) => slug.replace(/\./g, "-");
-// Every arm stops on the shared rule (kits/lib/stop.mjs): ±--precision of the fitted $/pp on the 5h
-// or weekly meter with 3+ steps, or +--max-pct weekly pp since the start; maxHours is one more cap
+// Every arm stops on the shared rule (kits/lib/stop.mjs): ±--precision of the fitted weekly $/pp
+// with 3+ steps, or +--max-pct weekly pp since the start; maxHours is one more cap
 // (once the meter has made MIN_STOP_STEPS steps). usdPerHour: API $ one task stream spends per hour
 // on DEFAULT_MODEL, from the 2026-11-27 Plus runs (A $7.43 in about 2 h, B $4.00 in about 1.25 h);
 // only used to size parallel streams and the dry-run estimate.
@@ -189,8 +189,9 @@ export function fiveHourPause(fh, maxTask5h, reachedType = null) {
 
 /**
  * The stopping rule on a run's rollouts so far: sessions (parsed, the run's only), from the start
- * reading's time on. The weekly meter is the plan window (cap, subsidy); the 5h meter, when the
- * readings have one (Plus), is the finer window for the precision test. Pro reports weekly only.
+ * reading's time on. The weekly meter is the plan window: precision, cap and subsidy. The 5h
+ * meter, when the readings have one (Plus), is fitted and reported in fine[] but never stops the
+ * run. Pro reports weekly only.
  * Returns decide()'s result plus fineWindow and weeklySteps (the subsidy window's steps).
  */
 export function codexStop({ sessions, prices, model, fromMs = null, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
@@ -521,8 +522,8 @@ async function cmdRun(a) {
   }
   if (planFee(plan) == null) fail(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
   let pace = pacing({ arm, plan, model, prices, ...asked });
-  // Pro reports the weekly window only; Plus also the 5h window, the finer one for the precision test
-  const stopText = (fine) => `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ meter steps (${fine ? "5h or weekly meter" : "weekly meter"}), or +${maxPct} pp of the weekly meter, or ${pace.maxHours} h · ceiling ${maxWeekly}%`;
+  // only the weekly meter decides; Plus's 5h meter is reported
+  const stopText = (fine) => `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ weekly meter steps, or +${maxPct} pp of the weekly meter, or ${pace.maxHours} h · ceiling ${maxWeekly}%${fine ? " · 5h meter reported" : ""}`;
   const paceLine = (p, fine) =>
     `plan       ${plan.name} · $${planFee(plan)}/month · ${p.usdPerPp ? `site $${p.usdPerPp.toFixed(2)}/weekly pp` : "no site value"}\n` +
     `stop       ${stopText(fine)}\n` +
@@ -1157,7 +1158,7 @@ run options
   --plan              ${PLAN_IDS.join(" | ")} (default from plan_type; required for Pro)
   --model             codex model slug, passed as -m (default ${DEFAULT_MODEL}); needs a price in prices.json
   --tag               run name (default <date>-<arm>)
-  --precision         stop when the 95% interval of $/pp (5h or weekly meter) is within ± this fraction (default ${DEFAULT_PRECISION})
+  --precision         stop when the 95% interval of weekly $/pp is within ± this fraction (default ${DEFAULT_PRECISION})
   --max-pct           stop after this many weekly points since the start (default ${DEFAULT_MAX_PCT})
   --max-hours         stop after this many hours once weekly made ${MIN_STOP_STEPS} steps (default A ${ARMS.A.maxHours}, B ${ARMS.B.maxHours}, weight arms ${ARMS.cache.maxHours})
   --parallel          tasks at a time, 1 to ${MAX_PARALLEL} (default per plan)

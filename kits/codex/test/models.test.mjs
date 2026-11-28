@@ -157,18 +157,20 @@ test("run with --model gpt-6.2-astra stops on the meter (the rule on Astra's own
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(manifest.model, "gpt-6.2-astra");
     assert.equal(manifest.stopReason, "precision reached", JSON.stringify(manifest.stopRule));
-    assert.equal(manifest.stopRule.stopWindow, "5h");
+    // only the weekly (plan) meter decides; the 5h fit is reported
+    assert.equal(manifest.stopRule.stopWindow, "weekly");
+    assert.ok(manifest.stopRule.halfWidth <= 0.1 && manifest.stopRule.steps >= 3, JSON.stringify(manifest.stopRule));
+    assert.deepEqual(manifest.stopRule.fine.map((x) => x.window), ["5h"]);
     const n = manifest.tasks.length;
     const usdPerTask = manifest.tasks.reduce((s, t) => s + t.usd, 0) / n;
     assert.ok(usdPerTask > 0.3 && usdPerTask < 0.45, `task $ ${usdPerTask} (Astra prices)`);
-    // the weekly meter needs 3 steps (≈ 3 Astra tasks; ≈ 30 on Sol's $/pp) before the 5h stop counts
+    // ≈ 1 weekly pp per Astra task (≈ 0.1 on Sol's $/pp)
     const wk = result.windows.weekly;
     const moved = wk.lastReading - wk.firstReading;
-    assert.ok(moved >= 3 && moved <= 5, `moved ${moved} pp`);
+    assert.ok(moved >= 3 && moved <= 6, `moved ${moved} pp`);
     assert.ok(n <= Math.ceil((5 * betaWk) / usdPerTask) + 1, `${n} tasks`);
     assert.equal(result.model, "gpt-6.2-astra");
     assert.ok(!codes(result).includes("model_mismatch"));
-    // 3 weekly steps: the weekly fit (the subsidy) is wider than the 5h one that stopped the run
     assert.ok(within(wk.usdPerPp.est, betaWk, 0.1) && wk.usdPerPp.ci95[0] <= betaWk && wk.usdPerPp.ci95[1] >= betaWk, JSON.stringify(wk.usdPerPp));
     assert.ok(within(result.subsidy.site.ratio, 1, 0.1), String(result.subsidy.site.ratio));
     assert.ok(r.stdout.includes(`site gpt-6.2-astra Plus ${ASTRA_PLUS.toFixed(2)}×`), r.stdout);

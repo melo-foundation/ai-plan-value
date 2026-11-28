@@ -112,17 +112,17 @@ test("--max-pct and --precision move the stop", () => {
   assert.ok(tight.tasks > loose.tasks, `${tight.tasks} vs ${loose.tasks}`);
 });
 
-test("finer window: a decimal 5-hour meter reaches ±10% where the whole-% weekly meter cannot", () => {
+test("finer window: a decimal 5-hour meter within ±10% is reported but never stops the run", () => {
   const plain = runRule({ res: 1, ppPerTask: 0.5 });
-  assert.equal(plain.reached, false);
   const fine = runRule({ res: 1, ppPerTask: 0.5, fineRes: 0.01, fineScale: 5 });
-  assert.equal(fine.reached, true, JSON.stringify(fine));
-  assert.equal(fine.window, "5h");
-  assert.ok(fine.usedPp < 5);
-  // a fine meter that never moves leaves the plan window's test in charge
-  const stuck = runRule({ res: 1e-6, ppPerTask: 0.2, fineRes: 0.01, fineScale: 0 });
-  assert.equal(stuck.reached, true);
-  assert.equal(stuck.window, "weekly");
+  // the same plan-window readings give the same stop, with or without the 5h meter
+  assert.deepEqual([fine.reached, fine.reason, fine.tasks, fine.window], [plain.reached, plain.reason, plain.tasks, "weekly"]);
+  assert.equal(fine.reached, false, "the whole-% weekly meter hits the cap");
+  const fh = fine.fine.find((x) => x.window === "5h");
+  assert.ok(fh.halfWidth <= 0.1 && fh.steps >= 3, JSON.stringify(fh));
+  const decimal = runRule({ res: 1e-6, ppPerTask: 0.2, fineRes: 0.01, fineScale: 0 });
+  assert.equal(decimal.reached, true);
+  assert.equal(decimal.window, "weekly");
 });
 
 test("analyse: stopRule not reached → low_precision with the interval; reached → no flag", () => {
@@ -146,12 +146,16 @@ test("analyse: stopRule not reached → low_precision with the interval; reached
   assert.equal(old.precision, null);
 });
 
-test("decide: the first window within ±precision with 3+ steps wins; otherwise the narrowest, and the cap", () => {
+test("decide: only the plan window stops on precision; finer windows are reported; the cap", () => {
   const fit = (est, lo, hi, crossings) => ({ usable: true, crossings, usdPerPp: { est, ci95: [lo, hi] } });
-  const a = decide({ tests: [{ window: "5h", fit: fit(1, 0.95, 1.05, 4) }, { window: "weekly", fit: fit(1, 0.5, 1.5, 3) }], used: 1 });
-  assert.deepEqual([a.stop, a.reached, a.window, a.reason], [true, true, "5h", "precision reached"]);
-  const b = decide({ tests: [{ window: "5h", fit: fit(1, 0.95, 1.05, 2) }, { window: "weekly", fit: { usable: false } }], used: 5 });
-  assert.deepEqual([b.stop, b.reached, b.window, b.steps, b.reason], [true, false, "5h", 2, "+5 pp cap reached"]);
+  const a = decide({ tests: [{ window: "5h", fit: fit(1, 0.95, 1.05, 4) }, { window: "weekly", plan: true, fit: fit(1, 0.5, 1.5, 3) }], used: 1 });
+  assert.deepEqual([a.stop, a.reached, a.window], [false, false, "weekly"], "a 5h meter at ±5% does not stop the run");
+  assert.deepEqual([a.fine.length, a.fine[0].window, a.fine[0].steps], [1, "5h", 4]);
+  assert.ok(Math.abs(a.fine[0].halfWidth - 0.05) < 1e-9);
+  const a2 = decide({ tests: [{ window: "5h", fit: fit(1, 0.5, 1.5, 4) }, { window: "weekly", plan: true, fit: fit(1, 0.95, 1.05, 3) }], used: 1 });
+  assert.deepEqual([a2.stop, a2.reached, a2.window, a2.reason], [true, true, "weekly", "precision reached"]);
+  const b = decide({ tests: [{ window: "5h", fit: fit(1, 0.95, 1.05, 9) }, { window: "weekly", plan: true, fit: { usable: false } }], used: 5 });
+  assert.deepEqual([b.stop, b.reached, b.window, b.steps, b.reason], [true, false, "weekly", 0, "+5 pp cap reached"]);
   const c = decide({ tests: [{ window: "monthly", fit: { usable: true, crossings: 9, usdPerUnit: { est: 2, ci95: [1.9, 2.1] } } }], used: null });
   assert.equal(c.reached, true, "usdPerUnit fits (API plan kit) count too");
   assert.equal(decide({ tests: [{ window: "monthly", fit: { usable: false } }], used: null, maxPct: 0 }).stop, false, "no % scale: no cap");

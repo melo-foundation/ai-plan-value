@@ -114,7 +114,7 @@ Run file: `kits/api-plan/results/runs/<tag>/run.json`.
 
 One line per call:
 
-    14:02 s0004 shared 200 in 7360 (cached 6615) out 912  $0.0068  Σ$0.412  weekly 24.00% +3.00/5  ±14.2% (9 steps, 5h)  5h 41.0%  cap in ~12 min
+    14:02 s0004 shared 200 in 7360 (cached 6615) out 912  $0.0068  Σ$0.412  weekly 24.00% +3.00/5  ±14.2% (3 steps, weekly)  5h 41.0%  cap in ~12 min
 
 | You see | Do |
 |---|---|

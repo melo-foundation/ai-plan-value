@@ -237,18 +237,19 @@ test("kimi, --auto-meter through /usages with $KIMI_CODE_API_KEY: key sent, neve
   }
 });
 
-test("kimi, --auto-meter: whole-% monthly meter, decimal 5h meter → the stop test uses 5h; the subsidy stays monthly", async () => {
+test("kimi, --auto-meter: whole-% monthly meter, decimal 5h meter → only monthly decides; the 5h fit is reported", async () => {
   const s = setup("kimi-fine", "kimi", "fake-kimi.mjs", 20.1);
   const home = path.join(s.root, "kimi-home");
   const api = await fakeApi(s.meter, { path: "/coding/v1/usages", body: (used) => ({ usages: { limit_5h: { used_ratio: ((used - 20.1) * 5 + 2) / 100 }, limit_month_total: { used_ratio: Math.floor(used) / 100 } } }) });
   try {
     const r = await drive(["run", "--harness", "kimi", "--plan", "Kimi Pro", "--bin", s.bin, "--tag", "kn", "--auto-meter", ...common], { env: { ...s.env, KIMI_CODE_HOME: home, KIMI_CODE_BASE_URL: `${api.url}/coding/v1`, KIMI_CODE_API_KEY: SECRET, FAKE_BETA: "0.4" }, meter: s.meter });
     assert.equal(r.code, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /\(5h or monthly meter\)/);
+    assert.match(r.stdout, /· 5h meter reported/);
     const res = s.result("kn");
-    assert.equal(res.run.stopReason, "precision reached", JSON.stringify(res.precision));
-    assert.equal(res.precision.stopWindow, "5h");
-    assert.ok(res.precision.usedPp < 5);
+    assert.match(res.run.stopReason, /^(precision reached|\+5 pp cap reached)$/, JSON.stringify(res.precision));
+    assert.equal(res.precision.stopWindow, "monthly");
+    assert.deepEqual(res.precision.fine.map((x) => x.window), ["5h"]);
+    assert.ok(res.precision.usedPp <= 6, String(res.precision.usedPp));
     assert.equal(res.meter.window, "monthly");
     const manifest = JSON.parse(s.manifestText("kn"));
     assert.ok(manifest.readings.every((x) => Number.isFinite(x.fine?.pct)));

@@ -28,7 +28,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, getAdapter } from "./adapters/index.mjs";
 import { acuTasks, analyse, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
-import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, manualEvery, stopCheck } from "../../lib/stop.mjs";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, manualEvery, stopCheck, updateRule } from "../../lib/stop.mjs";
 import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
 import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/site.mjs";
@@ -251,9 +251,9 @@ async function cmdRun(a) {
     }
     return taskB(n);
   };
-  // the precision test also uses a finer window when the automatic meter reads one
+  // a finer window the automatic meter reads is fitted and reported; only the plan window stops the run
   const fineWindow = autoRequested && ad.meter.fineWindow && ad.meter.fineWindow !== window ? ad.meter.fineWindow : null;
-  const stopLine = `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ meter steps${fineWindow ? ` (${fineWindow} or ${window} meter)` : ""}, or +${maxPct} pp of the ${window} meter · ceiling ${ceilingPct}%`;
+  const stopLine = `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ meter steps, or +${maxPct} pp of the ${window} meter · ceiling ${ceilingPct}%${fineWindow ? ` · ${fineWindow} meter reported` : ""}`;
   const meterWhere = ad.meter.manual.where + (ad.meter.manual.url ? ` (${ad.meter.manual.url})` : "");
 
   if (a["dry-run"]) {
@@ -309,7 +309,7 @@ async function cmdRun(a) {
     arm,
     workload: { version: WORKLOAD_VERSION, hash: workloadHash(), arm, ...(ad.workloadNote ? { note: ad.workloadNote } : {}) },
     meter: { mode, autoRoute: autoRequested ? ad.meter.auto.route : null, unit: ad.meter.unit, window, windowsPerMonth: ad.meter.windows[window].perMonth, note: ad.meter.note, every },
-    stopRule: { precision, maxPct, minSteps: MIN_STOP_STEPS, window, fineWindow, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null },
+    stopRule: { precision, maxPct, minSteps: MIN_STOP_STEPS, window, fineWindow, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] },
     ceilingPct,
     root: workRoot,
     startedAt: nowIso(),
@@ -368,7 +368,7 @@ async function cmdRun(a) {
         const f = await ad.meter.auto.read({ bin, model, dir: workRoot, timeoutMs: meterTimeoutMs, window: fineWindow, a, inputs });
         if (Number.isFinite(f.pct)) fine = { pct: f.pct, resetsAt: f.resetsAt ?? null };
       } catch (e) {
-        log(`${fineWindow} meter failed: ${redact(e.message)}; precision test on the ${window} meter only`);
+        log(`${fineWindow} meter failed: ${redact(e.message)}; no ${fineWindow} readings from here`);
         fineOn = false;
       }
     }
@@ -416,7 +416,7 @@ async function cmdRun(a) {
   const checkStop = () => {
     const cum = ad.costUnit === "acu" ? acuTasks(m.tasks).cum : priceTasks(m.tasks, s.price, model).cum;
     const st = stopCheck({ readings: m.readings.slice(startIdx), cum, fit: fitReadings, precision, maxPct, window, fineWindow: fineOn ? fineWindow : null });
-    Object.assign(m.stopRule, { reached: st.reached, halfWidth: st.halfWidth, steps: st.steps, usedPp: st.usedPp, stopWindow: st.window });
+    updateRule(m.stopRule, st);
     return st;
   };
 

@@ -1,6 +1,6 @@
 // node --test kits/api-plan/test/*.test.mjs
 // The shared stopping rule (kits/lib/stop.mjs) on simulated API plan meters, refitted after every
-// reading as the run loop does: weekly and monthly plan windows, a 5-hour window as the finer one,
+// reading as the run loop does: weekly and monthly plan windows (only they decide; 5-hour reported),
 // manual whole-% readings after every call, the cap, and windows with no size. Runs: run.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -22,13 +22,15 @@ function runRule(simOpts, { precision = 0.1, maxPct = 5 } = {}) {
   return { stop: false, calls: run.calls.length };
 }
 
-test("GLM weekly plan window with a 5-hour window, whole %: stops at ±10% inside 5 weekly points", () => {
+test("GLM weekly plan window with a 5-hour window, whole %: the weekly meter decides (±10% or the cap); 5h is reported", () => {
   for (let seed = 1; seed <= 4; seed++) {
     const st = runRule({ seed, calls: 600 });
-    assert.equal(st.reached, true, JSON.stringify(st));
-    assert.ok(st.halfWidth <= 0.1 && st.steps >= 3);
-    assert.ok(st.usedPp >= 2 && st.usedPp < 5, `used ${st.usedPp}`);
-    assert.ok(["5h", "weekly"].includes(st.window));
+    assert.equal(st.stop, true, JSON.stringify(st));
+    assert.equal(st.window, "weekly");
+    if (st.reached) assert.ok(st.halfWidth <= 0.1 && st.steps >= 3);
+    else assert.equal(st.reason, "+5 pp cap reached");
+    assert.ok(st.usedPp >= 2 && st.usedPp < 6, `used ${st.usedPp}`);
+    assert.deepEqual(st.fine.map((x) => x.window), ["5h"]);
   }
 });
 

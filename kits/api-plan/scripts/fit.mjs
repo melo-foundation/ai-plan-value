@@ -129,7 +129,8 @@ const pctOfWindow = (x) => (x && Number.isFinite(x.used) && x.capacity > 0 ? (10
 /**
  * The stopping rule (kits/lib/stop.mjs) on a run record so far: readings from index fromIdx (the
  * start reading) on, the step fit of the primary (plan) window and of every window without a month
- * factor (5-hour, session) that every reading since the start carries (the finer windows). The cap
+ * factor (5-hour, session) that every reading since the start carries (the finer windows, reported
+ * in fine[]; only the primary window stops the run). The cap
  * counts primary-window points; a window with no capacity has no cap (null usedPp).
  */
 export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
@@ -315,7 +316,7 @@ export function analyseRun(run) {
     windows,
     fiveHourWindowsPerWeek: fiveHour,
     subsidy,
-    precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, halfWidth: relHalfWidth(windows[run.primary]) } : null,
+    precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, fine: rule.fine ?? [], halfWidth: relHalfWidth(windows[run.primary]) } : null,
     idle,
     flags,
   });

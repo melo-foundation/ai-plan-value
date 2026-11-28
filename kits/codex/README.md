@@ -29,12 +29,12 @@ Pass `--plan` on Pro: its `plan_type` (`pro`, `prolite` or `promax`) does not na
 
 ## Values
 
-Defaults with GPT-6.2 Sol, medium effort. Stops at ±10% precision or 5% of the limit, whichever comes first. A run also stops at `--max-hours` once the weekly meter has moved 3 points.
+Defaults with GPT-6.2 Sol, medium effort. Stops at ±10% precision or 5% of the limit, whichever comes first; the precision is the weekly meter's. A run also stops at `--max-hours` once the weekly meter has moved 3 points.
 
 | Plan | Run | Uses | Tasks at a time | Takes |
 |---|---|---|---|---|
-| Plus | A | up to +5% of the weekly limit | 1 | 30–50 min |
-| Plus | B | up to +5% | 1 | 30–50 min |
+| Plus | A | +3–5% of the weekly limit, usually +4% | 1 | about 40 min (20–60 min) |
+| Plus | B | +4–5%, usually +5% | 1 | about 55 min (40–60 min) |
 | Pro 10x | A | up to +5% | 3 | unknown until the first real run |
 | Pro 10x | B | up to +5% | 4 | unknown until the first real run |
 | Pro 20x | A | up to +5% | 5 | unknown until the first real run |
@@ -92,7 +92,7 @@ Task folders: `~/.cache/codex-quota-runs/<tag>/`. Logs and manifest: `kits/codex
 
 One line per task:
 
-    14:02 r1-lru           exit 0       calls  18  $  0.412  5h 6%  weekly 20%  +1/5 pp  ±23.4% (6 steps, 5h)  cap in ~40 min
+    14:02 r1-lru           exit 0       calls  18  $  0.412  5h 6%  weekly 22%  +3/5 pp  ±12.1% (3 steps, weekly)  cap in ~20 min
 
 Plans without a 5-hour window show no `5h` column.
 
@@ -143,14 +143,14 @@ Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json
 
 Plus, GPT-6.2 Sol, defaults:
 
-| Arm | Calls | Effort | Tasks at a time | Uses |
-|---|---|---|---|---|
-| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | up to +5% of the weekly limit |
-| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | same |
-| `output` | a short prompt for 400 numbered lines | low | 3 | same |
-| `reasoning` | a short puzzle, number-only answer | high | 3 | same |
+| Arm | Calls | Effort | Tasks at a time | Uses | Takes |
+|---|---|---|---|---|---|
+| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | +3–5% of the weekly limit, usually +4% | about 25 min (15–35 min) |
+| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | +4–5%, usually +4% | about 10 min (8–15 min) |
+| `output` | a short prompt for 400 numbered lines | low | 3 | +4–5%, usually +4% | about 15 min (12–25 min) |
+| `reasoning` | a short puzzle, number-only answer | high | 3 | +4–5%, usually +4% | about 25 min (15–35 min) |
 
-Each arm stops at ±10% precision or 5% of the limit, whichever comes first, or at 2 h once the weekly meter has moved 3 points. All four: up to +20% of the weekly limit. Time: unknown until the first real run. Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands and the most time an arm can take.
+Each arm stops at ±10% precision or 5% of the limit, whichever comes first, or at 2 h once the weekly meter has moved 3 points. All four: up to +20% of the weekly limit. Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands and the most time an arm can take.
 
 | Line | Value |
 |---|---|
@@ -213,7 +213,7 @@ To read rollouts straight from the sessions folder:
 | `--plan` | `plus`, `pro-10x`, `pro-20x`, `pro-500` | from `plan_type`; required on Pro |
 | `--model` | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-6-astra` | `gpt-6.2-sol` |
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<arm>` |
-| `--precision` | 95% half-width ÷ estimate to stop at (5h or weekly meter) | 0.1 |
+| `--precision` | 95% half-width ÷ estimate of weekly $/pp to stop at | 0.1 |
 | `--max-pct` | weekly points since the start | 5 |
 | `--max-hours` | hours; applies once the weekly meter has moved 3 points | A 3, B 2, token-weight arms 2 |
 | `--parallel` | tasks at a time, 1–6 | per plan: see Values and Token weights |

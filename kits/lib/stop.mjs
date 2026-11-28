@@ -2,11 +2,10 @@
  * Stopping rule shared by every kit (Codex, API plan, harness): after every meter reading, refit;
  * stop when the 95% interval of the fitted API $ (or ACUs) per meter point is within ±precision of
  * the estimate with at least MIN_STOP_STEPS meter steps, or when the run has used maxPct points of
- * the plan's window since the start, whichever comes first. The precision test also runs on the
- * finest window the kit reads (e.g. a 5-hour meter next to the weekly one), because finer steps
- * narrow the interval sooner; either window reaching ±precision stops the run, so a stuck fine
- * meter costs nothing. The cap and the subsidy use the plan's window. A cap stop finishes the run
- * normally; the analysis flags it low_precision.
+ * the plan's window since the start, whichever comes first. Only the plan window (the one that
+ * carries the subsidy) decides: a finer window (a 5-hour meter next to the weekly one) is fitted and
+ * reported, but its interval says nothing about the subsidy's, so it never stops a run. A cap stop
+ * finishes the run normally; the analysis flags it low_precision.
  *
  * The fit itself is the kit's own (each kit's readings carry cumulative $ differently): decide()
  * takes window fits that expose usable, crossings and usdPerPp (or usdPerUnit) { est, ci95 }.
@@ -40,10 +39,10 @@ export function relHalfWidth(fit) {
 
 /**
  * The rule on fitted windows. tests: [{ window, fit, plan? }] (or [{ window, halfWidth, steps,
- * plan? }]), finest first; plan: true marks the plan window. A finer window's ±precision stops the
- * run only once the plan window has a usable fit with MIN_STOP_STEPS steps, so the subsidy (plan
- * window) always has an estimate. used: plan-window points used since the start (null when the
- * window has no % scale: no cap). Returns { stop, reached, reason, halfWidth, steps, usedPp, window }.
+ * plan? }]); plan: true marks the plan window, the only one that can stop the run on precision
+ * (with one test and no plan mark, that test is the plan window). The others come back in fine[]
+ * for the report. used: plan-window points used since the start (null when the window has no %
+ * scale: no cap). Returns { stop, reached, reason, halfWidth, steps, usedPp, window, fine }.
  */
 export function decide({ tests, used, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
   const rows = tests.map((t) => {
@@ -51,11 +50,10 @@ export function decide({ tests, used, precision = DEFAULT_PRECISION, maxPct = DE
     const steps = t.fit ? (t.fit.usable ? t.fit.crossings ?? 0 : 0) : t.steps ?? 0;
     return { window: t.window, plan: !!t.plan, halfWidth, steps, ok: halfWidth != null && halfWidth <= precision && steps >= MIN_STOP_STEPS };
   });
-  const plan = rows.find((x) => x.plan);
-  if (plan && plan.steps < MIN_STOP_STEPS) for (const x of rows) x.ok = false;
-  const narrow = (x) => (x.halfWidth == null ? Infinity : x.halfWidth);
-  const best = rows.find((x) => x.ok) || [...rows].sort((x, y) => narrow(x) - narrow(y))[0] || { window: null, halfWidth: null, steps: 0 };
-  const base = { halfWidth: best.halfWidth, steps: best.steps, usedPp: used, window: best.window };
+  // the plan window carries the subsidy, so only its precision can stop a run
+  const best = rows.find((x) => x.plan) || (rows.length === 1 ? rows[0] : null) || { window: null, halfWidth: null, steps: 0, ok: false };
+  const fine = rows.filter((x) => x !== best).map(({ window, halfWidth, steps }) => ({ window, halfWidth, steps }));
+  const base = { halfWidth: best.halfWidth, steps: best.steps, usedPp: used, window: best.window, fine };
   if (best.ok) return { ...base, stop: true, reached: true, reason: "precision reached" };
   if (used != null && used >= maxPct - 1e-9) return { ...base, stop: true, reached: false, reason: `+${maxPct} pp cap reached` };
   return { ...base, stop: false, reached: false, reason: null };
@@ -71,7 +69,7 @@ export function stopCheck({ readings, cum, fit, precision = DEFAULT_PRECISION, m
   const at = (r) => cum[Math.min(r.tasksDone, cum.length - 1)];
   const toFit = (rs, pick) => rs.map((r) => ({ ts: Date.parse(r.ts), pct: pick(r).pct, usd: at(r), resetsAt: pick(r).resetsAt ?? null }));
   const tests = [{ window, plan: true, fit: fit(toFit(readings, (r) => r), { window }) }];
-  // the fine window counts only when every reading since the start has it
+  // the fine window is reported only when every reading since the start has it
   const fine = fineWindow ? readings.filter((r) => r.fine && Number.isFinite(r.fine.pct)) : [];
   if (fineWindow && fine.length === readings.length && fine.length >= 2) tests.unshift({ window: fineWindow, fit: fit(toFit(fine, (r) => r.fine), { window: fineWindow }) });
   return decide({ tests, used: usedPp(readings), precision, maxPct });
@@ -97,10 +95,11 @@ export function lowPrecisionDetail(rule) {
 
 /** Stop rule record kept in a run manifest; update() copies a decide() result into it. */
 export function ruleRecord({ precision, maxPct, window, fineWindow = null, extra = {} }) {
-  return { precision, maxPct, minSteps: MIN_STOP_STEPS, window, fineWindow, ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null };
+  return { precision, maxPct, minSteps: MIN_STOP_STEPS, window, fineWindow, ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
 }
+/** stopWindow is always the plan window; fine: the finer windows' intervals, reported only. */
 export function updateRule(rule, st) {
-  return Object.assign(rule, { reached: st.reached, halfWidth: st.halfWidth, steps: st.steps, usedPp: st.usedPp, stopWindow: st.window });
+  return Object.assign(rule, { reached: st.reached, halfWidth: st.halfWidth, steps: st.steps, usedPp: st.usedPp, stopWindow: st.window, fine: st.fine ?? [] });
 }
 
 /**

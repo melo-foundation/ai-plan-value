@@ -157,7 +157,7 @@ Paste mode (default): the kit prints each task between `==== task … ====` line
 
 ### Automatic readings
 
-With `--auto-meter` the kit reads the meter after every task; Kimi Code, Qwen Code and Muse Code also read the 5-hour meter for the ±10% test. If a reading fails, it prints `auto meter failed: <reason>; switching to manual` and asks for manual readings from then on.
+With `--auto-meter` the kit reads the meter after every task; Kimi Code, Qwen Code and Muse Code also read the 5-hour meter and report it in the result. If a reading fails, it prints `auto meter failed: <reason>; switching to manual` and asks for manual readings from then on.
 
 Press `Ctrl-C` once to stop after the current task, give the final reading and analyse; press it again to quit at once.
 

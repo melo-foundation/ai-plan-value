@@ -998,7 +998,7 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
     windows,
     fiveHourWindowsPerWeek: fiveHourPerWeek,
     subsidy,
-    precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, halfWidth: relHalfWidth(windows.weekly) } : null,
+    precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, fine: rule.fine ?? [], halfWidth: relHalfWidth(windows.weekly) } : null,
     idle,
     otherSessions: others,
     flags,

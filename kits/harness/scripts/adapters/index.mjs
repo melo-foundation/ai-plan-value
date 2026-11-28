@@ -56,7 +56,8 @@
  *   inputs        [{ key, values? | type: "number", required? }]  extra --<key> flags; recorded in
  *                 the result as inputs; passed to command() and meter.manual.ask()
  *   meter.windowFor(plan) → window id               per-plan default window
- *   meter.fineWindow  window id                     a finer window auto.read() can also read
+ *   meter.fineWindow  window id                     a finer window auto.read() can also read; fitted and
+ *                                                  reported, never stops the run
  *                                                  (e.g. "5h"); the precision stop test uses it
  *   meter.manual.ask(io, label, { plan, inputs }) → { pct, extraUsed? } | { skip } | { stop }
  *                                                  custom manual prompt (e.g. dashboard $ → %)

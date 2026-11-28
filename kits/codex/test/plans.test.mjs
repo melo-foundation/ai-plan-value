@@ -180,10 +180,10 @@ test("dry run: Pro reading with no --plan fails; --plan picks the tier; unknown 
     const b = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run"], env);
     assert.equal(b.status, 0, b.stderr);
     assert.match(b.stdout, new RegExp(`plan +ChatGPT Pro 20x · \\$${billed("ChatGPT Pro 20x")}/month`));
-    assert.match(b.stdout, /stop +±10% of the estimate with 3\+ meter steps \(weekly meter\), or \+5 pp of the weekly meter, or 3 h · ceiling 85%/);
+    assert.match(b.stdout, /stop +±10% of the estimate with 3\+ weekly meter steps, or \+5 pp of the weekly meter, or 3 h · ceiling 85%$/m);
     assert.match(b.stdout, /pacing +\d parallel · at most [\d.]+ h, \+[\d.]+ pp weekly, API \$[\d.]+/);
     const plus = cli(["run", "--arm", "B", "--plan", "plus", "--dry-run"], env);
-    assert.match(plus.stdout, /stop +±10% of the estimate with 3\+ meter steps \(5h or weekly meter\), or \+5 pp of the weekly meter, or 2 h/);
+    assert.match(plus.stdout, /stop +±10% of the estimate with 3\+ weekly meter steps, or \+5 pp of the weekly meter, or 2 h · ceiling 85% · 5h meter reported/);
     assert.match(cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--max-pct", "3", "--precision", "0.2"], env).stdout, /stop +±20% .* \+3 pp of the weekly meter/);
     const old = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--target-pp", "5"], env);
     assert.equal(old.status, 1);
@@ -230,7 +230,8 @@ test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly re
     assert.equal(manifest.stopRule.fineWindow, null);
     assert.equal(manifest.stopRule.stopWindow, "weekly");
     assert.ok(manifest.stopRule.halfWidth <= 0.1 && manifest.stopRule.usedPp < 5 + 3, JSON.stringify(manifest.stopRule));
-    assert.match(r.stdout, /stop +±10% of the estimate with 3\+ meter steps \(weekly meter\)/);
+    assert.match(r.stdout, /stop +±10% of the estimate with 3\+ weekly meter steps/);
+    assert.deepEqual(manifest.stopRule.fine, []);
     assert.equal(result.precision.reached, true);
     assert.ok(!codes(result).includes("low_precision"));
     assert.ok(!/ 5h /.test(r.stdout.split("\n").find((l) => /exit 0/.test(l)) || ""), "no 5h column without a 5h window");
