@@ -56,7 +56,7 @@ If a 5-hour or session window reaches 95%, the run pauses until its reset and pr
 
 ## 1. Set up
 
-Download the kits (no git needed) and run every command from the folder:
+Download the kits and run every command from the folder:
 
     curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
     cd ai-plan-value-main

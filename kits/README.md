@@ -1,6 +1,6 @@
 # Subsidy measuring kits
 
-Download the kits (no git needed) and run every command from the folder:
+Download the kits and run every command from the folder:
 
     curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
     cd ai-plan-value-main
