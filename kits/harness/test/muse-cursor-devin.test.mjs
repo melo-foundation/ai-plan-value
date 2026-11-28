@@ -132,8 +132,10 @@ test("devin: starter files inlined in the cloud prompt; ACU input forms", () => 
   assert.deepEqual(parseAcus("fail 1,5"), { acus: 1.5, failed: true });
   assert.deepEqual(parseAcus("stop"), { stop: true });
   assert.ok(parseAcus("lots").error);
-  assert.equal(ADAPTERS.devin.meter.windowFor("Devin Pro"), "daily");
-  assert.equal(ADAPTERS.devin.meter.windowFor("Devin Max"), "weekly");
+  // Pro and Max on the weekly quota (site convention; on Pro the weekly pool binds before the daily)
+  assert.equal(ADAPTERS.devin.meter.windowFor, undefined);
+  assert.equal(ADAPTERS.devin.meter.window, "weekly");
+  assert.equal(ADAPTERS.devin.meter.windows.weekly.perMonth, 4);
 });
 
 test("devin --devin-api without DEVIN_API_KEY / DEVIN_ORG_ID fails with what to set", () => {
@@ -167,13 +169,13 @@ test("muse, manual meter: per-task tokens from run.usage, contributor recorded, 
 
 test("muse, --auto-meter through muse usage --json; per-call records; tier mismatch flagged", async () => {
   const s = setup("muse-auto", "muse", "muse", 20.3);
-  const r = await drive(["run", "--harness", "muse", "--plan", "Muse Code Power Usage", "--contributor", "on", "--bin", s.bin, "--tag", "ua", "--auto-meter", "--max-pct", "6", ...common], { env: { ...s.env, FAKE_BETA: "0.5", FAKE_PER_CALL: "1" }, meter: s.meter });
+  const r = await drive(["run", "--harness", "muse", "--plan", "Muse Code Power Usage", "--contributor", "on", "--bin", s.bin, "--tag", "ua", "--auto-meter", ...common], { env: { ...s.env, FAKE_BETA: "3", FAKE_PER_CALL: "1" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   assert.equal(r.prompts.length, 0, r.prompts.join("\n"));
   const res = s.result("ua");
   assert.equal(res.meter.mode, "auto");
   assert.ok(!codes(res).includes("tokens_per_task"));
-  assert.ok(within(res.fit.usdPerPp.est, 0.5, 0.1) && res.fit.usdPerPp.ci95[0] <= 0.5 && 0.5 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
+  assert.ok(within(res.fit.usdPerPp.est, 3, 0.1) && res.fit.usdPerPp.ci95[0] <= 3 && 3 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
   assert.equal(res.verdict, "clean", JSON.stringify(res.flags));
   const s2 = setup("muse-tier", "muse", "muse", 30);
   const r2 = await drive(["run", "--harness", "muse", "--plan", "Muse Code Power Usage", "--contributor", "on", "--bin", s2.bin, "--tag", "ut", "--auto-meter", "--max-pct", "3", ...common], { env: { ...s2.env, FAKE_TIER: "Muse Code Everyday Usage" }, meter: s2.meter });
@@ -301,8 +303,8 @@ test("devin, --devin-api against a fake API: sessions started, acus_consumed rea
     assert.ok(!r.stdout.includes(API_KEY) && !r.stderr.includes(API_KEY), "key printed");
     assert.ok(!r.stdout.includes("paste everything"), "paste prompt in API mode");
     const res = s.result("da");
-    assert.equal(res.meter.window, "daily");
-    assert.equal(res.meter.windowsPerMonth, 30);
+    assert.equal(res.meter.window, "weekly");
+    assert.equal(res.meter.windowsPerMonth, 4);
     assert.ok(res.acu.tasksWithAcus === res.run.tasks && res.run.tasks > 0);
     assert.ok(within(res.acu.perPp.est, 2, 0.25), JSON.stringify(res.acu));
     assert.equal(res.acu.usdPerAcu, null);

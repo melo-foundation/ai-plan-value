@@ -4340,6 +4340,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   // file sets subsidyByMode for its appliesTo.modes (modes no file names take the default). The
   // measured cell replaces whatever Fei / Priors / a transfer gave that plan × model.
   const ownMeasurementStats = { files: 0, cells: [] };
+  const ownWorkloadGaps = [];
   {
     const files = fs.existsSync(QUOTA_MEASUREMENTS_DIR)
       ? fs.readdirSync(QUOTA_MEASUREMENTS_DIR).filter((f) => f.endsWith(".json")).sort()
@@ -4375,8 +4376,21 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         const s = parts.join(" and ");
         lines.push(`${s[0].toUpperCase()}${s.slice(1)}.`);
       }
+      // Per file: the verdict after dropping flags the file marks as known false positives; a
+      // contaminated file adds the attribution step to the modes it sets (REL.ownMeasurementVerdict).
+      const fileOf = (mode) => ms.find((m) => m.appliesTo?.modes?.includes(mode)) || def;
+      const verdicts = new Map(ms.map((m) => [m, REL.ownMeasurementVerdict(m)]));
+      const contaminatedModes = COST_MODES.filter((mode) => verdicts.get(fileOf(mode)).verdict === "contaminated");
+      // Workload gap: the widest $/pp ratio between two workloads of the cell, and their $-mix distance.
+      const gap = REL.workloadGap(ms);
+      if (gap) ownWorkloadGaps.push({ cell: k, ...gap });
       for (const e of targets) {
         const prev = e.subsidyMultiple;
+        const replaced = { id: e.id.replace(/@.*/, ""), origin: e.origin, subsidy: prev, lines: e._chain?.lines ?? [] };
+        // The tokens metric (3:1 input:output, no cache) lies outside the measured workloads: σ grows with the distance.
+        const tokShares = REL.tokensMetricShares(e.aaPricing);
+        const extrap = gap && tokShares ? REL.extrapolationSigma({ gap, from: REL.usdShares(fileOf("tokens")), to: tokShares }) : null;
+        e._own = { contaminatedModes, extrap: extrap ? { tokens: extrap } : {} };
         e.id = e.id.replace(/^[^:]+::/, "own-measurement::");
         e.origin = "own-measurement";
         e.isPreliminary = false;
@@ -4397,9 +4411,12 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           subsidy: m.subsidy.est,
           ci95: m.subsidy.ci95,
           pp: m.meter?.ppConsumed ?? null,
+          verdict: verdicts.get(m).verdict,
+          ...(verdicts.get(m).falsePositives.length ? { falsePositives: verdicts.get(m).falsePositives } : {}),
         }));
+        e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines };
         e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...lines] });
-        ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, byMode });
+        ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, previousId: replaced.id, byMode, contaminatedModes, extrapolation: e._own.extrap });
       }
       log(`Own quota measurement ${k}: ${JSON.stringify(byMode)} on ${targets.length} row(s)`);
     }
@@ -4904,9 +4921,14 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   }
   const baseById = new Map(entries.map((e) => [e.id, e]));
   const sampleKnown = (b) => Boolean(b._sampleMix || b._sampleKind === "t3" || (b._x1 && b._x1.refs.every((r) => sampleKnown(r.t) && sampleKnown(r.a))));
+  // ChatGPT token mix (W1): the measured gap between our two Plus workloads (REL.workloadGapSigma).
+  const chatgptGap = ownWorkloadGaps.filter((g) => /^ChatGPT\b/.test(g.cell)).sort((a, b) => b.lnGap - a.lnGap)[0] || null;
+  const chatgptMixSigma = REL.workloadGapSigma(chatgptGap?.lnGap ?? null);
+  ownMeasurementStats.chatgptMixSigma = { sigma: chatgptMixSigma, from: chatgptGap ? { cell: chatgptGap.cell, ratio: REL.r4(Math.exp(chatgptGap.lnGap)) } : null };
   const vendorMixSigma = (e) => {
     if (e.billing === "metered" || ["kilo-pass", "ollama-cloud", "artificial-analysis"].includes(e.origin)) return 0;
-    if (/^(ChatGPT|Cursor|GitHub Copilot|GLM)\b/.test(e.plan)) return 0.05;
+    if (/^ChatGPT\b/.test(e.plan)) return chatgptMixSigma;
+    if (/^(Cursor|GitHub Copilot|GLM)\b/.test(e.plan)) return 0.05;
     if (/^(Google AI|SuperGrok|Kimi|MiniMax)\b/.test(e.plan)) return 0.15;
     return 0.1;
   };
@@ -5091,15 +5113,19 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     } else {
       const ws = vendorMixSigma(e);
       for (const m of modes) w[m] = ws;
+      // Own measurement: a metric outside the measured workloads' mix adds the extrapolation term.
+      for (const [m, s] of Object.entries(e._own?.extrap || {})) w[m] = REL.r4(REL.qsum(ws, s));
     }
     if (quotaMix) e.quotaMix = quotaMix;
 
     // Subsidy steps that apply to one cost metric only (`x`): Agent SDK client weighting in T3 mode.
     let x = null;
+    // Own measurement whose (effective) verdict is contaminated: other use on the account possible.
+    for (const m of e._own?.contaminatedModes || []) (x ||= {})[m] = REL.r4(REL.STEP_SIGMA.attribution);
     if (APPLY_SDK_CLIENT_MULTIPLIER && c.turn && isClaudeFirstParty(e.plan) && e.billing === "subscription" && !e.unmetered) {
       const k = REL.SDK_CLIENT;
       e.clientFactor = { turn: { f: REL.r4(1 / k.central), lo: REL.r4(1 / k.hi), hi: REL.r4(1 / k.lo), k: "sdkClient" } };
-      x = { turn: REL.r4(REL.SDK_CLIENT_SIGMA) };
+      x = { ...(x || {}), turn: REL.r4(REL.qsum(x?.turn, REL.SDK_CLIENT_SIGMA)) };
       sdkClientRows++;
     }
 
@@ -5119,7 +5145,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       ...(quotaCellRef ? { mix: quotaCellRef } : {}),
     };
     // Default view: AA Intelligence task cost, Intelligence Index score, Shared reading.
-    const sigma = REL.qsum(rel.s, w.task, c.task);
+    const sigma = REL.qsum(rel.s, w.task, c.task, x?.task);
     const level = REL.worseLevel(REL.levelFromSigma(sigma), REL.levelFromScore(rel.score.ii), rel.cap);
     const S = e.billing === "metered" ? 1 : (e.subsidyByMode?.task ?? e.subsidyMultiple ?? 0) * (quotaMix?.task?.f ?? 1);
     const real = e.unmetered ? 0 : S > 0 ? e.aaCostPerTaskUsd / S : null;

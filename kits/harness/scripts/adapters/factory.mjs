@@ -31,6 +31,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { dotsToHyphens, splitJsonStream, versionOf, whichBin } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const PLANS = ["Droid Pro", "Droid Max"];
 export const SETTINGS = { sandbox: { enabled: true, mode: "whole-process" }, hooksDisabled: true };
@@ -91,7 +92,7 @@ export default {
 
   meter: {
     unit: "% of the 7-day Standard Credits window",
-    windows: { "7d": { perMonth: 4 }, "30d": { perMonth: 1 }, "5h": { perMonth: null } },
+    windows: windowsOf("7d", "30d", "5h"),
     window: "7d",
     note: "Standard Credits × model multiplier in three rolling windows (5-hour, 7-day, 30-day); the subsidy uses 100 × 7-day $/pp × 4 (site convention) or 30-day × 1.",
     manual: {

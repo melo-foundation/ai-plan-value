@@ -40,6 +40,7 @@
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { dotsToHyphens, splitJsonStream, versionOf } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const FEES_URL = "https://dev.meta.ai/products/muse-code/";
 export const PLANS = [
@@ -188,7 +189,7 @@ export default {
 
   meter: {
     unit: "% of the weekly allowance",
-    windows: { weekly: { perMonth: 4 }, "5h": { perMonth: null } },
+    windows: windowsOf("weekly", "5h"),
     window: "weekly",
     fineWindow: "5h",
     note: "Muse Code has a 5-hour and a weekly allowance; the kit reads the weekly one and the subsidy uses 100 × weekly $/pp × 4 weeks (site convention). The allowance depends on contributor mode (inputs.contributor).",

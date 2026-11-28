@@ -16,6 +16,8 @@ import { cachePrefix, cacheWord, inputPrompt, outputPrompt, reasoningPrompt, NO_
 
 export const ARM_WORKLOAD_VERSION = "1";
 export const API_ARMS = ["cache", "input", "output", "reasoning", "write"];
+/** Workload cycle of each arm, in calls: the reasoning arm rotates 3 puzzle kinds; the others repeat one prompt shape. */
+export const API_ARM_CYCLE = { cache: 1, input: 1, output: 1, reasoning: 3, write: 1 };
 /** Kind each arm isolates (scripts/weights.mjs). */
 export const ARM_KIND = { cache: "cached", input: "input", output: "output", reasoning: "reasoning", write: "cacheWrite" };
 export const ARM_MAX_TOKENS = { cache: 16, input: 16, output: 8000, reasoning: 16000, write: 16 };

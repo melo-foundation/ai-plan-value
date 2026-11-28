@@ -34,12 +34,12 @@ Use your `--harness` and `--plan` from the tables below, plus the Required input
 | Command | `node kits/harness/scripts/harness-quota.mjs run --harness gemini --plan "Google AI Pro"` | `node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok"` |
 | Model (`--model`) | `gemini-3.8-flash` (default); Gemini 4 model ids unverified | `grok-4.7` (default, unverified); `grok-4.6` |
 | Effort (`--effort`) | none | `none`, `minimal`, `low`, `medium` (default), `high`, `xhigh`, `max` |
-| Meter | % of the model's daily requests; the subsidy uses daily × 30 | % of the weekly pool shared with grok.com and Cursor; the subsidy uses weekly × 4 |
+| Meter | % of the model's daily requests; the subsidy uses daily × 7 × 4 (an upper bound if a weekly cap runs out first; a reading whose reset is over 26 h away counts as weekly × 4) | % of the weekly pool shared with grok.com and Cursor; the subsidy uses weekly × 4 |
 | Meter mode | manual (default); `--auto-meter` reads the undocumented Code Assist `retrieveUserQuota` call through the installed CLI's core package (written from source, untested against a real install) | manual (default); `--auto-meter` asks `grok agent stdio` for `x.ai/billing` (written from source; the `_x.ai/billing` method name is unverified) |
 | Where to read it (manual) | `/stats model` in an interactive `gemini` session: the model's usage (screen format unverified) | [grok.com](https://grok.com) > Settings > Usage: the weekly % |
 | Tokens | per call from the telemetry file; per task from `--output-format json` when the file is missing | per task from `--output-format json` |
 | Sandbox | `--sandbox` with `GEMINI_SANDBOX` = `docker`, `podman` or `sandbox-exec` (macOS), `--approval-mode yolo` | `--sandbox strict`, `--permission-mode bypassPermissions` |
-| Run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run |
+| Run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run |
 
 | | Factory Droid | Kimi Code | Qwen Code | Mistral Vibe |
 |---|---|---|---|---|
@@ -52,12 +52,12 @@ Use your `--harness` and `--plan` from the tables below, plus the Required input
 | Headless | `droid exec` | `kimi -p` | `qwen -p` | `vibe -p` |
 | Model (`--model`) | `claude-opus-5-5` (default) | `kimi-k3` (default; sent as `kimi-code/kimi-k3`, unverified) | `qwen4-max` (default), `qwen3.8-max`, `glm-5.3`, `deepseek-v4.1-flash-1017` | `mistral-large-4-0` (default), `mistral-medium-3.5` |
 | Effort (`--effort`) | `none`, `minimal`, `low`, `medium` (default), `high`, `xhigh`, `max`; per model | none | none | `default` (no `--thinking`), `off`, `low`, `medium`, `high`, `xhigh`, `max` |
-| Meter | % of the 7-day Standard Credits window (credits × model multiplier); the subsidy uses 7-day × 4; `--window 30d` × 1, `5h` none | % of the monthly total; legacy plans `--window weekly`, × 5 | % of the monthly Token Plan quota; `--window weekly` × 4, `5h` none | % of the monthly Vibe budget |
+| Meter | % of the 7-day Standard Credits window (credits × model multiplier); the subsidy uses 7-day × 4; `--window 30d` × 1, `5h` none | % of the monthly total; legacy plans `--window weekly`, × 4 | % of the monthly Token Plan quota; `--window weekly` × 4, `5h` none | % of the monthly Vibe budget |
 | Meter mode | manual only | manual (default); `--auto-meter` calls the undocumented `GET api.kimi.com/coding/v1/usages` with `$KIMI_CODE_API_KEY` | manual (default); `--auto-meter` runs `bl usage token-plan --output json` (field names undocumented) | manual (default); `--auto-meter` calls the undocumented `GET api.mistral.ai/v1/billing/budget` with `$MISTRAL_API_KEY` |
 | Where to read it (manual) | `/limits` in an interactive `droid` session: the 7-day % (screen format unverified) | `/usage` in an interactive `kimi` session: Monthly limit | [Bailian console](https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan) > Token Plan: the monthly % | [console](https://console.mistral.ai) > Code > CLI > View organization usage, or the usage gauge in the `vibe` footer (menu path unverified) |
 | Tokens | per task from `-o json` (`input_tokens` read as uncached, unverified); the requested model is recorded | per call from `~/.kimi-code/sessions/*/<session>/agents/*/wire.jsonl` | per call from the telemetry file; per task from `--output-format json` when the file is missing (always missing with Docker or Podman, unverified) | per task from `--output-dir` `export.json`; the requested model is recorded |
 | Sandbox | `--settings` file with `sandbox.enabled: true`, `mode: "whole-process"`; `--auto medium` | none: writes are not confined to the task folder; `-p` runs with `auto` permission | `--sandbox` with `QWEN_SANDBOX` = `docker`, `podman` or `sandbox-exec` (macOS), `--approval-mode yolo` | none on the host; `--approval-policy accept-edits` approves file edits inside the task folder and denies everything that asks (shell commands, paths outside) |
-| Run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run |
+| Run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run |
 
 | | Muse Code | Cursor CLI | Devin |
 |---|---|---|---|
@@ -69,13 +69,13 @@ Use your `--harness` and `--plan` from the tables below, plus the Required input
 | Required input | `--contributor on\|off`, matching Contributor mode in `/settings` | `--included-usd`: the plan's included usage in $ on the dashboard (dashboard format unverified) | none; `--acu-usd` ($ per ACU) for the $ lines |
 | Model (`--model`) | `muse-spark-1.3` (default); `muse exec --list-models` lists the rest | `grok-4.6` (default; CLI model id unverified); `agent --list-models` lists the rest | `claude-sonnet-5.5` (default), the model the account's sessions use; label for the site comparison only |
 | Effort (`--effort`) | `minimal`, `low`, `medium`, `high` (default), `xhigh`, `max`, `ultra` | none | none |
-| Meter | % of the weekly allowance; the subsidy uses weekly × 4 | $ of the month's included usage, converted to % of `--included-usd`; the subsidy uses monthly × 1 and leaves out usage past the included $ | % of the daily quota (Pro, × 30) or weekly quota (Max, × 4); `--window weekly` on Pro |
+| Meter | % of the weekly allowance; the subsidy uses weekly × 4 | $ of the month's included usage, converted to % of `--included-usd`; the subsidy uses monthly × 1 and leaves out usage past the included $ | % of the weekly quota, × 4 |
 | Meter mode | manual (default); `--auto-meter` runs `muse usage --json` (command documented; JSON fields taken from a third-party tool, unverified) | manual only | manual only |
-| Where to read it (manual) | `muse usage`: the weekly % (screen format unverified) | [cursor.com/dashboard/spending](https://cursor.com/dashboard/spending): included usage used, $, then the on-demand line, $ (labels unverified) | [app.devin.ai/settings/usage](https://app.devin.ai/settings/usage): the daily (Pro) or weekly (Max) % (screen format unverified) |
+| Where to read it (manual) | `muse usage`: the weekly % (screen format unverified) | [cursor.com/dashboard/spending](https://cursor.com/dashboard/spending): included usage used, $, then the on-demand line, $ (labels unverified) | [app.devin.ai/settings/usage](https://app.devin.ai/settings/usage): the weekly % (screen format unverified) |
 | Tokens | per call or per task from `muse exec --json` (field names unverified) | per task from the `usage` object of `--output-format json` (undocumented; reported on the Cursor forum) | none |
 | Cost per task | API $ from tokens | API $ from tokens | ACUs per session: typed by hand (paste mode) or `acus_consumed` from the v3 API (`--devin-api`) |
 | Sandbox | default sandbox (writes to the task folder and temp only), `--disable-approval`, `--trust-workspace` (unverified) | `--sandbox enabled`, `--force`, `--trust`, `--workspace <task folder>` | Devin's cloud machine |
-| Run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run | Stops at ±10% precision or 5% of the limit, whichever comes first; time unknown until the first real run |
+| Run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run | Stops at ±10% over whole cycles or at 10% of the limit (5% on decimal meters); time unknown until the first real run |
 
 Devin result: ACUs per task, ACUs per 1% of the quota, monthly ACUs, and $ at `--acu-usd`. It reports no API-$ subsidy.
 
@@ -116,7 +116,7 @@ Run the command from the table, with a tag:
 
     node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok" --tag supergrok-1
 
-The run stops when the 95% interval of API $ per meter point is within ±10% of the estimate (3 meter steps or more), or after +5 points of the plan's meter since the start. A run stopped by the 5-point cap carries the `low_precision` flag.
+The measurement starts at the first tick of the plan's meter and counts whole workload cycles (run A: 20 tasks; run B: 1). The run stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or after +10 points of the plan's meter since the start (+5 when the meter shows decimals); at the cap it finishes a cycle that ends within +1 point. A run stopped by the cap carries the `low_precision` flag. A result with fewer than 3 steps or no interval carries `low_precision` and no subsidy.
 
 Gemini CLI: run inside one day.
 
@@ -171,11 +171,13 @@ Each run writes `kits/harness/results/<tag>.json` and prints a summary. To analy
 
 | Line | Value |
 |---|---|
-| `daily` / `weekly … $x/pp (95% lo–hi)` | API $ per 1% of the meter |
-| `monthly API value` | 100 × $/pp × 30 (daily) or × 4 (weekly) |
+| `daily` / `weekly … $x/pp (95% fit precision for this workload lo–hi)` | API $ per 1% of the meter; the interval is the fit's precision on this workload's token mix and leaves out the workload effect |
+| `whole cycles N × 20 tasks … $x/pp (…, with between-cycle spread lo–hi)` | API $ per 1% from the first meter tick to the last tick after a completed cycle; the interval adds the cycle-to-cycle spread |
+| `whole cycles: no complete cycle after the first tick` | rerun with a larger `--max-pct` |
+| `monthly API value` | 100 × $/pp × 4 (weekly), × 28 (daily), × 1 (monthly); factors in `kits/lib/windows.mjs` |
 | `subsidy` | monthly API value ÷ the plan's monthly fee |
 | `measured ÷ site` | your multiple ÷ the site's multiple for the plan and model |
-| `low precision: ±x% at the stop` | the 5-point cap stopped the run before ±10% |
+| `low precision: ±x% at the stop` | the cap stopped the run before ±10% |
 | `verdict` | `clean`, `check` (warnings) or `contaminated` (errors) |
 
 Devin:
@@ -183,8 +185,8 @@ Devin:
 | Line | Value |
 |---|---|
 | `ACUs … per task` | mean ACUs per session |
-| `daily` / `weekly … ACU/pp (95% lo–hi)` | ACUs per 1% of the quota |
-| `monthly ACUs` | 100 × ACU/pp × 30 (daily) or × 4 (weekly) |
+| `daily` / `weekly … ACU/pp (95% fit precision for this workload lo–hi)` | ACUs per 1% of the quota |
+| `monthly ACUs` | 100 × ACU/pp × 4 (weekly), × 28 (daily) |
 | `at $x/ACU` | $ per task, $ per month and multiple of the fee at `--acu-usd` |
 
 The result file records `--contributor`, `--included-usd` and `--acu-usd` under `inputs`. `planNotOnSite: true` marks a fee taken from `kit.json`.
@@ -204,14 +206,14 @@ The result file records `--contributor`, `--included-usd` and `--acu-usd` under 
 | `auto meter failed: Kimi /usages HTTP 401` or `export KIMI_CODE_API_KEY` | export a valid `KIMI_CODE_API_KEY`, or run without `--auto-meter` |
 | `auto meter failed: bl … exited`, `hasQuotaData is false` | run `bl auth login --console` with the account that holds the plan, or pass `--bl <path>` |
 | `auto meter failed: MISTRAL_API_KEY is not set`, `HTTP 403` | export `MISTRAL_API_KEY` with a key that has `see_org_inference_usage`, or type the readings |
-| `meter at N%: +5 pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |
+| `meter at N%: +10 pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |
 | `auto meter failed: …` | type the readings by hand; send the message with your result |
 | `run <tag> exists` | pick another `--tag` |
 | `no aaPricing for <model>` | pick a `--model` the site prices |
 | `first task made no calls`, `3 failed tasks in a row` | send the `stderr` lines with your result |
 | `meter_moved_idle`, `meter_jump` | close everything else on the account; rerun with a new `--tag` |
 | `window_reset` | rerun inside one window |
-| `window_unusable`, `too_few_steps` | rerun with a smaller `--every`, or `--auto-meter` |
+| `window_unusable`, `low_precision` | rerun with a smaller `--every`, or `--auto-meter` |
 | `low_precision` | send the result as is; for a tighter result rerun with `--auto-meter`, or `--every 1` if you passed a larger `--every` |
 | `--target-pp is gone` | drop `--target-pp`; use `--max-pct` or `--precision` |
 | `model_mismatch` | send the result as is |
@@ -236,7 +238,7 @@ The result file records `--contributor`, `--included-usd` and `--acu-usd` under 
 | `--auto-meter` | on / off | off |
 | `--every` | tasks between manual readings | 1; Cursor 5 |
 | `--precision` | 95% half-width ÷ estimate to stop at | 0.1 |
-| `--max-pct` | meter points since the start to stop at | 5 |
+| `--max-pct` | meter points since the start to stop at | 10 (whole-% meter), 5 (decimal readings) |
 | `--ceiling-pct` | meter % never passed | 85 |
 | `--window` | Gemini `daily`; Grok `weekly`, `monthly`; Factory `7d`, `30d`, `5h`; Kimi and Qwen `monthly`, `weekly`, `5h`; Mistral `monthly` | Gemini `daily`, Grok `weekly`, Factory `7d`, others `monthly` |
 | `--idle-min` | minutes | 5 |
@@ -254,7 +256,7 @@ The result file records `--contributor`, `--included-usd` and `--acu-usd` under 
 | `--dry-run` | print commands only | off |
 | `--harness` (more) | `muse`, `cursor`, `devin` | none |
 | `--effort` (Muse Code) | see the table | `high` |
-| `--window` (Muse Code, Cursor CLI, Devin) | Muse Code `weekly`; Cursor CLI `monthly`; Devin `daily`, `weekly` | Muse Code `weekly`, Cursor CLI `monthly`, Devin Pro `daily`, Devin Max `weekly` |
+| `--window` (Muse Code, Cursor CLI, Devin) | Muse Code `weekly`; Cursor CLI `monthly`; Devin `weekly`, `daily` | Muse Code `weekly`, Cursor CLI `monthly`, Devin `weekly` |
 | `--bin` (Muse Code, Cursor CLI) | path | `muse`, `agent` (older installs: `cursor-agent`) |
 | `--contributor` | Muse Code: `on`, `off` | none (required) |
 | `--included-usd` | Cursor CLI: $ | none (required) |

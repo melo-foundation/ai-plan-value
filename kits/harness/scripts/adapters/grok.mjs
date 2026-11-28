@@ -30,6 +30,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { dotsToHyphens, loginFile, splitJsonStream, versionOf, whichBin } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const PLANS = ["SuperGrok Lite", "SuperGrok", "SuperGrok Plus", "SuperGrok Heavy", "X Plus", "X Ultra", "SuperGrok Lite, legacy", "SuperGrok, legacy", "SuperGrok Plus, legacy", "SuperGrok Heavy, legacy"];
 
@@ -98,8 +99,16 @@ export function billingViaAgent({ bin, timeoutMs = 60000, dir = process.cwd() })
       try {
         child.stdin.end();
       } catch {}
+      // settle once the agent has exited, so no grok process outlives the reading (the next
+      // run's check for other grok processes would see it)
+      const done = () => (err ? reject(err) : resolve(val));
+      if (child.exitCode != null || child.signalCode != null) return done();
+      const t = setTimeout(done, 2000);
+      child.once("exit", () => {
+        clearTimeout(t);
+        done();
+      });
       child.kill("SIGTERM"); // own child only
-      err ? reject(err) : resolve(val);
     };
     const send = (o) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n");
     const timer = setTimeout(() => finish(new Error("grok agent stdio: no billing answer before the timeout")), timeoutMs);
@@ -183,7 +192,7 @@ export default {
 
   meter: {
     unit: "% of the weekly usage pool",
-    windows: { weekly: { perMonth: 4 }, monthly: { perMonth: 1 } },
+    windows: windowsOf("weekly", "monthly"),
     window: "weekly",
     note: "One weekly pool across Grok, Grok Build and Cursor; the subsidy uses 100 × weekly $/pp × 4 weeks (site convention).",
     manual: {

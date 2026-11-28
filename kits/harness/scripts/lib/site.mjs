@@ -20,7 +20,11 @@ export function loadSite(file = DEFAULT_SITE) {
 
 const finite = (p) => p && [p.inputPer1M, p.cacheHitPer1M, p.outputPer1M].every(Number.isFinite);
 
-/** API price per 1M tokens for a site baseModelId: { input, cachedInput, output, asOf, source }. Throws when absent. */
+/**
+ * API price per 1M tokens for a site baseModelId: { input, cachedInput, output, cacheWrite, asOf,
+ * source }; cacheWrite = aaPricing.cacheWritePer1M, null when the site has none (writes are then
+ * priced at the input rate). Throws when absent.
+ */
 export function priceFor(site, baseModelId) {
   const e = site.entries.find((x) => x.baseModelId === baseModelId && finite(x.aaPricing));
   if (!e) {
@@ -32,6 +36,7 @@ export function priceFor(site, baseModelId) {
     input: e.aaPricing.inputPer1M,
     cachedInput: e.aaPricing.cacheHitPer1M,
     output: e.aaPricing.outputPer1M,
+    cacheWrite: Number.isFinite(e.aaPricing.cacheWritePer1M) ? e.aaPricing.cacheWritePer1M : null,
     asOf: at ? at.slice(0, 10) : null,
     baseModelId,
     source: "combined.json entries[].aaPricing (Artificial Analysis list prices)",

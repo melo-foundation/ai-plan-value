@@ -160,7 +160,7 @@ function kit(args, { env = {}, dir }) {
 const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? filesUnder(path.join(dir, d.name)) : [path.join(dir, d.name)]));
 
 test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, then weights; the cache arm is mostly cache hits", async () => {
-  const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.3, "5h": 0.1 }, start: { weekly: 20.3, "5h": 4.1 }, weights: { cached: 3, reasoning: 1.5 } });
+  const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.3, "5h": 0.2 }, start: { weekly: 20.3, "5h": 2.1 }, weights: { cached: 3, reasoning: 1.5 } });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "api-plan-weights-"));
   const common = ["--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST];
   try {

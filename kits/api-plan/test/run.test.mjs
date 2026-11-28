@@ -88,7 +88,8 @@ test("GLM, automatic: OpenAI request with Bearer key, meter with the raw key, $/
   try {
     const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "glm1", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
     assert.equal(r.code, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /stopped: precision reached/);
+    // a whole-% weekly meter: two 24-call cycles rarely reach ±10% inside 5 pp
+    assert.match(r.stdout, /stopped: (precision reached|\+5 pp cap reached)/);
     const res = resultOf(dir, "glm1");
     assert.equal(res.schema, "api-plan.result/1");
     assert.ok(within(res.windows.weekly.usdPerUnit.est, 0.05, 0.25), `${res.windows.weekly.usdPerUnit.est}`);
@@ -100,7 +101,9 @@ test("GLM, automatic: OpenAI request with Bearer key, meter with the raw key, $/
     assert.equal(res.fee.feeLocal, 118);
     assert.equal(res.prices.baseModelId, "glm-5-3");
     assert.ok(res.cacheShare > 0.3, `cache share ${res.cacheShare}`);
-    assert.equal(res.verdict, "clean", JSON.stringify(res.flags));
+    // the only warning a cap stop may add is low_precision
+    assert.deepEqual(res.flags.filter((f) => f.severity !== "info" && f.code !== "low_precision").map((f) => f.code), [], JSON.stringify(res.flags));
+    assert.ok(res.cycles?.window === "weekly", JSON.stringify(res.cycles));
     const reqs = await fake.get("/__requests");
     const calls = reqs.filter((x) => x.method === "POST");
     const meter = reqs.filter((x) => x.path === "/api/monitor/usage/quota/limit");
@@ -271,8 +274,9 @@ test("Kimi, manual, whole-% dashboard: asks after every call by default; --every
     assert.equal(whole.r.code, 0, whole.r.stderr + whole.r.stdout);
     assert.match(whole.r.stdout, /pacing manual reading after every call/);
     assert.ok(whole.after.length >= 3 && whole.after.every((n, i) => n === i + 1), whole.after.join(","));
-    assert.match(whole.r.stdout, /stopped: (precision reached|\+5 pp cap reached)/);
-    assert.ok(whole.res.precision.usedPp <= 5 + 1, JSON.stringify(whole.res.precision));
+    // whole-% dashboard: the 10 pp cap
+    assert.match(whole.r.stdout, /stopped: (precision reached|\+10 pp cap reached)/);
+    assert.ok(whole.res.precision.usedPp <= 10 + 1 + 1e-9, JSON.stringify(whole.res.precision));
     assert.ok(whole.res.windows.monthly.usable, whole.res.windows.monthly.reason);
   } finally {
     await whole.fake.stop();
@@ -298,10 +302,10 @@ test("the old pacing options fail with what to pass instead", async () => {
     for (const old of [["--target", "5"], ["--usd-target", "0.4"]]) {
       const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--dry-run", ...old], { env: { ZAI_API_KEY: "" }, dir });
       assert.equal(r.code, 1);
-      assert.match(r.stderr, new RegExp(`${old[0]} is gone: the run stops at --precision \\(default 0\\.1\\) or --max-pct points of the plan's window \\(default 5\\)`));
+      assert.match(r.stderr, new RegExp(`${old[0]} is gone: the run stops at --precision \\(default 0\\.1\\) or --max-pct points of the plan's window \\(default 10 on whole-percent meters, 5 otherwise\\)`));
     }
     const d = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--dry-run"], { env: { ZAI_API_KEY: "" }, dir });
-    assert.match(d.stdout, /stop +±10% of the estimate with 3\+ meter steps, or \+5 pp of weekly · ceiling 85%/);
+    assert.match(d.stdout, /stop +±10% over whole 24-call cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\) of weekly · ceiling 85%/);
     assert.match(d.stdout, /pacing +meter read after every call/);
     const k = await kit(["run", "--provider", "kimi", "--model", "kimi-k3", "--plan", "Kimi Allegretto", "--dry-run"], { env: { KIMI_API_KEY: "" }, dir });
     assert.match(k.stdout, /pacing +manual reading after every call; every 5 calls when the first reading shows decimals/);

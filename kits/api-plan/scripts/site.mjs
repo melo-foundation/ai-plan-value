@@ -8,7 +8,7 @@
  * measured multiple and the site multiple share one conversion. The result records the CNY fee,
  * the USD fee and the rate the two imply.
  *
- * Pricing convention (same as the Codex kit): uncached input at input, cache hits at cachedInput,
+ * Pricing convention (same as the harness kit): uncached input at input, cache hits at cachedInput,
  * cache writes at cacheWrite when the site has one (else input), output (incl. reasoning) at output.
  */
 

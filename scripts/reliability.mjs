@@ -547,6 +547,71 @@ export function costSteps(effortAcc, agentAcc, t3HarnessS = 0.2) {
 
 export const r4 = (v) => Number(v.toFixed(4));
 
+// ---------- Own quota measurements (data/quota-measurements, docs/RELIABILITY.md "Own measurements") ----------
+const SEV_RANK = { error: 2, warning: 1 };
+/**
+ * Verdict of one measurement file after its known false positives: `falsePositives: [{ code,
+ * reason }]` drops every flag with that code; the verdict is then the worst remaining severity
+ * (error → contaminated, warning → check, else clean). A file without flags keeps its `verdict`.
+ */
+export function ownMeasurementVerdict(m) {
+  const fp = (Array.isArray(m?.falsePositives) ? m.falsePositives : []).filter((x) => x?.code && x?.reason);
+  const codes = new Set(fp.map((x) => x.code));
+  if (!Array.isArray(m?.flags)) return { verdict: m?.verdict ?? null, falsePositives: fp };
+  const worst = Math.max(0, ...m.flags.filter((f) => !codes.has(f.code)).map((f) => SEV_RANK[f.severity] ?? 0));
+  const verdict = worst === 2 ? "contaminated" : worst === 1 ? "check" : "clean";
+  return { verdict, falsePositives: fp };
+}
+
+/** API $ shares { uncachedInput, cachedInput, output } of a measurement file (its apiUsd). */
+export function usdShares(m) {
+  const u = m?.apiUsd;
+  if (!(u?.total > 0)) return null;
+  return { uncachedInput: u.uncachedInput / u.total, cachedInput: u.cachedInput / u.total, output: u.output / u.total };
+}
+
+/** $ shares of the per-1M-tokens metric: 3:1 input:output, no cache. */
+export function tokensMetricShares(p) {
+  if (!(p?.inputPer1M > 0) || !(p?.outputPer1M > 0)) return null;
+  const tot = 3 * p.inputPer1M + p.outputPer1M;
+  return { uncachedInput: (3 * p.inputPer1M) / tot, cachedInput: 0, output: p.outputPer1M / tot };
+}
+
+const shareDist = (a, b) => Math.hypot(a.uncachedInput - b.uncachedInput, a.cachedInput - b.cachedInput, a.output - b.output);
+
+/** Widest workload gap of one cell: |ln| of the subsidy ratio and the $-share distance of the two files. */
+export function workloadGap(ms) {
+  let best = null;
+  for (let i = 0; i < ms.length; i++)
+    for (let j = i + 1; j < ms.length; j++) {
+      const a = ms[i];
+      const b = ms[j];
+      const sa = usdShares(a);
+      const sb = usdShares(b);
+      if (!sa || !sb || !(a.subsidy?.est > 0) || !(b.subsidy?.est > 0)) continue;
+      const lnGap = Math.abs(Math.log(a.subsidy.est / b.subsidy.est));
+      const dist = shareDist(sa, sb);
+      if (dist > 0 && (!best || lnGap > best.lnGap)) best = { lnGap: r4(lnGap), dist: r4(dist), files: [a.file ?? a.tag, b.file ?? b.tag] };
+    }
+  return best;
+}
+
+/** Token-mix σ (W1) of a vendor from a measured workload gap: the gap is an 80% range, floor 0.05. */
+export function workloadGapSigma(lnGap) {
+  return lnGap > 0 ? r4(Math.max(0.05, lnGap / (2 * Z80))) : 0.05;
+}
+
+/**
+ * Extrapolation σ of a measured subsidy applied to a metric whose API $ mix lies away from the
+ * measured workload: shift = lnGap × (distance from the measured workload ÷ distance between the
+ * two measured workloads), in $-share space; the shift is the 80% bound either way (σ = shift ÷ Z80).
+ */
+export function extrapolationSigma({ gap, from, to }) {
+  if (!gap || !from || !to || !(gap.dist > 0)) return null;
+  const shift = (gap.lnGap * shareDist(from, to)) / gap.dist;
+  return shift > 0 ? r4(shift / Z80) : null;
+}
+
 // ---------- calibration ledger (roadmap 3; data/reliability/history.jsonl) ----------
 // One line per derived subsidy cell whenever its value, σ or chain kinds change, one line when a
 // previously derived cell turns direct, and one "deploy" summary line per recorded run.

@@ -139,13 +139,43 @@ test("missing effort is flagged as unrecorded", () => {
   assert.ok(codes(r).includes("effort_unrecorded"));
 });
 
-test("idle check: meter moving while idle is flagged", () => {
-  const sim = simulateRun({ seed: 9, calls: 60, sessions: 3, gapS: 30, extra: [{ atCall: 21, pp: { weekly: 1, "5h": 2 } }] });
+/**
+ * Idle check with real codex timing: call 19 is the opening ping, call 20 the closing ping, call
+ * 21 the first task call 8 s later. A ping's last token_count lands 2.7 s before the ping returns
+ * (codex-cli 0.172.0), so the idle interval runs from ts[19] + 2.7 s to ts[20] + 2.7 s.
+ */
+function idleRun(extra) {
+  const sim = simulateRun({ seed: 9, calls: 60, sessions: 3, gapS: 30, extra });
   const sessions = parseSim(sim);
   const ts = sessions.flatMap((s) => s.events.filter((e) => e.kind === "call").map((e) => e.ts)).sort((x, y) => x - y);
-  const manifest = { tag: "t", arm: "A", idle: [{ phase: "before", start: new Date(ts[19]).toISOString(), end: new Date(ts[20] + 31000).toISOString() }] };
-  const r = RF.analyse({ sessions, prices: PRICES, manifest, expected: { model: "gpt-6.2-sol", effort: "medium" } });
+  const manifest = { tag: "t", arm: "A", idle: [{ phase: "before", start: new Date(ts[19] + 2700).toISOString(), end: new Date(ts[20] + 2700).toISOString() }] };
+  return RF.analyse({ sessions, prices: PRICES, manifest, expected: { model: "gpt-6.2-sol", effort: "medium" } });
+}
+
+test("idle check, real timing: outside use between the pings is flagged", () => {
+  const r = idleRun([{ atCall: 20, pp: { weekly: 2, "5h": 3 } }]);
   assert.ok(codes(r).includes("meter_moved_idle"), JSON.stringify(r.idle));
+  assert.deepEqual(r.idle.filter((x) => x.moved).map((x) => x.window).sort(), ["5h", "weekly"]);
+  assert.ok(!codes(r).includes("idle_unchecked"));
+});
+
+test("idle check, real timing: the closing ping's last reading is used, not the first task call", () => {
+  // a jump at the first task call after the idle check is not idle movement
+  const r = idleRun([{ atCall: 21, pp: { weekly: 2, "5h": 3 } }]);
+  assert.ok(!codes(r).includes("meter_moved_idle"), JSON.stringify(r.idle));
+  assert.ok(!codes(r).includes("idle_unchecked"), JSON.stringify(r.idle));
+  assert.ok(r.idle.every((x) => x.checked));
+});
+
+test("idle check: one step plus the pings' own use is not movement", () => {
+  const r = idleRun([]);
+  assert.ok(!codes(r).includes("meter_moved_idle"), JSON.stringify(r.idle));
+  for (const x of r.idle) {
+    assert.ok(x.after - x.before <= x.allowedPp, JSON.stringify(x));
+    if (r.windows[x.window].usable) assert.ok(x.ownPp > 0 && x.allowedPp > 1, JSON.stringify(x));
+  }
+  assert.ok(Math.abs(RF.idleAllowance(0.007, 0.1, 1).allowedPp - 1.07) < 1e-9);
+  assert.equal(RF.idleAllowance(0, null, 1).allowedPp, 1);
 });
 
 test("other Codex sessions outside the run directory are flagged; sessions are filtered by cwd", () => {

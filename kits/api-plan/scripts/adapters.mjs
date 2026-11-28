@@ -12,13 +12,15 @@
  * never stored or printed, so account ids, emails and keys in a response cannot reach a log or a
  * result file. On an unexpected shape they throw MeterShapeError naming the top-level keys only.
  *
- * Month conversion (monthFactor per window): monthly windows ×1; weekly windows ×4 (the site's
- * convention, Fei2411 "×4周"); Kimi legacy weekly ×5 (Kimi's monthly pool = 5 weekly pools, the
- * ratio the site's Kimi rows use); 5-hour and session windows have no month factor and are
- * reported per window only.
+ * Month conversion (monthFactor per window): the shared table kits/lib/windows.mjs, as every kit
+ * and the site use it: monthly ×1; weekly ×4 (Fei2411 "×4周"), Kimi legacy weekly included;
+ * daily ×28 (7 daily pools = the weekly basis, × 4); 5-hour and session windows have no month
+ * factor and are reported per window only.
  *
  * Sources: kits/METHODS.md, and per adapter below.
  */
+
+import { monthFactor } from "../../lib/windows.mjs";
 
 export class MeterShapeError extends Error {
   constructor(provider, detail) {
@@ -81,7 +83,7 @@ export function parseGlm(json) {
     const rem = num(l.remaining);
     if (total > 0 && (cur != null || rem != null)) pct = (100 * (cur ?? total - rem)) / total;
     if (pct == null) throw new MeterShapeError("GLM", `TOKENS_LIMIT without percentage; fields: ${keysOf(l)}`);
-    const name = minutes == null ? (j === 0 ? "5h" : "weekly") : minutes <= 300 ? "5h" : minutes <= 10080 ? "weekly" : "monthly";
+    const name = minutes == null ? (j === 0 ? "5h" : "weekly") : minutes <= 300 ? "5h" : minutes <= 1440 ? "daily" : minutes <= 10080 ? "weekly" : "monthly";
     windows[windows[name] ? `${name}-${j}` : name] = pctWindow(pct, toEpochS(l.nextResetTime));
   });
   return { windows };
@@ -131,8 +133,33 @@ export function parseMinimax(json, { model = null } = {}) {
  * only documented field is hasQuotaData). Window fields from CodexBar OneConsoleTokenPlanSnapshot
  * (personal usage API v2): per5HourPercentage, per1WeekPercentage, per1MonthPercentage as used
  * ratios 0–1, with per5HourResetTime, per1WeekResetTime, per1MonthResetTime. Searched anywhere in
- * the output; values above 1 are read as percentages.
+ * the output.
+ *
+ * Unit: a *Percentage field is a used ratio 0–1 (bl's own renderer prints percentage × 100; CodexBar
+ * reads it as a ratio); a value above 1 can only be a percentage. Each window records raw and
+ * scale ("ratio" from the field name, "percent" from the range); bailianScale() checks the range
+ * across a run's readings, so a run whose window ever reads above 1 is read as percentages
+ * throughout, low readings included.
  */
+export function bailianScale(raws) {
+  return raws.some((v) => Number.isFinite(v) && v > 1) ? "percent" : "ratio";
+}
+
+/** Rescale one window's readings [{ used, raw, scale }] in place to bailianScale() of their raws; returns how many changed. */
+export function reconcileBailian(wins) {
+  const ws = wins.filter((w) => w && Number.isFinite(w.raw));
+  if (!ws.length) return 0;
+  const scale = bailianScale(ws.map((w) => w.raw));
+  let changed = 0;
+  for (const w of ws) {
+    if (w.scale === scale) continue;
+    w.used = scale === "ratio" ? w.raw * 100 : w.raw;
+    w.scale = scale;
+    changed++;
+  }
+  return changed;
+}
+
 export function parseBailian(json) {
   if (json && json.hasQuotaData === false) throw new Error("Bailian meter: hasQuotaData is false (no Token Plan on this login). Run `bl auth login` with the account that holds the plan.");
   const KEYS = [
@@ -165,7 +192,8 @@ export function parseBailian(json) {
   for (const [name, k, r] of KEYS) {
     const v = num(found[k]);
     if (v == null) continue;
-    windows[name] = pctWindow(v <= 1 ? v * 100 : v, toEpochS(found[r]));
+    const scale = bailianScale([v]);
+    windows[name] = { ...pctWindow(scale === "ratio" ? v * 100 : v, toEpochS(found[r])), raw: v, scale };
   }
   if (!Object.keys(windows).length) throw new MeterShapeError("Bailian", "window fields present but not numeric");
   return { windows };
@@ -238,7 +266,10 @@ export function parseMimo(json) {
 // Adapters
 // ---------------------------------------------------------------------------------------------
 
-const PCT = (monthFactor, label) => ({ unit: "%", capacity: 100, monthFactor, label });
+/** A % window; its month factor from the shared table by window name. */
+const PCT = (window, label) => ({ unit: "%", capacity: 100, monthFactor: monthFactor(window).perMonth, monthFactorSource: monthFactor(window).source, label });
+/** A window in its own unit (credits, tokens); month factor from the shared table. */
+const UNIT = (window, unit, label) => ({ unit, capacity: null, monthFactor: monthFactor(window).perMonth, monthFactorSource: monthFactor(window).source, label });
 
 export const ADAPTERS = {
   kimi: {
@@ -254,7 +285,7 @@ export const ADAPTERS = {
       default: "manual",
       endpoint: "manual",
       dashboard: "https://www.kimi.com/membership/subscription?tab=quota",
-      windows: { monthly: PCT(1, "monthly total"), weekly: PCT(5, "weekly (legacy plans)"), "5h": PCT(null, "5-hour") },
+      windows: { monthly: PCT("monthly", "monthly total"), weekly: PCT("weekly", "weekly (legacy plans)"), "5h": PCT("5h", "5-hour") },
       primary: "monthly",
     },
   },
@@ -278,7 +309,7 @@ export const ADAPTERS = {
       headers: (key) => ({ Authorization: key, "Accept-Language": "en-US,en" }),
       parse: parseGlm,
       dashboard: "https://z.ai/manage-apikey/coding-plan/personal/my-plan",
-      windows: { weekly: PCT(4, "weekly"), "5h": PCT(null, "5-hour") },
+      windows: { weekly: PCT("weekly", "weekly"), daily: PCT("daily", "daily"), "5h": PCT("5h", "5-hour") },
       primary: "weekly",
       fallbackPrimary: "5h",
     },
@@ -302,7 +333,7 @@ export const ADAPTERS = {
       headers: (key) => ({ Authorization: `Bearer ${key}` }),
       parse: parseMinimax,
       dashboard: "https://platform.minimax.io/console/usage",
-      windows: { weekly: { unit: "count", capacity: null, monthFactor: 4, label: "weekly" }, "5h": { unit: "count", capacity: null, monthFactor: null, label: "5-hour" } },
+      windows: { weekly: UNIT("weekly", "count", "weekly"), "5h": UNIT("5h", "count", "5-hour") },
       primary: "weekly",
       fallbackPrimary: "5h",
     },
@@ -325,7 +356,7 @@ export const ADAPTERS = {
       cli: { bin: "bl", option: "bl", args: ["usage", "token-plan", "--output", "json"] },
       parse: parseBailian,
       dashboard: "https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan",
-      windows: { monthly: PCT(1, "monthly"), weekly: PCT(4, "7-day"), "5h": PCT(null, "5-hour") },
+      windows: { monthly: PCT("monthly", "monthly"), weekly: PCT("weekly", "7-day"), "5h": PCT("5h", "5-hour") },
       primary: "monthly",
       fallbackPrimary: "weekly",
     },
@@ -346,10 +377,10 @@ export const ADAPTERS = {
       parse: parseDeeprelay,
       dashboard: "https://deeprelay.ai/dashboard",
       windows: {
-        "monthly-input": { unit: "weighted tokens", capacity: null, monthFactor: 1, label: "monthly input" },
-        "monthly-output": { unit: "weighted tokens", capacity: null, monthFactor: 1, label: "monthly output" },
-        "weekly-input": { unit: "weighted tokens", capacity: null, monthFactor: 4, label: "weekly input" },
-        "weekly-output": { unit: "weighted tokens", capacity: null, monthFactor: 4, label: "weekly output" },
+        "monthly-input": UNIT("monthly", "weighted tokens", "monthly input"),
+        "monthly-output": UNIT("monthly", "weighted tokens", "monthly output"),
+        "weekly-input": UNIT("weekly", "weighted tokens", "weekly input"),
+        "weekly-output": UNIT("weekly", "weighted tokens", "weekly output"),
       },
       primary: "monthly-input",
     },
@@ -371,7 +402,7 @@ export const ADAPTERS = {
       parse: parseOllama,
       minPollSec: 7, // 10 requests per minute per user
       dashboard: "https://ollama.com/settings",
-      windows: { monthly: { unit: "USD credits", capacity: null, monthFactor: 1, label: "monthly credits" }, weekly: PCT(4, "weekly (legacy plans)"), session: PCT(null, "session (legacy plans)") },
+      windows: { monthly: UNIT("monthly", "USD credits", "monthly credits"), weekly: PCT("weekly", "weekly (legacy plans)"), session: PCT("session", "session (legacy plans)") },
       primary: "monthly",
       fallbackPrimary: "weekly",
     },
@@ -392,7 +423,7 @@ export const ADAPTERS = {
       default: "manual",
       endpoint: "manual",
       dashboard: "https://platform.stepfun.com/step-plan",
-      windows: { monthly: PCT(1, "monthly credits"), weekly: PCT(4, "weekly"), "5h": PCT(null, "5-hour") },
+      windows: { monthly: PCT("monthly", "monthly credits"), weekly: PCT("weekly", "weekly"), "5h": PCT("5h", "5-hour") },
       primary: "monthly",
     },
   },
@@ -415,7 +446,7 @@ export const ADAPTERS = {
       headers: (key) => ({ Authorization: `Bearer ${key}` }),
       parse: parseMimo,
       dashboard: "https://platform.xiaomimimo.com/#/console/plan-manage",
-      windows: { monthly: { unit: "credits", capacity: null, monthFactor: 1, label: "monthly credits" } },
+      windows: { monthly: UNIT("monthly", "credits", "monthly credits") },
       primary: "monthly",
     },
   },
@@ -438,5 +469,7 @@ export function baseUrlFor(adapter, { region = null, api = null, override = null
 
 /** Window definition, also for windows the adapter did not list (e.g. a second GLM window). */
 export function windowDef(adapter, name) {
-  return adapter.meter.windows[name] || { unit: null, capacity: null, monthFactor: null, label: name };
+  if (adapter.meter.windows[name]) return adapter.meter.windows[name];
+  const f = monthFactor(name);
+  return { unit: null, capacity: null, monthFactor: f.perMonth, monthFactorSource: f.source, label: name };
 }

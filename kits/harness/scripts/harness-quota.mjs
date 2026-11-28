@@ -28,7 +28,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, getAdapter } from "./adapters/index.mjs";
 import { acuTasks, analyse, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
-import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, manualEvery, stopCheck, updateRule } from "../../lib/stop.mjs";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, manualEvery, maxPctFor, capText, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
+import { stopCheck } from "../../lib/cycles.mjs";
 import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
 import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/site.mjs";
@@ -227,11 +228,16 @@ async function cmdRun(a) {
   if (!["A", "B"].includes(arm)) fail("--arm A | B");
   const autoRequested = !!a["auto-meter"];
   if (autoRequested && !ad.meter.auto) fail(`${ad.name} has no automatic meter: run without --auto-meter`);
-  if (a["target-pp"] != null) fail("--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points (default 5)");
+  if (a["target-pp"] != null) fail(`--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
   // manual readings: after every task unless the dashboard shows decimals (adapter meter.manual.resolution < 1)
   const every = manualEvery({ every: a.every != null ? Number(a.every) : null, resolution: ad.meter.manual.resolution ?? null, fine: ad.pacing.every });
   const precision = Number(a.precision ?? DEFAULT_PRECISION);
-  const maxPct = Number(a["max-pct"] ?? DEFAULT_MAX_PCT);
+  // cap: --max-pct, else 10 on a whole-percent meter and 5 on a decimal one (a dashboard the
+  // adapter knows shows decimals, or any reading that is not a whole number)
+  const maxOpt = a["max-pct"] != null ? Number(a["max-pct"]) : null;
+  const decimalKnown = !autoRequested && ad.meter.manual.resolution != null && ad.meter.manual.resolution < 1;
+  const capOf = (values) => (maxOpt != null ? maxOpt : decimalKnown ? DEFAULT_MAX_PCT : maxPctFor(null, values));
+  let maxPct = maxOpt ?? (decimalKnown ? DEFAULT_MAX_PCT : DEFAULT_MAX_PCT_WHOLE);
   const ceilingPct = Number(a["ceiling-pct"] ?? CEILING_PCT);
   const idleMin = Number(a["idle-min"] ?? 5);
   const timeoutMs = Number(a["task-timeout-min"] ?? 25) * 60000;
@@ -253,7 +259,9 @@ async function cmdRun(a) {
   };
   // a finer window the automatic meter reads is fitted and reported; only the plan window stops the run
   const fineWindow = autoRequested && ad.meter.fineWindow && ad.meter.fineWindow !== window ? ad.meter.fineWindow : null;
-  const stopLine = `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ meter steps, or +${maxPct} pp of the ${window} meter · ceiling ${ceilingPct}%${fineWindow ? ` · ${fineWindow} meter reported` : ""}`;
+  // a precision stop waits for one full cycle of arm A's tasks
+  const cycleLength = arm === "A" ? TASKS_A.length : 1;
+  const stopLine = `${precisionText(precision, "meter", cycleLength)}, or ${decimalKnown ? `+${maxPct} pp` : capText(maxOpt)} of the ${window} meter · ceiling ${ceilingPct}%${fineWindow ? ` · ${fineWindow} meter reported` : ""}`;
   const meterWhere = ad.meter.manual.where + (ad.meter.manual.url ? ` (${ad.meter.manual.url})` : "");
 
   if (a["dry-run"]) {
@@ -309,7 +317,7 @@ async function cmdRun(a) {
     arm,
     workload: { version: WORKLOAD_VERSION, hash: workloadHash(), arm, ...(ad.workloadNote ? { note: ad.workloadNote } : {}) },
     meter: { mode, autoRoute: autoRequested ? ad.meter.auto.route : null, unit: ad.meter.unit, window, windowsPerMonth: ad.meter.windows[window].perMonth, note: ad.meter.note, every },
-    stopRule: { precision, maxPct, minSteps: MIN_STOP_STEPS, window, fineWindow, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] },
+    stopRule: ruleRecord({ precision, maxPct, window, fineWindow, cycleLength }),
     ceilingPct,
     root: workRoot,
     startedAt: nowIso(),
@@ -375,6 +383,7 @@ async function cmdRun(a) {
     const rec = { ts: nowIso(), pct: r.pct, tasksDone, resetsAt: r.resetsAt ?? null, mode, label };
     if (fine) rec.fine = fine;
     if (r.periodType) rec.periodType = r.periodType;
+    if (r.scale) Object.assign(rec, { raw: r.raw, scale: r.scale });
     if (r.extraUsed != null) rec.extraUsed = r.extraUsed;
     if (r.plan && !m.detectedPlan) m.detectedPlan = r.plan;
     m.readings.push(rec);
@@ -406,6 +415,8 @@ async function cmdRun(a) {
   }
   const start = m.readings[m.readings.length - 1];
   if (!start) fail("no meter reading before the first task");
+  maxPct = capOf([start.pct]);
+  m.stopRule.maxPct = maxPct;
   if (start.pct + maxPct > ceilingPct) {
     m.stopReason = `meter at ${start.pct}%: +${maxPct} pp would pass ${ceilingPct}%`;
     saveManifest(runDir, m);
@@ -415,7 +426,8 @@ async function cmdRun(a) {
   /** The stopping rule on the readings since the start; records the state in the manifest. */
   const checkStop = () => {
     const cum = ad.costUnit === "acu" ? acuTasks(m.tasks).cum : priceTasks(m.tasks, s.price, model).cum;
-    const st = stopCheck({ readings: m.readings.slice(startIdx), cum, fit: fitReadings, precision, maxPct, window, fineWindow: fineOn ? fineWindow : null });
+    maxPct = capOf(m.readings.slice(startIdx).map((r) => r.pct));
+    const st = stopCheck({ readings: m.readings.slice(startIdx), cum, fit: fitReadings, precision, maxPct, window, fineWindow: fineOn ? fineWindow : null, cycleLength });
     updateRule(m.stopRule, st);
     return st;
   };
@@ -737,8 +749,8 @@ function printSummary(r) {
     log(`ACUs ${f2(a.total)} · ${f4(a.perTask)} per task (${a.tasksWithAcus} of ${a.tasks} tasks read)`);
     const w = r.fit;
     if (!w.usable) log(`${w.window} ${w.firstReading ?? "—"}% → ${w.lastReading ?? "—"}% · ${w.reason}`);
-    else log(`${w.window} ${w.firstReading}% → ${w.lastReading}% · ${w.crossings} steps of ${w.fitStep} pp · ${f4(a.perPp.est)} ACU/pp (95% ${ci(a.perPp.ci95, f4)})`);
-    if (a.monthlyAcus) log(`monthly ACUs ${f2(a.monthlyAcus.est)} (95% ${ci(a.monthlyAcus.ci95, f2)})`);
+    else log(`${w.window} ${w.firstReading}% → ${w.lastReading}% · ${w.crossings} steps of ${w.fitStep} pp · ${f4(a.perPp.est)} ACU/pp (95% fit precision for this workload ${ci(a.perPp.ci95, f4)})`);
+    if (a.monthlyAcus) log(`monthly ACUs ${f2(a.monthlyAcus.est)} (95% fit precision for this workload ${ci(a.monthlyAcus.ci95, f2)})`);
     if (a.usdPerAcu != null) log(`at $${a.usdPerAcu}/ACU: $${f2(a.usdPerTask)} per task${a.monthlyUsd ? ` · $${f2(a.monthlyUsd.est)}/month · ${f2(a.multiple)}× the fee` : ""}`);
     if (r.meter.note) log(r.meter.note);
     for (const fl of r.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
@@ -748,10 +760,14 @@ function printSummary(r) {
   log(`API $${f2(r.usd.total)} · uncached ${pct(r.usdShare?.uncachedInput)} · cached ${pct(r.usdShare?.cachedInput)} · output ${pct(r.usdShare?.output)}`);
   const w = r.fit;
   if (!w.usable) log(`${w.window} ${w.firstReading ?? "—"}% → ${w.lastReading ?? "—"}% · ${w.reason}`);
-  else log(`${w.window} ${w.firstReading}% → ${w.lastReading}% · ${w.crossings} steps of ${w.fitStep} pp · $${f4(w.usdPerPp.est)}/pp (95% ${ci(w.usdPerPp.ci95, f4)}) · first–last $${f4(w.usdPerPp.naiveFirstLast)}`);
+  else log(`${w.window} ${w.firstReading}% → ${w.lastReading}% · ${w.crossings} steps of ${w.fitStep} pp · $${f4(w.usdPerPp.est)}/pp (95% fit precision for this workload ${ci(w.usdPerPp.ci95, f4)}) · first–last $${f4(w.usdPerPp.naiveFirstLast)}`);
+  if (r.cycles?.usable) {
+    const c = r.cycles;
+    log(`whole cycles ${c.cycles} × ${c.cycleLength} tasks · ${c.from.pct}% → ${c.to.pct}% · $${f4(c.usdPerPp.est)}/pp (95% fit precision for this workload, with between-cycle spread ${ci(c.usdPerPp.ci95, f4)})${c.multiple ? ` · ${f2(c.multiple.est)}×` : ""}`);
+  } else if (r.cycles) log(`whole cycles: ${r.cycles.reason}`);
   if (r.subsidy) {
     const s = r.subsidy;
-    log(`monthly API value $${f2(s.monthlyApiUsd.est)} (95% ${ci(s.monthlyApiUsd.ci95, f2)}) · subsidy ${f2(s.multiple.est)}× (95% ${ci(s.multiple.ci95, f2)})`);
+    log(`monthly API value $${f2(s.monthlyApiUsd.est)} (95% fit precision for this workload ${ci(s.monthlyApiUsd.ci95, f2)}) · subsidy ${f2(s.multiple.est)}× (95% fit precision for this workload ${ci(s.multiple.ci95, f2)})`);
     if (s.site) log(`site ${r.plan} ${r.siteModelId} ${f2(s.site.value)}× · measured ÷ site ${f4(s.site.ratio)}`);
   }
   if (r.meter.note) log(r.meter.note);
@@ -774,7 +790,7 @@ run options
   --auto-meter        read the meter through the harness's undocumented route; manual if it fails
   --every             manual readings every N tasks (default 1; 5 on dashboards that show decimals)
   --precision         stop when the 95% interval of $/pp is within ± this fraction (default 0.1)
-  --max-pct           stop after this many meter points since the start (default 5)
+  --max-pct           stop after this many meter points since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)
   --ceiling-pct       never pass this meter % (default 85)
   --window            meter window (default per harness)
   --idle-min          idle check length, minutes (default 5)

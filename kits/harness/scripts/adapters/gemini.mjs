@@ -32,6 +32,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import { dotsToHyphens, loginFile, splitJsonStream, versionOf, whichBin } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const PROBE = path.join(here, "gemini-quota-probe.mjs");
@@ -131,13 +132,18 @@ export function runProbe({ bin, model, dir, timeoutMs = 90000 }) {
 }
 
 /** Pick the bucket for `model` from probe output → meter reading. */
-export function readingFromBuckets(buckets, model) {
+/** A daily window resets within 24 h; a reset further out than this marks a weekly meter. */
+export const DAILY_MAX_RESET_S = 26 * 3600;
+
+export function readingFromBuckets(buckets, model, nowMs = Date.now()) {
   const same = (b) => b.modelId && (b.modelId === model || dotsToHyphens(b.modelId) === dotsToHyphens(model));
   const mine = (buckets || []).filter(same);
   const b = mine.find((x) => !x.tokenType || /request/i.test(x.tokenType)) || mine[0];
   if (!b || !Number.isFinite(b.remainingFraction)) throw new Error(`no quota bucket for ${model} (buckets for: ${(buckets || []).map((x) => x.modelId).filter(Boolean).join(", ") || "none"})`);
   const resetsAt = b.resetTime ? Math.floor(Date.parse(b.resetTime) / 1000) : null;
-  return { pct: Math.round((1 - b.remainingFraction) * 100 * 1e6) / 1e6, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null, periodType: "daily" };
+  const ok = Number.isFinite(resetsAt);
+  const periodType = ok && resetsAt - nowMs / 1000 > DAILY_MAX_RESET_S ? "weekly" : "daily";
+  return { pct: Math.round((1 - b.remainingFraction) * 100 * 1e6) / 1e6, resetsAt: ok ? resetsAt : null, periodType };
 }
 
 export default {
@@ -197,9 +203,9 @@ export default {
 
   meter: {
     unit: "% of the model's daily requests",
-    windows: { daily: { perMonth: 30 } },
+    windows: windowsOf("daily", "weekly"),
     window: "daily",
-    note: "Gemini CLI limits are requests per day per model; the subsidy uses 100 × daily $/pp × 30 days.",
+    note: "Gemini CLI limits are requests per day per model; the site prices Google AI on its weekly window, so the subsidy puts the daily meter on that weekly basis: weekly pool = 7 daily pools, monthly = 100 × daily $/pp × 7 × 4 (an upper bound when a weekly cap runs out first). A reading whose reset is more than 26 h away is a weekly meter: weekly × 4.",
     manual: {
       where: "the Usage % for the model in `/stats model` in an interactive `gemini` session",
       url: null,

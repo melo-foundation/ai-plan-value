@@ -26,14 +26,15 @@
  * model) against the slope the fitted weights predict from its token mix; ratio = predicted ÷
  * measured, 95% interval from the bootstrap draws and the run's own standard error.
  *
- * Zero dependencies (Node ≥ 20).
+ * Zero dependencies (Node ≥ 20) besides kits/lib/epochs.mjs.
  */
+
+import { splitEpochs } from "./epochs.mjs";
 
 export const SCHEMA = "token-weights.fit/1";
 export const MIN_STEPS = 3;
 export const IDENT_SHARE = 0.5;
 export const MINOR_SHARE = 0.05;
-const RESET_TOLERANCE_S = 600;
 const MAX_LEVELS = 160;
 const TAU_GRID = [0, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3];
 const OMEGA_GRID = [0, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3];
@@ -207,21 +208,13 @@ export function resolutionOf(values) {
   return 1e-6;
 }
 
-/** Split readings at window resets (resets_at moves by > 10 min, or the reading falls). */
+/**
+ * Split readings at window resets (resets_at moves by > 10 min). A reading that falls inside one
+ * resets_at is stale (the arms' parallel streams log the meter out of order) and is dropped; see
+ * kits/lib/epochs.mjs.
+ */
 export function epochsOf(readings) {
-  const out = [];
-  let cur = [];
-  for (const x of readings) {
-    const prev = cur[cur.length - 1];
-    const moved = prev && prev.resetsAt != null && x.resetsAt != null && Math.abs(x.resetsAt - prev.resetsAt) > RESET_TOLERANCE_S;
-    if (prev && (moved || x.r < prev.r - 1e-12)) {
-      out.push(cur);
-      cur = [];
-    }
-    cur.push(x);
-  }
-  if (cur.length) out.push(cur);
-  return out;
+  return splitEpochs(readings).epochs;
 }
 
 /**

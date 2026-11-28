@@ -83,6 +83,9 @@ const TASKS = [
   (f) => `${f} is slow on 1e6 items. Profile it by reading and give a faster version.`,
   (f) => `Write a property-based test (no libraries) that checks ${f} never returns more than opts.limit groups.`,
 ];
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+/** Calls in one full workload cycle: every profile of CYCLE against every task prompt (lcm 3, 8 = 24). */
+export const WORKLOAD_CYCLE = (CYCLE.length * TASKS.length) / gcd(CYCLE.length, TASKS.length);
 
 /**
  * Prompt n of a run (0-based). tag makes the unique prompts unique per run; shared prompts do not

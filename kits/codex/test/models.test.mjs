@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import * as RF from "../scripts/rollout-fit.mjs";
 import { DEFAULT_MODEL, expectedFrom, priceFor, pricesFromSite, siteRefFor, fiveHourPause } from "../scripts/codex-quota.mjs";
 import { simulateRun, PRICES, ASTRA_PRICE } from "./sim.mjs";
+import { DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
+import { CAP_SLACK_PP } from "../../lib/cycles.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
@@ -148,18 +150,22 @@ function fakeRun({ model, tag, args = [], env = {} }) {
 test("run with --model gpt-6.2-astra stops on the meter (the rule on Astra's own $/pp), not on Sol's", () => {
   // Astra prices; meter at the site's Astra multiple: each task (≈ $0.37) moves weekly ≈ 1 pp (Sol: ≈ 0.1)
   const betaWk = (ASTRA_PLUS * 20) / 400;
+  // ≈ 1 pp per task: a 20-task cycle needs ≈ 20 pp, far past the 5 pp cap, so the run stops at the cap
   const { r, tmp, manifest, result } = fakeRun({
     model: "gpt-6.2-astra",
     tag: "astra-e2e",
-    env: { FAKE_CODEX_PRICE: JSON.stringify(ASTRA_PRICE), FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.06, weekly: betaWk }), FAKE_CODEX_CALLS: "4" },
+    env: { FAKE_CODEX_PRICE: JSON.stringify(ASTRA_PRICE), FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.3, weekly: betaWk }), FAKE_CODEX_CALLS: "4" },
   });
   try {
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(manifest.model, "gpt-6.2-astra");
-    assert.equal(manifest.stopReason, "precision reached", JSON.stringify(manifest.stopRule));
+    assert.equal(manifest.stopReason, `+${DEFAULT_MAX_PCT_WHOLE} pp cap reached`, JSON.stringify(manifest.stopRule));
     // only the weekly (plan) meter decides; the 5h fit is reported
     assert.equal(manifest.stopRule.stopWindow, "weekly");
-    assert.ok(manifest.stopRule.halfWidth <= 0.1 && manifest.stopRule.steps >= 3, JSON.stringify(manifest.stopRule));
+    assert.equal(manifest.stopRule.reached, false);
+    assert.ok(codes(result).includes("low_precision"));
+    // no whole cycle inside the cap: no whole-cycle estimate
+    assert.equal(result.cycles.usable, false, JSON.stringify(result.cycles));
     assert.deepEqual(manifest.stopRule.fine.map((x) => x.window), ["5h"]);
     const n = manifest.tasks.length;
     const usdPerTask = manifest.tasks.reduce((s, t) => s + t.usd, 0) / n;
@@ -167,8 +173,9 @@ test("run with --model gpt-6.2-astra stops on the meter (the rule on Astra's own
     // ≈ 1 weekly pp per Astra task (≈ 0.1 on Sol's $/pp)
     const wk = result.windows.weekly;
     const moved = wk.lastReading - wk.firstReading;
-    assert.ok(moved >= 3 && moved <= 6, `moved ${moved} pp`);
-    assert.ok(n <= Math.ceil((5 * betaWk) / usdPerTask) + 1, `${n} tasks`);
+    // the cap (+5 pp, +1 pp slack only to finish a cycle) stops it after ≈ 5 Astra tasks
+    assert.ok(moved >= DEFAULT_MAX_PCT_WHOLE && moved <= DEFAULT_MAX_PCT_WHOLE + CAP_SLACK_PP + 2, `moved ${moved} pp`);
+    assert.ok(n <= Math.ceil(((DEFAULT_MAX_PCT_WHOLE + CAP_SLACK_PP + 2) * betaWk) / usdPerTask) + 1, `${n} tasks`);
     assert.equal(result.model, "gpt-6.2-astra");
     assert.ok(!codes(result).includes("model_mismatch"));
     assert.ok(within(wk.usdPerPp.est, betaWk, 0.1) && wk.usdPerPp.ci95[0] <= betaWk && wk.usdPerPp.ci95[1] >= betaWk, JSON.stringify(wk.usdPerPp));

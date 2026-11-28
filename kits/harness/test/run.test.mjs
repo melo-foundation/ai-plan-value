@@ -55,13 +55,14 @@ test("grok, manual meter every 2 tasks: β recovered, clean, no prompts or paths
 
 test("grok, --auto-meter through grok agent stdio: reading after every task, plan detected", async () => {
   const s = setup("grok-auto", "grok", 20.3);
-  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "ga", "--auto-meter", "--max-pct", "6", ...common], { env: { ...s.env, FAKE_BETA: "0.5" }, meter: s.meter });
+  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "ga", "--auto-meter", ...common], { env: { ...s.env, FAKE_BETA: "3" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   assert.equal(r.prompts.length, 0, r.prompts.join("\n"));
   const res = s.result("ga");
   assert.equal(res.meter.mode, "auto");
-  assert.ok(within(res.fit.usdPerPp.est, 0.5, 0.1) && res.fit.usdPerPp.ci95[0] <= 0.5 && 0.5 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
-  assert.equal(res.verdict, "clean", JSON.stringify(res.flags));
+  assert.ok(within(res.fit.usdPerPp.est, 3, 0.1) && res.fit.usdPerPp.ci95[0] <= 3 && 3 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
+  // a grok process from a test running in parallel can be seen at start (concurrent_process)
+  assert.deepEqual(res.flags.filter((f) => f.severity !== "info" && f.code !== "concurrent_process").map((f) => f.code), [], JSON.stringify(res.flags));
   assertClean(s.resultText("ga"), s.root);
 });
 
@@ -118,16 +119,17 @@ test("manual: 'stop' at the first reading ends the run without tasks", async () 
   assert.ok(codes(res).includes("no_calls"));
 });
 
-test("gemini, manual meter: per-call tokens from the telemetry file; daily × 30 note", async () => {
+test("gemini, manual meter: per-call tokens from the telemetry file; daily meter on the weekly basis (× 7 × 4)", async () => {
   const s = setup("gemini-manual", "gemini", 3.2);
   const r = await drive(["run", "--harness", "gemini", "--plan", "Google AI Pro", "--bin", s.bin, "--tag", "mm", "--every", "2", "--max-pct", "15", "--gemini-sandbox", "sandbox-exec", ...common], { env: { ...s.env, FAKE_BETA: "0.05" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("mm");
   assert.ok(!codes(res).includes("tokens_per_task"), JSON.stringify(res.flags));
   assert.equal(res.meter.window, "daily");
-  assert.equal(res.meter.windowsPerMonth, 30);
-  assert.match(res.meter.note, /× 30/);
-  assert.match(res.subsidy.definition, /daily \$\/pp × 30/);
+  assert.equal(res.meter.windowsPerMonth, 28);
+  assert.match(res.meter.note, /× 7 × 4/);
+  assert.match(res.subsidy.definition, /daily \$\/pp × 28/);
+  assert.ok(res.flags.some((f) => f.code === "window_converted" && f.severity === "warning"), JSON.stringify(res.flags));
   assert.ok(within(res.fit.usdPerPp.est, 0.05, 0.2), String(res.fit.usdPerPp.est));
   assert.equal(res.planFeeUsd, 19.99);
   assertClean(s.resultText("mm"), s.root);
@@ -144,13 +146,14 @@ test("gemini: no telemetry file → tokens from --output-format json stats, flag
 
 test("gemini, --auto-meter through the installed CLI's core package (quota probe)", async () => {
   const s = setup("gemini-auto", "gemini", 3.2);
-  const r = await drive(["run", "--harness", "gemini", "--plan", "Google AI Pro", "--bin", s.bin, "--tag", "ma", "--auto-meter", "--max-pct", "10", "--gemini-sandbox", "sandbox-exec", ...common], { env: { ...s.env, FAKE_BETA: "0.05" }, meter: s.meter });
+  const r = await drive(["run", "--harness", "gemini", "--plan", "Google AI Pro", "--bin", s.bin, "--tag", "ma", "--auto-meter", "--max-pct", "10", "--gemini-sandbox", "sandbox-exec", ...common], { env: { ...s.env, FAKE_BETA: "0.3" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   assert.equal(r.prompts.length, 0, r.stdout);
   const res = s.result("ma");
   assert.equal(res.meter.mode, "auto");
-  assert.ok(within(res.fit.usdPerPp.est, 0.05, 0.1) && res.fit.usdPerPp.ci95[0] <= 0.05 && 0.05 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
-  assert.equal(res.verdict, "clean", JSON.stringify(res.flags));
+  assert.ok(within(res.fit.usdPerPp.est, 0.3, 0.1) && res.fit.usdPerPp.ci95[0] <= 0.3 && 0.3 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
+  // the daily meter on the site's weekly basis is an upper bound: the only warning
+  assert.deepEqual(res.flags.filter((f) => f.severity !== "info").map((f) => f.code), ["window_converted"], JSON.stringify(res.flags));
 });
 
 test("gemini, --auto-meter with no usable login falls back to manual; the error's token never reaches the result", async () => {
@@ -175,31 +178,34 @@ test("analyse --run re-reads the manifest and writes the same fit", async () => 
   assert.equal(s.result("gr").fit.usdPerPp.est, before.fit.usdPerPp.est);
 });
 
-// ---- stopping rule: ±10% precision or the +5 pp cap (kits/lib/stop.mjs) ----
+// ---- stopping rule: tick-aligned whole cycles at ±10%, or the +5 pp cap (kits/lib/cycles.mjs) ----
 
-test("run, decimal automatic meter: stops at ±10% under 5 pp, no low_precision", async () => {
+test("run, decimal automatic meter: stops at ±10% over 2 whole 20-task cycles, under the 5 pp cap, no low_precision", async () => {
   const s = setup("stop-auto", "grok", 20.3);
-  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "sa", "--auto-meter", ...common], { env: { ...s.env, FAKE_BETA: "0.5" }, meter: s.meter });
+  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "sa", "--auto-meter", ...common], { env: { ...s.env, FAKE_BETA: "3" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("sa");
-  assert.equal(res.run.stopReason, "precision reached");
+  assert.equal(res.run.stopReason, "precision reached", JSON.stringify(res.precision));
   assert.equal(res.precision.reached, true);
   assert.ok(res.precision.halfWidthAtStop <= 0.1);
   assert.ok(res.precision.usedPp < 5, String(res.precision.usedPp));
+  assert.ok(res.run.tasks >= 40, `${res.run.tasks} tasks: a precision stop waits for 2 whole 20-task cycles`);
+  assert.ok(res.cycles?.usable && res.cycles.cycles >= 2, JSON.stringify(res.cycles));
   assert.ok(!codes(res).includes("low_precision"));
-  assert.match(r.stdout, /stop {5}±10% of the estimate with 3\+ meter steps, or \+5 pp of the weekly meter · ceiling 85%/);
+  assert.match(r.stdout, /stop {5}±10% over whole 20-task cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\) of the weekly meter · ceiling 85%/);
+  assert.equal(res.precision.maxPct, 5, "decimal readings: the 5 pp cap");
 });
 
-test("run, whole-% manual meter every 5 tasks of ~0.4 pp: stops at the 5 pp cap with low_precision, then asks only the closing idle reading", async () => {
+test("run, whole-% manual meter every 5 tasks of ~0.4 pp: stops at the 10 pp cap with low_precision, then asks only the closing idle reading", async () => {
   const s = setup("stop-cap", "grok", 20.3);
   const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "sc", "--every", "5", ...common], { env: { ...s.env, FAKE_BETA: "0.5" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("sc");
-  assert.equal(res.run.stopReason, "+5 pp cap reached");
+  assert.equal(res.run.stopReason, "+10 pp cap reached");
   assert.equal(res.precision.reached, false);
   assert.ok(codes(res).includes("low_precision"), JSON.stringify(res.flags));
   assert.match(r.stdout, /low precision: (±[\d.]+%|no 95% interval) at the stop; target ±10%/);
-  assert.ok(res.precision.usedPp >= 5 && res.precision.usedPp < 7, String(res.precision.usedPp));
+  assert.ok(res.precision.usedPp >= 10 && res.precision.usedPp < 13, String(res.precision.usedPp));
   // after the reading that stopped the run: no task, one closing idle reading, nothing more
   const stopAt = r.prompts.findLastIndex((p) => /reading after task/.test(p));
   assert.deepEqual(r.prompts.slice(stopAt + 1).map((p) => p.replace(/ ·.*/, "")), ["idle check after, end"]);
@@ -214,7 +220,8 @@ test("run, whole-% manual meter with no --every: read after every task by defaul
   const res = s.result("so");
   assert.equal(res.run.stopReason, "precision reached", JSON.stringify(res.precision));
   assert.ok(!codes(res).includes("low_precision"));
-  assert.ok(res.precision.usedPp <= 5);
+  assert.ok(res.precision.usedPp <= 10, String(res.precision.usedPp));
+  assert.ok(res.precision.halfWidthAtStop <= 0.1 && res.run.tasks >= 20);
   const stopAt = r.prompts.findLastIndex((p) => /reading after task/.test(p));
   assert.equal(r.prompts.length, stopAt + 2, "one closing idle reading after the stop");
   assert.equal(res.run.tasks, Number(/reading after task (\d+)/.exec(r.prompts[stopAt])[1]));
@@ -231,7 +238,7 @@ test("run, very coarse manual meter (5 pp steps): cap with low_precision", async
   assert.ok(codes(res).includes("low_precision"));
 });
 
-test("run: --target-pp is refused; meter too close to the ceiling for +5 pp is refused", async () => {
+test("run: --target-pp is refused; meter too close to the ceiling for +10 pp is refused", async () => {
   const s = setup("stop-opts", "grok", 82);
   const old = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "st", "--target-pp", "10", ...common], { env: s.env, meter: s.meter });
   assert.equal(old.code, 1);
@@ -241,5 +248,5 @@ test("run: --target-pp is refused; meter too close to the ceiling for +5 pp is r
   assert.match(bad.stderr, /--precision: a fraction/);
   const high = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "sh", "--auto-meter", ...common], { env: s.env, meter: s.meter });
   assert.equal(high.code, 1);
-  assert.match(high.stderr, /meter at 82%: \+5 pp would pass 85%; run after the weekly reset or pass a smaller --max-pct/);
+  assert.match(high.stderr, /meter at 82%: \+10 pp would pass 85%; run after the weekly reset or pass a smaller --max-pct/);
 });

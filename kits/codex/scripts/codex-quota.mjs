@@ -30,9 +30,10 @@ import * as RF from "./rollout-fit.mjs";
 import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../workload/tasks.mjs";
 import { PLANS, PLAN_IDS, DEFAULT_PLAN_ID, planById, planFee, resolvePlan } from "./plans.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
-import { WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPrompt, cacheFirst, cacheFresh } from "../workload/arms.mjs";
+import { ARM_CYCLE, WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPrompt, cacheFirst, cacheFresh } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
-import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, decide, ruleRecord, updateRule, usedPp, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const KIT_VERSION = "1.3.0";
@@ -53,7 +54,7 @@ export const DEFAULT_MODEL = "gpt-6.2-sol";
 export const PRICED_MODELS = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6-astra"];
 const siteBaseId = (slug) => slug.replace(/\./g, "-");
 // Every arm stops on the shared rule (kits/lib/stop.mjs): ±--precision of the fitted weekly $/pp
-// with 3+ steps, or +--max-pct weekly pp since the start; maxHours is one more cap
+// with 8+ steps and (arm A) one full task cycle, or +--max-pct weekly pp since the start; maxHours is one more cap
 // (once the meter has made MIN_STOP_STEPS steps). usdPerHour: API $ one task stream spends per hour
 // on DEFAULT_MODEL, from the 2026-11-27 Plus runs (A $7.43 in about 2 h, B $4.00 in about 1.25 h);
 // only used to size parallel streams and the dry-run estimate.
@@ -135,7 +136,7 @@ export function priceFor(prices, model) {
 /** Site subsidy multiple for one model on one plan (site plan name), as analyse() takes it; null when absent. */
 export function siteRefFor(prices, model, planName = "ChatGPT Plus") {
   const s = prices?.sites ? prices.sites[planName]?.[model] : planName === "ChatGPT Plus" ? prices?.site?.[model] : null;
-  return s?.subsidy ? { subsidy: s.subsidy, source: `${s.id}: ${(s.chain || []).join("; ")}` } : null;
+  return s?.subsidy ? { subsidy: s.subsidy, source: `${s.basis === "upstream" ? "upstream " : ""}${s.id}: ${(s.chain || []).join("; ")}`, basis: s.basis ?? "site" } : null;
 }
 
 /**
@@ -145,11 +146,15 @@ export function siteRefFor(prices, model, planName = "ChatGPT Plus") {
  * at most MAX_PARALLEL) and the most the run can take before a cap stops it: hours, weekly pp and
  * API $ (est; the precision stop usually comes earlier). Explicit parallel / maxHours are kept.
  */
-export function pacing({ arm, plan, model, prices, parallel = null, maxHours = null, maxPct = DEFAULT_MAX_PCT }) {
+export function pacing({ arm, plan, model, prices, parallel = null, maxHours = null, maxPct = DEFAULT_MAX_PCT_WHOLE }) {
   const cfg = ARMS[arm];
   const fee = planFee(plan);
+  // pacing sizes the run on the site's own value (our measurement where there is one), not the
+  // upstream reference the result compares against
   const ref = siteRefFor(prices, model, plan.name);
-  const usdPerPp = ref && fee ? (ref.subsidy * fee) / (100 * RF.WEEKS_PER_MONTH) : null;
+  const raw = prices?.sites ? prices.sites[plan.name]?.[model] : null;
+  const paceSubsidy = raw?.siteValue?.subsidy ?? ref?.subsidy ?? null;
+  const usdPerPp = paceSubsidy && fee ? (paceSubsidy * fee) / (100 * RF.WEEKS_PER_MONTH) : null;
   const base = prices?.models?.[DEFAULT_MODEL];
   const m = prices?.models?.[model];
   const scale = base && m ? (m.input + m.output) / (base.input + base.output) : 1;
@@ -192,16 +197,50 @@ export function fiveHourPause(fh, maxTask5h, reachedType = null) {
  * reading's time on. The weekly meter is the plan window: precision, cap and subsidy. The 5h
  * meter, when the readings have one (Plus), is fitted and reported in fine[] but never stops the
  * run. Pro reports weekly only.
- * Returns decide()'s result plus fineWindow and weeklySteps (the subsidy window's steps).
+ * Tick-aligned whole-cycle rule (kits/lib/cycles.mjs). cycle: { length, taskEnds } tasks in one
+ * workload cycle and the end times (ms) of the run's finished tasks; a reading's task count is
+ * the tasks ended by its time (null: every call is a task, cycle 1).
+ * Returns cycleDecide()'s result plus fineWindow and weeklySteps (the subsidy window's steps).
  */
-export function codexStop({ sessions, prices, model, fromMs = null, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
+export function codexStop({ sessions, prices, model, fromMs = null, precision = DEFAULT_PRECISION, maxPct = null, cycle = null }) {
   const priced = RF.priceTimeline(RF.buildTimeline(sessions, { fromMs }).events, prices.models, model);
   const weekly = RF.readingsFor(priced, "weekly");
   const fineWindow = RF.readingsFor(priced, "5h").length >= 2 ? "5h" : null;
   const wk = RF.fitWindow(priced, "weekly");
-  const tests = [{ window: "weekly", plan: true, fit: wk }];
-  if (fineWindow) tests.unshift({ window: fineWindow, fit: RF.fitWindow(priced, fineWindow) });
-  return { ...decide({ tests, used: usedPp(weekly.map((x) => ({ pct: x.r }))), precision, maxPct }), fineWindow, weeklySteps: wk.usable ? wk.crossings : 0 };
+  const ends = cycle?.taskEnds ? [...cycle.taskEnds].sort((a, b) => a - b) : null;
+  let calls = 0;
+  const doneAt = (x) => (ends ? ends.filter((e) => e <= x.ts).length : calls);
+  const points = [];
+  priced.forEach((e) => {
+    if (e.kind === "call") calls++;
+    const w = e.rate?.windows?.weekly;
+    if (w && Number.isFinite(w.pct)) points.push({ ts: e.ts, pct: w.pct, usd: e.ca, cb: e.cb, ca: e.ca, resetsAt: w.resetsAt, done: doneAt(e) });
+  });
+  const fine = fineWindow ? [{ window: fineWindow, fit: RF.fitWindow(priced, fineWindow) }] : [];
+  const done = ends ? ends.length : calls;
+  return { ...cycleDecide({ points, cycleLength: cycle?.length ?? 1, done, precision, maxPct, window: "weekly", fine }), fineWindow, weeklySteps: wk.usable ? wk.crossings : 0, readings: weekly.length };
+}
+
+/**
+ * The run's whole-cycle estimate (kits/lib/cycles.mjs): weekly readings from the last reading
+ * before the first task, tasks counted by their end times, the arm's cycle. null without a manifest.
+ */
+export function runCycles({ sessions, prices, model, manifest, root = null, fromMs = null, toMs = null }) {
+  if (!manifest?.tasks?.length) return null;
+  const arm = armKey(manifest.arm);
+  const length = arm === "A" ? TASKS_A.length : ARMS[arm]?.weights ? ARM_CYCLE[arm] ?? 1 : 1;
+  const t0 = Date.parse(manifest.tasks[0].startedAt);
+  const all = RF.priceTimeline(RF.buildTimeline(sessions, { root, fromMs, toMs }).events, prices.models, model);
+  const start = [...all].reverse().find((e) => e.ts < t0 && e.rate?.windows?.weekly);
+  const ends = manifest.tasks.filter((t) => t.endedAt).map((t) => Date.parse(t.endedAt));
+  const points = all
+    .filter((e) => (!start || e.ts >= start.ts) && e.rate?.windows?.weekly && Number.isFinite(e.rate.windows.weekly.pct))
+    .map((e) => ({ ts: e.ts, pct: e.rate.windows.weekly.pct, usd: e.ca, cb: e.cb, ca: e.ca, resetsAt: e.rate.windows.weekly.resetsAt, done: ends.filter((x) => x <= e.ts).length }));
+  const r = cycleResult(points, { cycleLength: length });
+  if (!r.usable) return { window: "weekly", ...r };
+  const fee = manifest.plan?.feeUsd ?? null;
+  const mult = (x) => (fee ? (100 * x * RF.WEEKS_PER_MONTH) / fee : null);
+  return { window: "weekly", ...r, multiple: fee ? { est: mult(r.usdPerPp.est), ci95: r.usdPerPp.ci95 ? r.usdPerPp.ci95.map(mult) : null } : null };
 }
 
 function codexVersion(bin) {
@@ -283,7 +322,7 @@ function cmdCheck(a) {
     if (fee == null) warn.push(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
   }
   const wk = last?.rate?.windows?.weekly?.pct;
-  const need = 2 * DEFAULT_MAX_PCT;
+  const need = 2 * DEFAULT_MAX_PCT_WHOLE;
   if (wk != null && wk + need > DEFAULT_CEILING_PCT) warn.push(`weekly at ${wk}%: A + B use up to ${need} pp; start below ${DEFAULT_CEILING_PCT - need}%`);
   if (p) for (const [id, m] of Object.entries(p.models)) log(`prices ${id} $${m.input} / $${m.cachedInput} / $${m.output} per 1M (input / cached / output), as of ${m.asOf ?? p.asOf}`);
   else log("prices missing");
@@ -313,7 +352,14 @@ export function pricesFromSite(d, models = PRICED_MODELS, siteLabel = "combined.
   const pick = (base) => d.entries.find((e) => e.baseModelId === base && [e.aaPricing?.inputPer1M, e.aaPricing?.cacheHitPer1M, e.aaPricing?.outputPer1M].every(Number.isFinite));
   const onPlan = (name, base) => d.entries.find((e) => e.plan === name && e.baseModelId === base);
   const chain = (e) => d.stats?.chains?.[e?.rel?.chain] || null;
-  const ref = (e) => (e ? { id: e.id.replace(/@.*/, ""), subsidy: e.subsidyMultiple, level: e.rel?.level ?? null, sigma: e.rel?.s ?? null, dataDate: e.dataDate, chain: chain(e)?.lines ?? null } : null);
+  // A row our own measurement set is circular as a reference: use the upstream (Fei / Priors) value it replaced.
+  const ref = (e) => {
+    if (!e) return null;
+    const own = { id: e.id.replace(/@.*/, ""), subsidy: e.subsidyMultiple, level: e.rel?.level ?? null, sigma: e.rel?.s ?? null, dataDate: e.dataDate, chain: chain(e)?.lines ?? null };
+    if (e.origin !== "own-measurement") return { ...own, basis: "site" };
+    if (!(e.replaced?.subsidy > 0)) return null;
+    return { id: e.replaced.id, subsidy: e.replaced.subsidy, basis: "upstream", origin: e.replaced.origin ?? null, chain: e.replaced.lines ?? null, siteValue: { id: own.id, subsidy: own.subsidy } };
+  };
   const out = {
     source:
       "AI Plan Value public/data/combined.json, entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
@@ -358,7 +404,7 @@ function cmdPrices(a) {
   fs.writeFileSync(PRICES_PATH, JSON.stringify(out, null, 2) + "\n");
   log(`wrote ${PRICES_PATH}`);
   for (const [id, m] of Object.entries(out.models)) {
-    const sites = Object.entries(out.sites).map(([n, s]) => `${planById(n)?.short ?? n} ${s[id] ? `${s[id].subsidy}×` : "none"}`);
+    const sites = Object.entries(out.sites).map(([n, s]) => `${planById(n)?.short ?? n} ${s[id] ? `${s[id].subsidy}×${s[id].basis === "upstream" ? ` (upstream ${s[id].id})` : ""}` : "none"}`);
     log(`${id.padEnd(15)} $${m.input} / $${m.cachedInput} / $${m.output} per 1M · site ${sites.join(" · ")} · as of ${m.asOf}`);
   }
   for (const [n, s] of Object.entries(out.sites)) for (const id of Object.keys(out.models)) if (!s[id]) log(`warning: no ${n} row for ${id}; measured ÷ site will be empty`);
@@ -461,8 +507,8 @@ async function cmdRun(a) {
   const arm = armKey(a.arm);
   if (!arm) fail(`--arm ${Object.keys(ARMS).join(" | ")}`);
   const cfg = ARMS[arm];
-  if (a["target-pp"] != null) fail("--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points of the weekly meter (default 5)");
-  if (a.window != null) fail("--window is gone: the run tests the 5h and weekly meters and stops at --precision (default 0.1) or --max-pct weekly points (default 5)");
+  if (a["target-pp"] != null) fail(`--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points of the weekly meter (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
+  if (a.window != null) fail(`--window is gone: the run tests the 5h and weekly meters and stops at --precision (default 0.1) or --max-pct weekly points (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
   const cacheMode = a["cache-mode"] == null ? "resume" : String(a["cache-mode"]);
   if (!["resume", "fresh"].includes(cacheMode)) fail("--cache-mode resume | fresh");
   const effort = a.effort || cfg.effort;
@@ -471,7 +517,9 @@ async function cmdRun(a) {
   // --max-weekly: the old name of --ceiling-pct
   const maxWeekly = Number(a["ceiling-pct"] ?? a["max-weekly"] ?? DEFAULT_CEILING_PCT);
   const precision = Number(a.precision ?? DEFAULT_PRECISION);
-  const maxPct = Number(a["max-pct"] ?? DEFAULT_MAX_PCT);
+  // ChatGPT's weekly meter reads whole percents: cap 10 unless --max-pct (or a decimal reading, below)
+  const maxOpt = a["max-pct"] != null ? Number(a["max-pct"]) : null;
+  let maxPct = maxOpt ?? DEFAULT_MAX_PCT_WHOLE;
   const idleMin = Number(a["idle-min"] ?? 5);
   const settleMin = Number(a["settle-min"] ?? 2);
   const timeoutMs = Number(a["task-timeout-min"] ?? 25) * 60000;
@@ -523,7 +571,9 @@ async function cmdRun(a) {
   if (planFee(plan) == null) fail(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
   let pace = pacing({ arm, plan, model, prices, ...asked });
   // only the weekly meter decides; Plus's 5h meter is reported
-  const stopText = (fine) => `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ weekly meter steps, or +${maxPct} pp of the weekly meter, or ${pace.maxHours} h · ceiling ${maxWeekly}%${fine ? " · 5h meter reported" : ""}`;
+  // a precision stop waits for one full cycle of arm A's tasks (arm B and the weight arms repeat one prompt shape)
+  const cycleLength = arm === "A" ? TASKS_A.length : cfg.weights ? ARM_CYCLE[arm] ?? 1 : 1;
+  const stopText = (fine) => `${precisionText(precision, "weekly meter", cycleLength)}, or +${maxPct} pp of the weekly meter, or ${pace.maxHours} h · ceiling ${maxWeekly}%${fine ? " · 5h meter reported" : ""}`;
   const paceLine = (p, fine) =>
     `plan       ${plan.name} · $${planFee(plan)}/month · ${p.usdPerPp ? `site $${p.usdPerPp.toFixed(2)}/weekly pp` : "no site value"}\n` +
     `stop       ${stopText(fine)}\n` +
@@ -588,7 +638,7 @@ async function cmdRun(a) {
     workload: cfg.weights ? { version: `arms-${ARM_WORKLOAD_VERSION}`, hash: armWorkloadHash() } : { version: WORKLOAD_VERSION, hash: workloadHash() },
     plan: { id: plan.id, name: plan.name, feeUsd: planFee(plan), planType: null },
     ...(arm === "cache" ? { cacheMode } : {}),
-    stopRule: ruleRecord({ precision, maxPct, window: "weekly", extra: { maxHours: pace.maxHours } }),
+    stopRule: ruleRecord({ precision, maxPct, window: "weekly", cycleLength, extra: { maxHours: pace.maxHours } }),
     maxHours: pace.maxHours,
     parallel: pace.parallel,
     maxWeeklyPct: maxWeekly,
@@ -659,6 +709,8 @@ async function cmdRun(a) {
   const parallel = pace.parallel;
   const w0 = first?.windows?.weekly?.pct;
   if (w0 == null) fail("no weekly reading after the ping");
+  maxPct = maxPctFor(maxOpt, [w0]);
+  m.stopRule.maxPct = maxPct;
   if (w0 + maxPct > maxWeekly) fail(`weekly at ${w0}%: +${maxPct} pp would pass ${maxWeekly}%`);
   // the rule's readings start at the ping's reading; parsed rollouts are kept while their size holds
   const parsed = new Map();
@@ -674,8 +726,9 @@ async function cmdRun(a) {
       })
       .filter((s) => RF.isUnder(s.cwd, workRoot));
   const stopNow = () => {
-    const r = codexStop({ sessions: runSessions(), prices, model, fromMs: firstEv.ts, precision, maxPct });
+    const r = codexStop({ sessions: runSessions(), prices, model, fromMs: firstEv.ts, precision, maxPct: maxOpt, cycle: { length: cycleLength, taskEnds: m.tasks.filter((t) => t.endedAt).map((t) => Date.parse(t.endedAt)) } });
     updateRule(m.stopRule, r);
+    if (r.maxPct != null) maxPct = r.maxPct;
     return r;
   };
   const st = { ts: firstEv.ts, weekly: w0, fiveH: first?.windows?.["5h"]?.pct ?? null, maxTask5h: 0, failures: 0, rule: { stop: false, usedPp: 0, halfWidth: null, steps: 0, weeklySteps: 0, window: "weekly" } };
@@ -985,6 +1038,7 @@ function analyseAndWrite(a) {
     site: siteRefFor(prices, expected.model, (plan || planById(DEFAULT_PLAN_ID)).name),
     otherSessionsExtra: manifest?.otherSessions || [],
   });
+  res.cycles = runCycles({ sessions, prices, model: expected.model, manifest, root, fromMs, toMs });
   res.tag = tag;
   res.kitVersion = KIT_VERSION;
   res.workload = manifest?.workload ?? null;
@@ -1017,12 +1071,19 @@ function printSummary(r) {
       continue;
     }
     const u = x.usdPerPp;
-    log(`${w.padEnd(6)} ${x.firstReading}% → ${x.lastReading}% · ${x.crossings} steps · $${f4(u.est)}/pp (95% ${u.ci95 ? `${f4(u.ci95[0])}–${f4(u.ci95[1])}` : "—"}) · first–last $${f4(u.naiveFirstLast)} · lag ${x.lag}`);
+    log(`${w.padEnd(6)} ${x.firstReading}% → ${x.lastReading}% · ${x.crossings} steps · $${f4(u.est)}/pp (95% fit precision for this workload ${u.ci95 ? `${f4(u.ci95[0])}–${f4(u.ci95[1])}` : "—"}) · first–last $${f4(u.naiveFirstLast)} · lag ${x.lag}`);
   }
+  if (r.cycles?.usable) {
+    const c = r.cycles;
+    log(`whole cycles ${c.cycles} × ${c.cycleLength} tasks · weekly ${c.from.pct}% → ${c.to.pct}% · $${f4(c.usdPerPp.est)}/pp (95% fit precision for this workload, with between-cycle spread ${c.usdPerPp.ci95 ? `${f4(c.usdPerPp.ci95[0])}–${f4(c.usdPerPp.ci95[1])}` : "—"})${c.multiple ? ` · ${f2(c.multiple.est)}×` : ""}`);
+  } else if (r.cycles) log(`whole cycles: ${r.cycles.reason}`);
   if (r.subsidy) {
     const s = r.subsidy;
-    log(`monthly API value $${f2(s.monthlyApiUsd.est)} (95% ${s.monthlyApiUsd.ci95 ? `${f2(s.monthlyApiUsd.ci95[0])}–${f2(s.monthlyApiUsd.ci95[1])}` : "—"}) · subsidy ${f2(s.multiple.est)}× (95% ${s.multiple.ci95 ? `${f2(s.multiple.ci95[0])}–${f2(s.multiple.ci95[1])}` : "—"})`);
-    if (s.site) log(`site ${r.model} ${P?.short ?? r.plan} ${f2(s.site.value)}× · measured ÷ site ${f4(s.site.ratio)}`);
+    log(`monthly API value $${f2(s.monthlyApiUsd.est)} (95% fit precision for this workload ${s.monthlyApiUsd.ci95 ? `${f2(s.monthlyApiUsd.ci95[0])}–${f2(s.monthlyApiUsd.ci95[1])}` : "—"}) · subsidy ${f2(s.multiple.est)}× (95% fit precision for this workload ${s.multiple.ci95 ? `${f2(s.multiple.ci95[0])}–${f2(s.multiple.ci95[1])}` : "—"})`);
+    if (s.site) {
+      const ref = s.site.basis ?? (/^upstream /.test(s.site.source ?? "") ? "upstream" : "site");
+      log(`${ref} ${r.model} ${P?.short ?? r.plan} ${f2(s.site.value)}× (${s.site.source ?? "—"}) · measured ÷ ${ref} ${f4(s.site.ratio)}`);
+    }
   }
   if (r.fiveHourWindowsPerWeek) log(`5h windows per weekly pool ${f2(r.fiveHourWindowsPerWeek.est)}`);
   for (const fl of r.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
@@ -1159,7 +1220,7 @@ run options
   --model             codex model slug, passed as -m (default ${DEFAULT_MODEL}); needs a price in prices.json
   --tag               run name (default <date>-<arm>)
   --precision         stop when the 95% interval of weekly $/pp is within ± this fraction (default ${DEFAULT_PRECISION})
-  --max-pct           stop after this many weekly points since the start (default ${DEFAULT_MAX_PCT})
+  --max-pct           stop after this many weekly points since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)
   --max-hours         stop after this many hours once weekly made ${MIN_STOP_STEPS} steps (default A ${ARMS.A.maxHours}, B ${ARMS.B.maxHours}, weight arms ${ARMS.cache.maxHours})
   --parallel          tasks at a time, 1 to ${MAX_PARALLEL} (default per plan)
   --ceiling-pct       never pass this weekly % (default ${DEFAULT_CEILING_PCT})

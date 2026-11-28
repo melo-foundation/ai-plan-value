@@ -39,6 +39,9 @@ test("gemini quota bucket → % used, reset time, model match by id", () => {
   const r = readingFromBuckets([{ modelId: "gemini-3.1-flash-lite", remainingFraction: 1 }, { modelId: "gemini-3.8-flash", remainingFraction: 0.874, resetTime: "2026-11-29T08:00:00Z", tokenType: "REQUESTS" }], "gemini-3.8-flash");
   assert.equal(r.pct, 12.6);
   assert.equal(r.resetsAt, Date.parse("2026-11-29T08:00:00Z") / 1000);
+  const b = [{ modelId: "gemini-3.8-flash", remainingFraction: 0.5, resetTime: "2026-11-29T08:00:00Z" }];
+  assert.equal(readingFromBuckets(b, "gemini-3.8-flash", Date.parse("2026-11-28T20:00:00Z")).periodType, "daily");
+  assert.equal(readingFromBuckets(b, "gemini-3.8-flash", Date.parse("2026-11-25T20:00:00Z")).periodType, "weekly", "a reset 3.5 days out is not a daily window");
   assert.throws(() => readingFromBuckets([{ modelId: "other", remainingFraction: 1 }], "gemini-3.8-flash"), /no quota bucket for gemini-3.8-flash/);
 });
 

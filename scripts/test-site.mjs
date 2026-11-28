@@ -920,7 +920,7 @@ test("Chain arithmetic: rel.s² = Σ step σ²; default level and range follow �
     const c = chains[e.rel.chain];
     const sum = c.steps.reduce((a, x) => a + x.s * x.s, 0);
     assert.ok(Math.abs(Math.sqrt(sum) - e.rel.s) < 2e-3, `${e.id}: rel.s ${e.rel.s} vs √Σσ² ${Math.sqrt(sum).toFixed(4)}`);
-    const sigma = REL.qsum(e.rel.s, e.rel.w.task, e.rel.c.task);
+    const sigma = REL.qsum(e.rel.s, e.rel.w.task, e.rel.c.task, e.rel.x?.task);
     assert.ok(Math.abs(sigma - e.rel.sigma) < 2e-3, `${e.id}: rel.sigma mismatch`);
     const lvl = REL.worseLevel(REL.levelFromSigma(sigma), REL.levelFromScore(e.rel.score.ii), e.rel.cap);
     assert.equal(e.rel.level, lvl, `${e.id}: level ${e.rel.level} != ${lvl}`);
@@ -1670,7 +1670,7 @@ test("Agent SDK client step: Claude first-party T3 rows only, ÷2.1, σ from 1.8
   for (const e of entries) {
     const claudeT3 = /^Claude (Pro|Max|Ultra|Team)\b/.test(e.plan) && e.billing === "subscription" && !e.unmetered && e.t3Turn?.costPerTurnUsd > 0;
     if (!claudeT3 || !sdk.on) {
-      assert.ok(!e.clientFactor && !e.rel.x, `${e.id} has an SDK client step`);
+      assert.ok(!e.clientFactor && !(e.rel.x?.turn > 0 && !e.ownMeasurement), `${e.id} has an SDK client step`);
       continue;
     }
     n++;
@@ -2796,18 +2796,38 @@ test("Fable 5.2 on Claude Max / Ultra does not reuse the Fable 5.1 multiplier", 
 
 // Own quota measurement: ChatGPT Plus × GPT-6.2 Sol (data/quota-measurements, docs/RELIABILITY.md)
 const MEAS_DIR = path.join(ROOT, "data", "quota-measurements");
-const OWN_TASK = 9.6498;
-const OWN_AGENT = 13.2188;
+// Expected values come from the measurement files themselves (re-analysing a run changes them).
+const OWN_FILES = fs
+  .readdirSync(MEAS_DIR)
+  .filter((f) => f.endsWith(".json"))
+  .map((f) => ({ ...JSON.parse(fs.readFileSync(path.join(MEAS_DIR, f), "utf8")), file: f }))
+  .filter((m) => m.schema === "ai-plan-value.quota-measurement/1" && m.plan === "ChatGPT Plus" && m.siteModelId === "gpt-6-2-sol");
+const OWN_DEFAULT = OWN_FILES.find((m) => m.appliesTo?.default) || OWN_FILES[0];
+const ownFileFor = (mode) => OWN_FILES.find((m) => m.appliesTo?.modes?.includes(mode)) || OWN_DEFAULT;
+const OWN_SINGLE = OWN_FILES.find((m) => m.workload === "single long prompts");
+const OWN_AGENTIC = OWN_FILES.find((m) => m.workload === "agentic coding");
+const OWN_TASK = REL.r4(ownFileFor("task").subsidy.est);
+const OWN_AGENT = REL.r4(OWN_DEFAULT.subsidy.est);
+const fmtX = (v) => `${v.toFixed(v >= 10 ? 1 : 2)}×`;
+const OWN_PP = OWN_FILES.reduce((a, m) => a + (m.meter?.ppConsumed || 0), 0);
 const plusSol62 = entries.filter((e) => e.plan === "ChatGPT Plus" && e.baseModelId === "gpt-6-2-sol");
 
-test("Own measurement: ChatGPT Plus GPT-6.2 Sol uses 9.65× for AA task and 13.2× for the other cost metrics", () => {
+test("Own measurement: files assign task and tokens to single prompts, agent / cursor / turn to agentic coding", () => {
+  assert.ok(OWN_SINGLE && OWN_AGENTIC, `workloads: ${OWN_FILES.map((m) => m.workload)}`);
+  assert.deepEqual([...OWN_SINGLE.appliesTo.modes].sort(), ["task", "tokens"]);
+  assert.deepEqual([...OWN_AGENTIC.appliesTo.modes].sort(), ["agent", "cursor", "turn"]);
+  assert.equal(OWN_AGENTIC.appliesTo.default, true);
+});
+
+test("Own measurement: ChatGPT Plus GPT-6.2 Sol takes each metric's subsidy from its workload's file", () => {
   assert.ok(plusSol62.length >= 3, `only ${plusSol62.length} Plus GPT-6.2 Sol rows`);
-  const want = { task: OWN_TASK, agent: OWN_AGENT, cursor: OWN_AGENT, turn: OWN_AGENT, tokens: OWN_AGENT };
+  const want = Object.fromEntries(["task", "agent", "cursor", "turn", "tokens"].map((m) => [m, REL.r4(ownFileFor(m).subsidy.est)]));
   for (const e of plusSol62) {
     assert.equal(e.origin, "own-measurement", `${e.id} origin ${e.origin}`);
     assert.ok(near(e.subsidyMultiple, OWN_AGENT, 1e-4), `${e.id} subsidyMultiple ${e.subsidyMultiple}`);
     for (const [m, v] of Object.entries(want)) assert.ok(near(e.subsidyByMode?.[m], v, 1e-4), `${e.id} subsidyByMode.${m} = ${e.subsidyByMode?.[m]}`);
     assert.ok(near(e.rel.lo * e.rel.hi, (e.aaCostPerTaskUsd / OWN_TASK) ** 2, 1e-2), `${e.id} build range not centred on the task subsidy`);
+    assert.ok(near(e.realUsdPerMtok, e.listBlendedUsdPerMtok / want.tokens, 1e-9), `${e.id} realUsdPerMtok ${e.realUsdPerMtok}`);
   }
   for (const [m, v] of Object.entries(want)) {
     const app = appWithData();
@@ -2823,6 +2843,41 @@ test("Own measurement: ChatGPT Plus GPT-6.2 Sol uses 9.65× for AA task and 13.2
   }
 });
 
+test("Own measurement: tokens metric σ adds the extrapolation step; ChatGPT token-mix σ follows the measured workload gap", () => {
+  const gap = REL.workloadGap(OWN_FILES);
+  assert.ok(gap && near(gap.lnGap, Math.abs(Math.log(OWN_AGENTIC.subsidy.est / OWN_SINGLE.subsidy.est)), 1e-3), `gap ${JSON.stringify(gap)}`);
+  const mixS = REL.workloadGapSigma(gap.lnGap);
+  assert.ok(near(mixS, gap.lnGap / (2 * REL.Z80), 1e-3) && mixS > 0.05, `ChatGPT mix σ ${mixS}`);
+  assert.ok(near(relStats.ownMeasurements.chatgptMixSigma.sigma, mixS, 1e-4), `stats σ ${relStats.ownMeasurements.chatgptMixSigma.sigma}`);
+  for (const e of entries.filter((x) => /^ChatGPT\b/.test(x.plan) && x.billing === "subscription" && !x.unmetered)) {
+    for (const m of ["task", "agent", "cursor", "turn"]) assert.ok(near(e.rel.w[m], mixS, 1e-4), `${e.id} w.${m} ${e.rel.w[m]}`);
+  }
+  for (const e of plusSol62) {
+    const ex = REL.extrapolationSigma({ gap, from: REL.usdShares(ownFileFor("tokens")), to: REL.tokensMetricShares(e.aaPricing) });
+    assert.ok(ex > 0.2, `${e.id} extrapolation σ ${ex}`);
+    assert.ok(near(e.rel.w.tokens, REL.qsum(mixS, ex), 2e-4), `${e.id} w.tokens ${e.rel.w.tokens} ≠ √(${mixS}² + ${ex}²)`);
+  }
+  for (const e of entries.filter((x) => /^ChatGPT\b/.test(x.plan) && !x.ownMeasurement && x.billing === "subscription" && !x.unmetered)) assert.ok(near(e.rel.w.tokens, mixS, 1e-4), `${e.id} w.tokens ${e.rel.w.tokens}`);
+});
+
+test("Own measurement: a contaminated verdict adds the attribution σ to that file's metrics unless its flags are known false positives", () => {
+  const v = (flags, extra = {}) => REL.ownMeasurementVerdict({ verdict: "contaminated", flags, ...extra }).verdict;
+  const idle = { code: "meter_moved_idle", severity: "error", detail: "x" };
+  assert.equal(v([idle]), "contaminated");
+  assert.equal(v([idle], { falsePositives: [{ code: "meter_moved_idle", reason: "closing ping read as the first task call" }] }), "clean");
+  assert.equal(v([idle], { falsePositives: [{ code: "meter_moved_idle" }] }), "contaminated", "a false positive needs a reason");
+  assert.equal(v([idle, { code: "idle_unchecked", severity: "warning" }], { falsePositives: [{ code: "meter_moved_idle", reason: "r" }] }), "check");
+  assert.equal(REL.ownMeasurementVerdict({ verdict: "contaminated" }).verdict, "contaminated");
+  for (const e of plusSol62) {
+    for (const m of ["task", "agent", "cursor", "turn", "tokens"]) {
+      const dirty = REL.ownMeasurementVerdict(ownFileFor(m)).verdict === "contaminated";
+      if (dirty) assert.ok(near(e.rel.x?.[m], REL.STEP_SIGMA.attribution, 1e-4), `${e.id} x.${m} ${e.rel.x?.[m]}`);
+      else assert.ok(!(e.rel.x?.[m] > 0), `${e.id} x.${m} ${e.rel.x?.[m]} on a clean file`);
+    }
+    for (const o of e.ownMeasurement) assert.equal(o.verdict, REL.ownMeasurementVerdict(OWN_FILES.find((m) => o.file.endsWith(m.file))).verdict, `${e.id} ${o.file} verdict`);
+  }
+});
+
 test("Own measurement: graded S4 (σ 0.2), no †, provenance in plain words", () => {
   for (const e of plusSol62) {
     const ch = chains[e.rel.chain];
@@ -2831,10 +2886,12 @@ test("Own measurement: graded S4 (σ 0.2), no †, provenance in plain words", (
     assert.equal(e.rel.sd, false, `${e.id} still marked derived`);
     assert.ok(!REL.chainDerived(ch), `${e.id} chain has a transfer step`);
     assert.equal(e.rel.cap, null, `${e.id} cap ${e.rel.cap}`);
-    assert.equal(e.dataDate, "2026-11-27");
-    assert.equal(ch.lines[0], "Our measurement: 1 account, Codex, 20% of the weekly limit, 2026-11-27");
-    assert.equal(ch.lines.filter((l) => /Coding-agent work gets 13\.2× and single-question work gets 9\.65×/.test(l)).length, 1, ch.lines.join(" | "));
+    assert.equal(e.dataDate, OWN_FILES.map((m) => m.date).sort().at(-1));
+    assert.equal(ch.lines[0], `Our measurement: 1 account, Codex, ${OWN_PP}% of the weekly limit, ${e.dataDate}`);
+    const both = `Coding-agent work gets ${fmtX(OWN_AGENTIC.subsidy.est)} and single-question work gets ${fmtX(OWN_SINGLE.subsidy.est)}`;
+    assert.equal(ch.lines.filter((l) => l.includes(both)).length, 1, ch.lines.join(" | "));
     for (const l of ch.lines) assert.ok(!/\bpp\b|σ|\bS4\b|\barm\b/.test(l), `jargon in source line: ${l}`);
+    assert.ok(e.replaced && e.replaced.subsidy > 0 && !/own-measurement/.test(e.replaced.id), `${e.id} replaced ${JSON.stringify(e.replaced)}`);
   }
   for (const mode of ["task", "agent"]) {
     const app = appWithData();
@@ -2843,11 +2900,22 @@ test("Own measurement: graded S4 (σ 0.2), no †, provenance in plain words", (
     const rows = all.filter((r) => r.plan === "ChatGPT Plus" && r.baseModelId === "gpt-6-2-sol");
     assert.ok(rows.every((r) => !r.subDerived), `${mode}: † on a Plus GPT-6.2 Sol row`);
     const tip = app.relTooltip(rows[0]);
-    assert.ok(tip.includes(mode === "task" ? "9.65×" : "13.2×") && tip.includes("Our measurement: 1 account, Codex, 20% of the weekly limit"), tip);
+    const x = fmtX(ownFileFor(mode).subsidy.est);
+    assert.ok(tip.includes(x) && tip.includes(`Our measurement: 1 account, Codex, ${OWN_PP}% of the weekly limit`), tip);
     const prov = app.renderProvenance(all.filter((r) => r.plan === "ChatGPT Plus"), []);
-    assert.ok(prov.includes("Our measurement: 1 account, Codex, 20% of the weekly limit") && prov.includes("2026-11-27"), "drawer lacks the measurement source");
-    assert.ok(prov.includes(`<td class="prov-num">${mode === "task" ? "9.65×" : "13.2×"}</td>`), `${mode}: drawer subsidy not the ${mode} value`);
+    assert.ok(prov.includes(`Our measurement: 1 account, Codex, ${OWN_PP}% of the weekly limit`) && prov.includes(rows[0].dataDate), "drawer lacks the measurement source");
+    assert.ok(prov.includes(`<td class="prov-num">${x}</td>`), `${mode}: drawer subsidy not the ${mode} value`);
   }
+});
+
+test("Codex kit prices.json: the GPT-6.2 Sol Plus reference is the upstream value the measurement replaced", () => {
+  const pj = JSON.parse(fs.readFileSync(path.join(ROOT, "kits", "codex", "prices.json"), "utf8"));
+  const ref = pj.sites["ChatGPT Plus"]["gpt-6.2-sol"];
+  const e = plusSol62[0];
+  assert.equal(ref.basis, "upstream");
+  assert.equal(ref.id, e.replaced.id);
+  assert.ok(near(ref.subsidy, e.replaced.subsidy, 1e-9), `prices.json ${ref.subsidy} vs replaced ${e.replaced.subsidy}`);
+  assert.ok(!/own-measurement/.test(ref.id));
 });
 
 test("Own measurement: GPT-6.1 Sol Plus, Pro plans and other models keep their own values", () => {

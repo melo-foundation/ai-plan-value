@@ -17,6 +17,8 @@ import crypto from "node:crypto";
 
 export const ARM_WORKLOAD_VERSION = "1";
 export const WEIGHT_ARMS = ["cache", "input", "output", "reasoning"];
+/** Workload cycle of each arm, in tasks: the reasoning arm rotates 3 puzzle kinds; the others repeat one prompt shape. */
+export const ARM_CYCLE = { cache: 1, input: 1, output: 1, reasoning: 3 };
 /** Token type each arm isolates (kind names of scripts/weights.mjs). */
 export const ARM_KIND = { cache: "cached", input: "input", output: "output", reasoning: "reasoning" };
 export const NO_TOOLS = "Answer in this message only: do not run commands, call tools or read files.";

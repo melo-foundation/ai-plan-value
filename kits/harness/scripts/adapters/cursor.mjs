@@ -27,6 +27,7 @@
 
 import path from "node:path";
 import { dotsToHyphens, splitJsonStream, versionOf } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const PLANS = ["Cursor Pro", "Cursor Pro+", "Cursor Ultra"];
 const MONEY = /^\$?\s*(\d{1,7}(?:[.,]\d{1,4})?)\s*\$?$/;
@@ -103,7 +104,7 @@ export default {
 
   meter: {
     unit: "% of the plan's monthly included usage ($ used ÷ --included-usd)",
-    windows: { monthly: { perMonth: 1 } },
+    windows: windowsOf("monthly"),
     window: "monthly",
     note: "Cursor Pro / Pro+ / Ultra meter in $ of included usage per month; the kit converts the dashboard $ to % of --included-usd. Usage the dashboard allows past the included $ (the unstated bonus) is not counted, so the monthly API value is for the included $ only.",
     manual: {

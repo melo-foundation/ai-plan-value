@@ -32,9 +32,9 @@ import { fileURLToPath } from "node:url";
 import { ADAPTERS, adapterFor, baseUrlFor, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
 import { analyseRun, apiStop, RUN_SCHEMA, typedResolution } from "./fit.mjs";
-import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, manualEvery, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
-import { promptAt, WORKLOAD_VERSION, workloadHash, approxTokens } from "../workload/prompts.mjs";
-import { API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
+import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, capText, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { WORKLOAD_CYCLE, promptAt, WORKLOAD_VERSION, workloadHash, approxTokens } from "../workload/prompts.mjs";
+import { API_ARM_CYCLE, API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
 
@@ -549,17 +549,21 @@ async function cmdRun(a) {
   const promptOf = (n) => (arm ? armPromptAt(arm, n, tag) : promptAt(n, tag));
   const idleMin = numOpt(a, "idle-min", ctx.mode === "manual" ? 2 : 3);
   const settleMin = numOpt(a, "settle-min", ctx.mode === "manual" ? 5 : 2);
-  for (const old of ["target", "usd-target"]) if (a[old] != null) fail(`--${old} is gone: the run stops at --precision (default 0.1) or --max-pct points of the plan's window (default 5)`);
+  for (const old of ["target", "usd-target"]) if (a[old] != null) fail(`--${old} is gone: the run stops at --precision (default 0.1) or --max-pct points of the plan's window (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
   const precision = numOpt(a, "precision", DEFAULT_PRECISION);
   if (!(precision > 0 && precision < 1)) fail("--precision: a fraction between 0 and 1, e.g. 0.1");
-  const maxPct = numOpt(a, "max-pct", DEFAULT_MAX_PCT);
-  if (!(maxPct > 0)) fail("--max-pct: a number above 0");
+  // cap: --max-pct, else 10 on a whole-percent meter and 5 on a decimal one (from the readings)
+  const maxOpt = a["max-pct"] != null ? numOpt(a, "max-pct", null) : null;
+  if (maxOpt != null && !(maxOpt > 0)) fail("--max-pct: a number above 0");
+  let maxPct = maxOpt ?? DEFAULT_MAX_PCT_WHOLE;
   const ceilingPct = numOpt(a, "ceiling-pct", DEFAULT_CEILING_PCT);
   const maxCalls = numOpt(a, "max-calls", 3000);
   const pollEvery = Math.max(1, Math.round(numOpt(a, "poll-every", 1)));
   // manual readings: --every, else after every call unless the first typed reading shows decimals
   const everyOpt = a.every != null ? Math.max(1, Math.round(numOpt(a, "every", 1))) : null;
-  const stopLine = (w) => `±${Math.round(precision * 100)}% of the estimate with ${MIN_STOP_STEPS}+ meter steps, or +${maxPct} pp of ${w} · ceiling ${ceilingPct}%`;
+  // a precision stop waits for one full cycle of the workload's prompt profiles (the arms repeat one shape)
+  const cycleLength = arm ? API_ARM_CYCLE[arm] ?? 1 : WORKLOAD_CYCLE;
+  const stopLine = (w) => `${precisionText(precision, "meter", cycleLength, "call")}, or ${capText(maxOpt)} of ${w} · ceiling ${ceilingPct}%`;
   const callTimeoutMs = numOpt(a, "call-timeout-s", 300) * 1000;
   const capacityOpt = a.capacity != null ? numOpt(a, "capacity", null) : null;
   const dry = !!a["dry-run"];
@@ -685,11 +689,16 @@ async function cmdRun(a) {
   const startX = start.windows[primary];
   const cap = startX?.capacity || null;
   const per = expectedUsdPerPp(ctx, primary);
+  const q0 = start.resolution?.[primary] ?? null;
+  const q0Pts = q0 == null ? null : startX?.unit === "%" ? q0 : cap ? (100 * q0) / cap : null;
+  const decimalKnown = q0Pts != null && q0Pts < 1;
+  const capNow = () => (maxOpt != null ? maxOpt : decimalKnown ? DEFAULT_MAX_PCT : maxPctFor(null, run.readings.slice(startIdx).map((r) => pctOf(r.windows?.[primary])).filter((x) => x != null)));
+  maxPct = capNow();
   const maxUsd = a["max-usd"] != null ? numOpt(a, "max-usd", null) : per ? 3 * per * maxPct : Infinity;
   const startPct = pctOf(startX);
   if (startPct != null && startPct + maxPct > ceilingPct) fail(`${primary} at ${f(startPct, 1)}%: +${maxPct} pp would pass ${ceilingPct}%; run after the reset`);
   const fine = Object.keys(start.windows).filter((w) => w !== primary && !windowDef(ad, w).monthFactor);
-  run.stopRule = ruleRecord({ precision, maxPct, window: primary, fineWindow: fine.length ? fine.join(",") : null });
+  run.stopRule = ruleRecord({ precision, maxPct, window: primary, fineWindow: fine.length ? fine.join(",") : null, cycleLength });
   // the start reading's shown step, in points of the window
   const q = start.resolution?.[primary] ?? null;
   const qPts = q == null ? null : startX?.unit === "%" ? q : cap ? (100 * q) / cap : null;
@@ -699,7 +708,8 @@ async function cmdRun(a) {
   log(`stop ${stopLine(primary)}${cap ? "" : ` (${primary} reports no window size: no cap)`}${Number.isFinite(maxUsd) ? ` · max $${f(maxUsd)}` : ""}`);
   log(`pacing ${ctx.mode === "manual" ? "manual " : ""}reading ${every === 1 ? "after every call" : `every ${every} calls`}`);
   const stopNow = () => {
-    const r = apiStop({ run, primary, fromIdx: startIdx, precision, maxPct });
+    maxPct = capNow();
+    const r = apiStop({ run, primary, fromIdx: startIdx, precision, maxPct, cycleLength });
     updateRule(run.stopRule, r);
     return r;
   };
@@ -826,12 +836,17 @@ function printSummary(r) {
     }
     const u = x.usdPerUnit;
     const ci = u.ci95 ? `${f(u.ci95[0], 6)}–${f(u.ci95[1], 6)}` : "—";
-    log(`${w.padEnd(14)} ${f(x.first, 4)} → ${f(x.last, 4)} ${x.unit} · $${f(u.est, 6)} per ${x.unit === "%" ? "pp" : x.unit} (95% ${ci})${x.poolUsd ? ` · window $${f(x.poolUsd.est)}` : ""}${x.monthlyApiUsd ? ` · month $${f(x.monthlyApiUsd.est)}` : ""}`);
+    log(`${w.padEnd(14)} ${f(x.first, 4)} → ${f(x.last, 4)} ${x.unit} · $${f(u.est, 6)} per ${x.unit === "%" ? "pp" : x.unit} (95% fit precision for this workload ${ci})${x.poolUsd ? ` · window $${f(x.poolUsd.est)}` : ""}${x.monthlyApiUsd ? ` · month $${f(x.monthlyApiUsd.est)}` : ""}`);
   }
+  if (r.cycles?.usable) {
+    const c = r.cycles;
+    const u = c.usdPerPp;
+    log(`whole cycles ${c.cycles} × ${c.cycleLength} calls · ${c.window} ${f(c.from.pct, 4)} → ${f(c.to.pct, 4)} · $${f(u.est, 6)} per point (95% fit precision for this workload, with between-cycle spread ${u.ci95 ? `${f(u.ci95[0], 6)}–${f(u.ci95[1], 6)}` : "—"})`);
+  } else if (r.cycles) log(`whole cycles: ${r.cycles.reason}`);
   if (r.subsidy) {
     const s = r.subsidy;
     const ci = (c) => (c ? `${f(c[0])}–${f(c[1])}` : "—");
-    log(`monthly API value $${f(s.monthlyApiUsd.est)} (95% ${ci(s.monthlyApiUsd.ci95)}) from ${s.window}${s.multiple ? ` · subsidy ${f(s.multiple.est)}× (95% ${ci(s.multiple.ci95)}) on $${f(r.fee.feeUsd)}${r.fee.currency === "CNY" ? ` (¥${r.fee.feeLocal})` : ""}` : ""}`);
+    log(`monthly API value $${f(s.monthlyApiUsd.est)} (95% fit precision for this workload ${ci(s.monthlyApiUsd.ci95)}) from ${s.window}${s.multiple ? ` · subsidy ${f(s.multiple.est)}× (95% fit precision for this workload ${ci(s.multiple.ci95)}) on $${f(r.fee.feeUsd)}${r.fee.currency === "CNY" ? ` (¥${r.fee.feeLocal})` : ""}` : ""}`);
     if (s.site) log(`site ${f(s.site.value)}× · measured ÷ site ${f(s.site.ratio, 3)}`);
   }
   for (const fl of r.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
@@ -940,7 +955,7 @@ run options
   --manual            type the meter from the dashboard
   --window <name>     the plan window: cap and subsidy (default: the adapter's)
   --precision F       stop when the 95% interval of $ per unit is within ± this fraction (default ${DEFAULT_PRECISION})
-  --max-pct N         stop after N points of the plan window since the start (default ${DEFAULT_MAX_PCT})
+  --max-pct N         stop after N points of the plan window since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)
   --ceiling-pct N     never pass N% of a monthly or weekly window (default ${DEFAULT_CEILING_PCT})
   --every N           calls between manual readings (default 1; 5 when the first reading shows decimals)
   --tag <tag>         run name (default <date>-<provider>)

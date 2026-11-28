@@ -75,7 +75,8 @@ Add-ons: integer % reading over Δ pp `0.41/Δ`; promo period 0.2; attribution i
 |---|---|
 | Claude Pro / Max / Ultra / Team | from the scenario range below, min 0.05 (0.1 when the sample mix is unrecorded); CursorBench 0.2 |
 | Google AI, SuperGrok, Kimi, MiniMax | 0.2 |
-| ChatGPT, Cursor, GitHub Copilot, GLM | 0.05 |
+| ChatGPT | 0.1 (exact 0.123): measured workload gap, below |
+| Cursor, GitHub Copilot, GLM | 0.05 |
 | API, Kilo Pass, Ollama credits | 0 |
 | Other | 0.1 |
 
@@ -138,15 +139,30 @@ Files: `data/quota-measurements/*.json` (schema `ai-plan-value.quota-measurement
 
 | Cell | Workload | Weekly limit used | $/pp (95% CI) | Subsidy (95% CI) | Cost metrics |
 |---|---|---|---|---|---|
-| ChatGPT Plus × GPT-6.2 Sol, all levels | agentic coding, 643 calls, 80% of input cached | 19 → 31% (12 pp) | 0.6609 (0.6165–0.7054) | 13.22× (12.33–14.11) | AA Coding Agent, CursorBench, T3 turn, per 1M tokens |
-| ChatGPT Plus × GPT-6.2 Sol, all levels | single long prompts, little caching | 31 → 39% (8 pp) | 0.4825 (0.4660–0.4989) | 9.65× (9.32–9.98) | AA Intelligence task |
+| ChatGPT Plus × GPT-6.2 Sol, all levels | agentic coding, 643 calls, 80% of input cached | 19 → 31% (12 pp) | 0.6609 (0.6165–0.7054) | 13.22× (12.33–14.11) | AA Coding Agent, CursorBench, T3 turn |
+| ChatGPT Plus × GPT-6.2 Sol, all levels | single long prompts, little caching | 31 → 39% (8 pp) | 0.4825 (0.4660–0.4989) | 9.65× (9.32–9.98) | AA Intelligence task, per 1M tokens (extrapolated) |
 
 - Run: 1 account, Codex CLI 0.172.0, GPT-6.2 Sol medium, 2026-11-27; API prices $2 input, $0.10 cached, $10 output per 1M tokens.
 - Subsidy = 100 × weekly $/pp × 4 weeks ÷ $20.
 - $/pp ratio agentic ÷ single: 1.37 (1.28–1.46), `chatgpt-plus-gpt-6-2-sol-compare.json`.
-- Agentic run verdict `contaminated`: the 5-hour meter moved 1 pp in the idle check before the run; the weekly meter did not move. Used as is.
 - Grade: S4 (one account, own token logs + first-party meter), σ_S 0.2, no transfer step (no †), no upstream cap. The measured CI (σ 0.014–0.030) is inside σ_S.
-- Replaces: 14.93× = GPT-6.1 Sol Plus via M2 (Priors, 2026-11-09).
+- Replaces: 9.712× = Priors (`priors-repo::chatgpt-plus::gpt-6-2-sol`, Priors medium, 2026-11-27). The 14.93× it is sometimes confused with is Fei2411's GPT-6.1 Sol Plus cell (2 accounts, 31 pp, 2026-11-09), which GPT-6.2 Sol inherited via M2 before Priors listed it. Build record: `entry.replaced { id, origin, subsidy, lines }`, `stats.reliability.ownMeasurements.cells[].previous` / `previousId`.
+- Kit reference: `kits/codex/prices.json` gives the Codex kit the replaced upstream value for this cell (`basis: "upstream"`), not our own measurement; the kit prints `measured ÷ upstream`.
+
+Verdict (per file, `REL.ownMeasurementVerdict`):
+
+| File verdict after false positives | Metrics the file sets | Step |
+|---|---|---|
+| `contaminated` | its `appliesTo.modes` (the default file: modes no file names) | attribution, σ 0.15, in `rel.x[metric]` |
+| `check`, `clean` | — | none |
+
+- False positives: `falsePositives: [{ code, reason }]` in the measurement file drops every flag with that code before the verdict is recomputed (worst remaining severity: error → contaminated, warning → check, else clean). An entry without a `reason` is ignored.
+- Data: `entry.ownMeasurement[].verdict`, `entry.ownMeasurement[].falsePositives`, `stats.reliability.ownMeasurements.cells[].contaminatedModes`.
+
+Token mix (W1) from the two workloads:
+
+- ChatGPT σ_W = max(0.05, |ln(S_agentic ÷ S_single)| ÷ (2 × 1.2816)): the measured gap is taken as an 80% range. 13.22 ÷ 9.65 = 1.37, ln 1.37 = 0.315 → σ_W 0.123 on every ChatGPT row and metric. Data: `stats.reliability.ownMeasurements.chatgptMixSigma`.
+- Per 1M tokens (3:1 input:output, no cache) lies outside both workloads: 37.5% input, 62.5% output in API $, against 57% / 1% / 42% (uncached / cached / output) for single prompts. Extrapolation step σ_E = ln-gap × (distance from the single-prompt mix ÷ distance between the two workload mixes) ÷ 1.2816, distances in API-$-share space. On 2026-11-27: 0.315 × 0.280 ÷ 0.150 ÷ 1.2816 = 0.457. σ_W(tokens) = √(0.123² + 0.457²) = 0.474. Data: `rel.w.tokens`, `stats.reliability.ownMeasurements.cells[].extrapolation`.
 - Not applied: ChatGPT Pro plans, other GPT models.
 - Build: the file with `appliesTo.default` sets `subsidyMultiple`; each file sets `subsidyByMode[metric]` for its `appliesTo.modes`. Row id prefix `own-measurement::`. The page uses `subsidyByMode[metric]` for real cost, sort and ranges.
 - To add a cell: commit the kit's result as a new file with `plan`, `siteModelId`, `accounts`, `meter.ppConsumed`, `subsidy { est, ci95 }`, `appliesTo { modes, default }`. Strip account and session ids, paths, timestamps and prompts.

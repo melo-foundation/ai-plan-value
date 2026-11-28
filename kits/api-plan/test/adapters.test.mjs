@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ADAPTERS, adapterFor, adapterForPlan, baseUrlFor, MeterShapeError, parseGlm, parseMinimax, parseBailian, parseDeeprelay, parseOllama, parseMimo, toEpochS } from "../scripts/adapters.mjs";
+import { ADAPTERS, adapterFor, adapterForPlan, baseUrlFor, MeterShapeError, parseGlm, parseMinimax, parseBailian, parseDeeprelay, parseOllama, parseMimo, reconcileBailian, toEpochS, windowDef } from "../scripts/adapters.mjs";
+import { MONTH_FACTORS } from "../../lib/windows.mjs";
 import { requestFor, usageFrom, parseManual, redact } from "../scripts/api-plan.mjs";
 import { promptAt, workloadHash, CYCLE } from "../workload/prompts.mjs";
 
@@ -109,6 +110,45 @@ test("meter: GLM windows by unit + number, MCP pool ignored, ordinal fallback", 
   assert.equal(n.windows.weekly.used, 2);
   assert.throws(() => parseGlm({ data: {} }), (e) => e instanceof MeterShapeError && /--manual/.test(e.message));
   assert.throws(() => parseGlm({ data: { limits: [{ type: "TIME_LIMIT", percentage: 1 }] } }), /no TOKENS_LIMIT/);
+});
+
+test("meter: a GLM 1-day TOKENS_LIMIT is a daily window (× 28 on the weekly basis), not weekly", () => {
+  const r = parseGlm({ data: { limits: [{ type: "TOKENS_LIMIT", unit: 1, number: 1, percentage: 9 }, { type: "TOKENS_LIMIT", unit: 6, number: 1, percentage: 41 }, { type: "TOKENS_LIMIT", unit: 3, number: 5, percentage: 23 }] } });
+  assert.deepEqual(Object.keys(r.windows).sort(), ["5h", "daily", "weekly"]);
+  assert.equal(r.windows.daily.used, 9);
+  assert.equal(r.windows.weekly.used, 41);
+  assert.equal(windowDef(ADAPTERS.glm, "daily").monthFactor, 28);
+  assert.equal(windowDef(ADAPTERS.glm, "weekly").monthFactor, 4);
+});
+
+test("month factors come from the shared table: weekly × 4 everywhere (Kimi legacy too), monthly × 1, daily × 28, 5h none", () => {
+  for (const ad of Object.values(ADAPTERS)) {
+    for (const [name, def] of Object.entries(ad.meter.windows)) {
+      const base = name.split("-")[0];
+      assert.equal(def.monthFactor, MONTH_FACTORS[base].perMonth, `${ad.id} ${name}`);
+      assert.ok(def.monthFactorSource, `${ad.id} ${name} source`);
+    }
+  }
+  assert.equal(ADAPTERS.kimi.meter.windows.weekly.monthFactor, 4);
+  assert.equal(windowDef(ADAPTERS.glm, "weekly-1").monthFactor, 4, "a second GLM weekly window");
+});
+
+test("meter: Bailian unit from the field name and the range across readings", () => {
+  // *Percentage fields are used ratios 0–1 (bl renders percentage × 100)
+  const a = parseBailian({ per1MonthPercentage: 0.5, per5HourPercentage: 0.02 });
+  assert.equal(a.windows.monthly.used, 50);
+  assert.equal(a.windows.monthly.scale, "ratio");
+  // a value above 1 can only be a percentage
+  const b = parseBailian({ per1MonthPercentage: 12.5 });
+  assert.equal(b.windows.monthly.used, 12.5);
+  assert.equal(b.windows.monthly.scale, "percent");
+  // across a run: one reading above 1 makes the low readings percentages too
+  const run = [0.5, 0.8, 1.6].map((v) => parseBailian({ per1MonthPercentage: v }).windows.monthly);
+  assert.equal(reconcileBailian(run), 2);
+  assert.deepEqual(run.map((w) => w.used), [0.5, 0.8, 1.6]);
+  const low = [0.2, 0.25, 0.3].map((v) => parseBailian({ per1MonthPercentage: v }).windows.monthly);
+  assert.equal(reconcileBailian(low), 0);
+  assert.deepEqual(low.map((w) => Math.round(w.used * 1e9) / 1e9), [20, 25, 30]);
 });
 
 test("meter: MiniMax counts are remaining (used = total − remaining); percent variant; text model picked; bad key", () => {

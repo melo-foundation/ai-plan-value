@@ -138,7 +138,8 @@ test("qwen telemetry: input includes cached; thoughts inside output; JSON stats 
 
 test("qwen bl token-plan → window %; hasQuotaData false and missing window fail", () => {
   const j = { per5HourPercentage: 0.02, per1WeekPercentage: 0.2, per1MonthPercentage: 0.0875, per1MonthResetTime: Date.parse("2026-12-01T00:00:00Z"), hasQuotaData: true };
-  assert.deepEqual(readingFromBl(j), { pct: 8.75, resetsAt: Date.parse("2026-12-01T00:00:00Z") / 1000, periodType: "monthly" });
+  assert.deepEqual(readingFromBl(j), { pct: 8.75, resetsAt: Date.parse("2026-12-01T00:00:00Z") / 1000, periodType: "monthly", raw: 0.0875, scale: "ratio" });
+  assert.deepEqual([readingFromBl({ per1MonthPercentage: 3.5 }).pct, readingFromBl({ per1MonthPercentage: 3.5 }).scale], [3.5, "percent"], "a value above 1 is a percentage");
   assert.equal(readingFromBl(j, "weekly").pct, 20);
   assert.throws(() => readingFromBl({ hasQuotaData: false }), /bl auth login/);
   assert.throws(() => readingFromBl({ per5HourPercentage: 0.1 }, "monthly"), /no monthly window/);
@@ -221,15 +222,17 @@ test("kimi, --auto-meter through /usages with $KIMI_CODE_API_KEY: key sent, neve
   const home = path.join(s.root, "kimi-home");
   const api = await fakeApi(s.meter, { path: "/coding/v1/usages", body: (used) => ({ usages: { limit_5h: { used_ratio: 0.01 }, limit_month_total: { used_ratio: used / 100, reset_time: new Date(Date.now() + 9 * 86400000).toISOString() } } }) });
   try {
-    const r = await drive(["run", "--harness", "kimi", "--plan", "Kimi Pro", "--bin", s.bin, "--tag", "ka", "--auto-meter", "--max-pct", "4", ...common], { env: { ...s.env, KIMI_CODE_HOME: home, KIMI_CODE_BASE_URL: `${api.url}/coding/v1`, KIMI_CODE_API_KEY: SECRET, FAKE_BETA: "0.2" }, meter: s.meter });
+    const r = await drive(["run", "--harness", "kimi", "--plan", "Kimi Pro", "--bin", s.bin, "--tag", "ka", "--auto-meter", "--max-pct", "10", ...common], { env: { ...s.env, KIMI_CODE_HOME: home, KIMI_CODE_BASE_URL: `${api.url}/coding/v1`, KIMI_CODE_API_KEY: SECRET, FAKE_BETA: "0.8" }, meter: s.meter });
     assert.equal(r.code, 0, r.stderr + r.stdout);
     assert.equal(r.prompts.length, 0, r.stdout);
     assert.ok(api.auth.length > 0 && api.auth.every((h) => h === `Bearer ${SECRET}`));
     const res = s.result("ka");
     assert.equal(res.meter.mode, "auto");
-    assert.ok(res.fit.usdPerPp.ci95[0] <= 0.2 && 0.2 <= res.fit.usdPerPp.ci95[1] && within(res.fit.usdPerPp.est, 0.2, 0.1), JSON.stringify(res.fit.usdPerPp));
+    // β 0.8 $/pp: a 20-task cycle stays inside the 10 pp cap
+    assert.ok(res.fit.usdPerPp.ci95[0] <= 0.8 && 0.8 <= res.fit.usdPerPp.ci95[1] && within(res.fit.usdPerPp.est, 0.8, 0.1), JSON.stringify(res.fit.usdPerPp));
     assert.equal(res.precision.reached, true, JSON.stringify(res.precision));
     assert.equal(res.run.stopReason, "precision reached");
+    assert.ok(res.run.tasks >= 20 && res.precision.halfWidthAtStop <= 0.1, "one full 20-task cycle before a precision stop");
     for (const t of [r.stdout, r.stderr, s.resultText("ka"), s.manifestText("ka")]) assert.ok(!t.includes(SECRET), "token leaked");
     assertClean(s.resultText("ka"), s.root);
   } finally {
@@ -246,10 +249,11 @@ test("kimi, --auto-meter: whole-% monthly meter, decimal 5h meter → only month
     assert.equal(r.code, 0, r.stderr + r.stdout);
     assert.match(r.stdout, /· 5h meter reported/);
     const res = s.result("kn");
-    assert.match(res.run.stopReason, /^(precision reached|\+5 pp cap reached)$/, JSON.stringify(res.precision));
+    // whole-% monthly meter: the 10 pp cap
+    assert.match(res.run.stopReason, /^(precision reached|\+10 pp cap reached)$/, JSON.stringify(res.precision));
     assert.equal(res.precision.stopWindow, "monthly");
     assert.deepEqual(res.precision.fine.map((x) => x.window), ["5h"]);
-    assert.ok(res.precision.usedPp <= 6, String(res.precision.usedPp));
+    assert.ok(res.precision.usedPp <= 11, String(res.precision.usedPp));
     assert.equal(res.meter.window, "monthly");
     const manifest = JSON.parse(s.manifestText("kn"));
     assert.ok(manifest.readings.every((x) => Number.isFinite(x.fine?.pct)));

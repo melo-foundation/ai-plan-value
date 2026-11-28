@@ -28,6 +28,7 @@
  */
 
 import { redact, sleep } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const PLANS = ["Devin Pro", "Devin Max"];
 const DONE_STATUS = new Set(["exit", "error", "suspended"]);
@@ -150,11 +151,10 @@ export default {
   },
 
   meter: {
-    unit: "% of the plan's daily (Pro) or weekly quota",
-    windows: { daily: { perMonth: 30 }, weekly: { perMonth: 4 } },
+    unit: "% of the plan's weekly quota",
+    windows: windowsOf("weekly", "daily"),
     window: "weekly",
-    windowFor: (plan) => (plan === "Devin Pro" ? "daily" : "weekly"),
-    note: "Devin reports no tokens: the result is ACUs per task and per meter point, and $ at --acu-usd, not an API-$ subsidy. Pro uses the daily quota (× 30), Max the weekly (× 4).",
+    note: "Devin reports no tokens: the result is ACUs per task and per meter point, and $ at --acu-usd, not an API-$ subsidy. Pro and Max use the weekly quota (× 4, site convention); on Pro the weekly pool runs out before the daily one.",
     manual: {
       where: "the quota % at app.devin.ai/settings/usage",
       url: "https://app.devin.ai/settings/usage",

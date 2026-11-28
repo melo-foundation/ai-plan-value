@@ -15,7 +15,7 @@
       "autoMeter": "undocumented",
       "unit": "% of the model's daily requests",
       "window": "daily",
-      "windowsPerMonth": 30,
+      "windowsPerMonth": 28,
       "tokens": "per call (telemetry file); per task (JSON output) as fallback"
     },
     {
@@ -132,7 +132,7 @@
       "mode": "cloud",
       "meter": "manual",
       "autoMeter": null,
-      "unit": "% of the plan's daily (Pro) or weekly quota",
+      "unit": "% of the plan's weekly quota",
       "window": "weekly",
       "windowsPerMonth": 4,
       "inputs": ["acu-usd"],

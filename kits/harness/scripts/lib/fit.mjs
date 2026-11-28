@@ -17,14 +17,19 @@ import * as RF from "../../../codex/scripts/rollout-fit.mjs";
 export const MAX_LEVELS = 80;
 const GRID = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5];
 
-/** API $ of one usage record. usage: { uncached, cached, cacheWrite, output } tokens; price per 1M. */
+/**
+ * API $ of one usage record. usage: { uncached, cached, cacheWrite, output } tokens; price per 1M.
+ * Cache writes at the model's cache-write price (price.cacheWrite, from aaPricing) when it has
+ * one, else at the input rate; the API plan kit prices them the same way (api-plan/scripts/site.mjs).
+ */
 export function priceUsage(u, p) {
   const parts = {
-    uncachedInput: ((u.uncached + (u.cacheWrite || 0)) * p.input) / 1e6,
+    uncachedInput: (u.uncached * p.input) / 1e6,
     cachedInput: (u.cached * p.cachedInput) / 1e6,
+    cacheWrite: ((u.cacheWrite || 0) * (Number.isFinite(p.cacheWrite) ? p.cacheWrite : p.input)) / 1e6,
     output: (u.output * p.output) / 1e6,
   };
-  return { usd: parts.uncachedInput + parts.cachedInput + parts.output, parts };
+  return { usd: parts.uncachedInput + parts.cachedInput + parts.cacheWrite + parts.output, parts };
 }
 
 /** Grid step for the fit: the reading step, coarsened so that the observed span has ≤ MAX_LEVELS levels. */
@@ -46,7 +51,7 @@ export function fitReadings(readings, { window = null } = {}) {
   const { q, readingStep } = fitGrid(readings);
   const floorQ = (x) => Math.floor(x / q + 1e-9) * q;
   const rs = readings.map((x, i) => ({ i, ts: x.ts, r: q === readingStep ? x.pct : floorQ(x.pct), resetsAt: x.resetsAt ?? null, cb: x.usd, ca: x.usd }));
-  const epochs = RF.epochsOf(rs);
+  const epochs = RF.epochsOf(rs, q);
   const observedPp = epochs.reduce((s, ep) => s + (ep[ep.length - 1].r - ep[0].r), 0);
   const info = {
     ...base,
@@ -110,17 +115,22 @@ export function excessMoves(readings, beta, step = 1) {
 }
 
 /**
- * Idle checks: pairs of readings with no task between them. moved = the later reading is above
- * the earlier one by at least the reading step (a window reset is not movement).
+ * Idle checks: pairs of readings with no task between them (the same rule as the Codex kit's,
+ * rollout-fit.mjs idleChecks). moved = the later reading is above the earlier one by more than
+ * the API $ recorded between them ÷ the fitted $/pp, plus one reading step (a window reset is not
+ * movement). usdPerPp: the window fit's estimate (null: no allowance for own use).
  */
-export function idleMoves(idle, readings, step = 0) {
+export function idleMoves(idle, readings, step = 0, usdPerPp = null) {
   return (idle || []).map((it) => {
     const a = readings[it.from];
     const b = readings[it.to];
     if (!a || !b) return { phase: it.phase, checked: false };
-    const reset = b.pct < a.pct || (a.resetsAt != null && b.resetsAt != null && Math.abs(b.resetsAt - a.resetsAt) > RF.RESET_TOLERANCE_S);
+    const known = a.resetsAt != null && b.resetsAt != null;
+    const reset = known ? Math.abs(b.resetsAt - a.resetsAt) > RF.RESET_TOLERANCE_S : b.pct < a.pct;
     const delta = b.pct - a.pct;
-    return { phase: it.phase, checked: !reset, before: a.pct, after: b.pct, minutes: RF.round((b.ts - a.ts) / 60000, 2), moved: !reset && delta > Math.max(step, 0) / 2 && delta > 1e-9 };
+    const usdBetween = Number.isFinite(b.usd) && Number.isFinite(a.usd) ? b.usd - a.usd : 0;
+    const { ownPp, allowedPp } = RF.idleAllowance(usdBetween, usdPerPp, Math.max(step, 0));
+    return { phase: it.phase, checked: !reset, before: a.pct, after: b.pct, minutes: RF.round((b.ts - a.ts) / 60000, 2), usdBetween, ownPp, allowedPp, moved: !reset && delta > allowedPp + 1e-9 };
   });
 }
 

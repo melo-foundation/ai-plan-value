@@ -31,6 +31,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { dotsToHyphens, loginFile, splitJsonStream, versionOf } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const DEFAULT_BASE = "https://api.mistral.ai/v1";
 // tests point the budget call at a local server
@@ -136,7 +137,7 @@ export default {
 
   meter: {
     unit: "% of the monthly Vibe budget",
-    windows: { monthly: { perMonth: 1 } },
+    windows: windowsOf("monthly"),
     window: "monthly",
     note: "Mistral Vibe Pro: one monthly budget shown as % used; the subsidy uses 100 × monthly $/pp.",
     manual: {

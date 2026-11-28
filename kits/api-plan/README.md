@@ -22,16 +22,16 @@ Use your provider's `--provider`, key variable and `--model` from the table belo
 
 | `--provider` | Plans | Key variable | Meter | Meter source | Dashboard | One run uses | Status |
 |---|---|---|---|---|---|---|---|
-| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | up to +5% of the monthly total | Untested |
-| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | up to +5% of the weekly limit | Untested |
-| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | up to +5% of the weekly limit | Untested |
-| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | up to +5% of the monthly quota | Untested |
-| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | up to +5% of the monthly input allowance | Untested |
-| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | up to +5% of the monthly credits | Untested |
-| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | up to +5% of the monthly credits | Untested |
-| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | up to +5% of the monthly credits | Untested |
+| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | up to +11% of the monthly total | Untested |
+| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | up to +11% of the weekly limit | Untested |
+| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | up to +11% of the weekly limit | Untested |
+| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | up to +11% of the monthly quota | Untested |
+| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | up to +11% of the monthly input allowance | Untested |
+| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | up to +11% of the monthly credits | Untested |
+| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | up to +11% of the monthly credits | Untested |
+| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | up to +11% of the monthly credits | Untested |
 
-Stops at ±10% precision or 5% of the limit, whichever comes first. Time: unknown until the first real run. Per-plan figures at the 5% cap (API $, calls, time):
+Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at 10% of the limit on a whole-% meter (5% when the readings show decimals); at the cap it finishes a cycle that ends within +1%. Time: unknown until the first real run. Per-plan figures at the 5% cap (API $, calls, time):
 
     node kits/api-plan/scripts/api-plan.mjs estimate
 
@@ -42,9 +42,11 @@ Every automatic provider also runs with `--manual`.
 | Window | Month factor |
 |---|---|
 | monthly | × 1 |
-| weekly, 7-day | × 4 |
-| Kimi weekly (legacy plans) | × 5 |
+| weekly, 7-day (Kimi legacy included) | × 4 |
+| daily | × 28 (7 × 4) |
 | 5-hour, session | none |
+
+Factors: `kits/lib/windows.mjs`, shared by every kit. With several windows, the lowest monthly value sets the subsidy.
 
 | Value | Source |
 |---|---|
@@ -114,7 +116,7 @@ Run file: `kits/api-plan/results/runs/<tag>/run.json`.
 
 One line per call:
 
-    14:02 s0004 shared 200 in 7360 (cached 6615) out 912  $0.0068  Σ$0.412  weekly 24.00% +3.00/5  ±14.2% (3 steps, weekly)  5h 41.0%  cap in ~12 min
+    14:02 s0004 shared 200 in 7360 (cached 6615) out 912  $0.0068  Σ$0.412  weekly 24.00% +3.00/10  ±14.2% (3 steps, weekly)  5h 41.0%  cap in ~28 min
 
 | You see | Do |
 |---|---|
@@ -131,7 +133,9 @@ Each run writes `kits/api-plan/results/<tag>.json` and prints a summary. To anal
 
 | Line | Value |
 |---|---|
-| `<window> … $x per pp (95% lo–hi)` | API $ per 1% of the window (per credit, count or token on those meters) |
+| `whole cycles N × 24 calls … (…, with between-cycle spread lo–hi)` | API $ per point from the first tick to the last tick after a completed cycle; the interval adds the cycle-to-cycle spread |
+| `whole cycles: no complete cycle after the first tick` | rerun with a larger `--max-pct` |
+| `<window> … $x per pp (95% fit precision for this workload lo–hi)` | API $ per 1% of the window (per credit, count or token on those meters); the interval is the fit's precision on this workload's token mix and leaves out the workload effect |
 | `window $` | API $ in one full window |
 | `month $` | window $ × the month factor |
 | `monthly API value` | the smallest month $ over the windows |
@@ -163,7 +167,7 @@ On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is 
 | `reasoning` | a short puzzle, number-only answer | 16000 | `reasoning_effort: high` (OpenAI); `thinking` (Anthropic); `think: true` (Ollama) |
 | `write` | a unique ≈ 30k-token system prompt with `cache_control` (Anthropic API only) | 16 | none |
 
-Each arm stops at ±10% precision or 5% of the limit, whichever comes first; five arms use up to 25%. `--window` picks the plan window.
+Each arm stops at ±10% over whole cycles (2+; reasoning arm: 3 calls, the others 1) at a tick, or at the cap (+1% to finish a cycle); five arms use up to 55% on whole-% meters, 30% otherwise. `--window` picks the plan window.
 
 | Message or flag | Do |
 |---|---|
@@ -213,7 +217,7 @@ Each arm stops at ±10% precision or 5% of the limit, whichever comes first; fiv
 | `--manual` | type the meter from the dashboard | automatic where the table says so |
 | `--window` | a window the meter reports | per provider |
 | `--precision` | 95% half-width ÷ estimate to stop at | 0.1 |
-| `--max-pct` | points of the plan window since the start | 5 |
+| `--max-pct` | points of the plan window since the start | 10 (whole-% meter), 5 (decimal readings) |
 | `--ceiling-pct` | % of any monthly or weekly window never to pass | 85 |
 | `--every` | calls between manual readings | 1; 5 when your first reading has decimals |
 | `--region` | `glm`, `minimax`: `cn`; `bailian`, `step`: `intl`; `mimo`: `sgp` | global (`bailian`, `step`, `mimo`: mainland China) |

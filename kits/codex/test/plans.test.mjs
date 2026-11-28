@@ -12,6 +12,8 @@ import { PLANS, planById, planFee, resolvePlan } from "../scripts/plans.mjs";
 import { pacing, siteRefFor, ARMS, MAX_PARALLEL } from "../scripts/codex-quota.mjs";
 import { BILLING_PERIODS } from "../../../scripts/billing-periods.mjs";
 import { simulateRun, PRICES } from "./sim.mjs";
+import { DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
+import { CAP_SLACK_PP, MIN_PRECISION_CYCLES } from "../../lib/cycles.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
@@ -140,24 +142,29 @@ test("a window with fewer than 3 steps is unusable", () => {
   assert.match(w.reason, /fewer than 3 steps/);
 });
 
-test("pacing: no fixed targets; Plus 1 task at a time inside the +5 pp cap; Pro adds parallel tasks to reach the cap within --max-hours", () => {
+test("pacing: no fixed targets; Plus 1–2 tasks at a time inside the cap; Pro adds parallel tasks to reach the cap within --max-hours", () => {
   for (const cfg of Object.values(ARMS)) assert.ok(!("targetPp" in cfg) && !("targetPp5h" in cfg));
   const plus = planById("plus");
   for (const arm of ["A", "B"]) {
     const p = pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES });
-    assert.equal(p.parallel, 1, arm);
-    assert.equal(p.maxPct, 5);
-    assert.equal(p.est.pp, 5, `${arm}: the cap fits in ${ARMS[arm].maxHours} h`);
-    assert.ok(p.est.hours < 1.5, `${arm} ${p.est.hours} h`);
+    assert.ok(p.parallel >= 1 && p.parallel <= 2, `${arm} ${p.parallel}`);
+    assert.equal(p.maxPct, DEFAULT_MAX_PCT_WHOLE);
+    assert.equal(p.est.pp, DEFAULT_MAX_PCT_WHOLE, `${arm}: the cap fits in ${ARMS[arm].maxHours} h`);
+    assert.ok(p.est.hours <= ARMS[arm].maxHours, `${arm} ${p.est.hours} h`);
   }
+  // pacing sizes on the site's own value (our measurement), not the upstream reference
+  const raw = REAL_PRICES.sites["ChatGPT Plus"]["gpt-6.2-sol"];
+  const paced = raw.siteValue?.subsidy ?? raw.subsidy;
+  assert.ok(within(pacing({ arm: "A", plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES }).usdPerPp, (paced * 20) / 400, 1e-9));
   for (const id of ["pro-10x", "pro-20x", "pro-500"]) {
     const plan = planById(id);
     for (const arm of ["A", "B"]) {
       const p = pacing({ arm, plan, model: "gpt-6.2-sol", prices: REAL_PRICES });
       assert.ok(p.parallel >= 1 && p.parallel <= MAX_PARALLEL);
-      assert.ok(p.est.pp <= 5 && p.est.pp >= RF.MIN_STEPS, `${id} ${arm} ${p.est.pp} pp`);
+      assert.ok(p.est.pp <= DEFAULT_MAX_PCT_WHOLE && p.est.pp >= RF.MIN_STEPS, `${id} ${arm} ${p.est.pp} pp`);
       assert.ok(p.est.hours <= ARMS[arm].maxHours + 1e-9 || p.est.pp === RF.MIN_STEPS, `${id} ${arm} ${p.est.hours} h`);
-      assert.ok(within(p.usdPerPp, (siteRefFor(REAL_PRICES, "gpt-6.2-sol", plan.name).subsidy * planFee(plan)) / 400, 1e-9));
+      const raw = REAL_PRICES.sites[plan.name]["gpt-6.2-sol"];
+      assert.ok(within(p.usdPerPp, ((raw.siteValue?.subsidy ?? siteRefFor(REAL_PRICES, "gpt-6.2-sol", plan.name).subsidy) * planFee(plan)) / 400, 1e-9));
     }
   }
   assert.ok(pacing({ arm: "A", plan: planById("pro-20x"), model: "gpt-6.2-sol", prices: REAL_PRICES }).parallel > pacing({ arm: "A", plan: planById("pro-20x"), model: "gpt-6.2-sol", prices: REAL_PRICES, maxPct: 2 }).parallel, "a smaller cap needs fewer streams");
@@ -180,14 +187,14 @@ test("dry run: Pro reading with no --plan fails; --plan picks the tier; unknown 
     const b = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run"], env);
     assert.equal(b.status, 0, b.stderr);
     assert.match(b.stdout, new RegExp(`plan +ChatGPT Pro 20x · \\$${billed("ChatGPT Pro 20x")}/month`));
-    assert.match(b.stdout, /stop +±10% of the estimate with 3\+ weekly meter steps, or \+5 pp of the weekly meter, or 3 h · ceiling 85%$/m);
+    assert.match(b.stdout, new RegExp(`stop +±10% over whole 20-task cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, or 3 h · ceiling 85%$`, "m"));
     assert.match(b.stdout, /pacing +\d parallel · at most [\d.]+ h, \+[\d.]+ pp weekly, API \$[\d.]+/);
     const plus = cli(["run", "--arm", "B", "--plan", "plus", "--dry-run"], env);
-    assert.match(plus.stdout, /stop +±10% of the estimate with 3\+ weekly meter steps, or \+5 pp of the weekly meter, or 2 h · ceiling 85% · 5h meter reported/);
+    assert.match(plus.stdout, new RegExp(`stop +±10% over whole cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, or 2 h · ceiling 85% · 5h meter reported`));
     assert.match(cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--max-pct", "3", "--precision", "0.2"], env).stdout, /stop +±20% .* \+3 pp of the weekly meter/);
     const old = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--target-pp", "5"], env);
     assert.equal(old.status, 1);
-    assert.match(old.stderr, /--target-pp is gone: the run stops at --precision \(default 0\.1\) or --max-pct points of the weekly meter \(default 5\)/);
+    assert.match(old.stderr, /--target-pp is gone: the run stops at --precision \(default 0\.1\) or --max-pct points of the weekly meter \(default 10 on whole-percent meters, 5 otherwise\)/);
     const win = cli(["run", "--arm", "cache", "--plan", "plus", "--dry-run", "--window", "5h"], env);
     assert.equal(win.status, 1);
     assert.match(win.stderr, /--window is gone/);
@@ -215,30 +222,47 @@ function fakeRun(args, env) {
   return { r, tmp, tag, manifest: read(path.join(tmp, "scratch", "runs", tag, "manifest.json")), result: read(path.join(tmp, "scratch", "results", `${tag}.json`)) };
 }
 
-test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly readings and stops at ±10%; analyse without --plan asks for it", () => {
+test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly readings over whole 20-task cycles inside the 5 pp cap; analyse without --plan asks for it", () => {
+  // ≈ 0.09 weekly pp per task: a 20-task cycle ≈ 1.8 pp, so 2 whole cycles fit inside the cap
   const { r, tmp, tag, manifest, result } = fakeRun(["--plan", "pro-20x", "--parallel", "3"], {
     FAKE_CODEX_PLAN: "pro",
     FAKE_CODEX_WINDOWS: "weekly",
-    FAKE_CODEX_BETA: JSON.stringify({ "5h": 1, weekly: 0.1 }),
+    FAKE_CODEX_BETA: JSON.stringify({ "5h": 5, weekly: 1 }),
     FAKE_CODEX_SLEEP_MS: "150",
   });
   try {
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.deepEqual(manifest.plan, { id: "pro-20x", name: "ChatGPT Pro 20x", feeUsd: billed("ChatGPT Pro 20x"), planType: "pro" });
     assert.equal(manifest.parallel, 3);
+    // the rule's estimate at the stop: whole cycles from the first weekly tick, ±10% or better
     assert.equal(manifest.stopReason, "precision reached", JSON.stringify(manifest.stopRule));
     assert.equal(manifest.stopRule.fineWindow, null);
     assert.equal(manifest.stopRule.stopWindow, "weekly");
-    assert.ok(manifest.stopRule.halfWidth <= 0.1 && manifest.stopRule.usedPp < 5 + 3, JSON.stringify(manifest.stopRule));
-    assert.match(r.stdout, /stop +±10% of the estimate with 3\+ weekly meter steps/);
+    assert.equal(manifest.stopRule.cycleLength, 20);
+    assert.ok(manifest.stopRule.usedPp <= DEFAULT_MAX_PCT_WHOLE + CAP_SLACK_PP, JSON.stringify(manifest.stopRule));
+    const est = manifest.stopRule.estimate;
+    assert.ok(est && est.cycles >= MIN_PRECISION_CYCLES && manifest.stopRule.halfWidth <= 0.1, JSON.stringify(manifest.stopRule));
+    assert.ok(est.to.done - est.from.done >= est.cycles * 20, "the window holds whole 20-task cycles");
+    assert.ok(within(est.usdPerPp, 1, 0.05), String(est.usdPerPp));
+    assert.match(r.stdout, /stop +±10% over whole 20-task cycles \(2\+\), at a weekly meter tick/);
+    // analyse reports the same whole-cycle estimate, with the multiple on the plan's fee
+    assert.equal(result.cycles.usable, true, JSON.stringify(result.cycles));
+    assert.equal(result.cycles.cycleLength, 20);
+    assert.ok(Math.abs(result.cycles.usdPerPp.est - est.usdPerPp) < 1e-6);
+    assert.ok(within(result.cycles.multiple.est, (100 * result.cycles.usdPerPp.est * 4) / billed("ChatGPT Pro 20x"), 1e-9));
+    assert.match(r.stdout, /whole cycles \d+ × 20 tasks · weekly/);
     assert.deepEqual(manifest.stopRule.fine, []);
-    assert.equal(result.precision.reached, true);
-    assert.ok(!codes(result).includes("low_precision"));
+    // idle checks with real-like timing (the fake writes its last token_count before it exits):
+    // both phases read the closing ping, nothing moved
+    assert.deepEqual(result.idle.map((x) => [x.phase, x.checked, x.moved]), [["before", true, false], ["after", true, false]], JSON.stringify(result.idle));
+    assert.ok(!codes(result).includes("idle_unchecked") && !codes(result).includes("meter_moved_idle"), JSON.stringify(result.flags));
+    assert.equal(result.precision.reached, manifest.stopReason === "precision reached");
+    assert.equal(codes(result).includes("low_precision"), manifest.stopReason !== "precision reached");
     assert.ok(!/ 5h /.test(r.stdout.split("\n").find((l) => /exit 0/.test(l)) || ""), "no 5h column without a 5h window");
     assert.deepEqual(Object.keys(result.windows), ["weekly"]);
     assert.equal(result.plan, "pro-20x");
     assert.equal(result.planPriceUsd, billed("ChatGPT Pro 20x"));
-    assert.ok(within(result.windows.weekly.usdPerPp.est, 0.1, 0.1), String(result.windows.weekly.usdPerPp.est));
+    assert.ok(within(result.windows.weekly.usdPerPp.est, 1, 0.1), String(result.windows.weekly.usdPerPp.est));
     assert.ok(result.subsidy.site, "site reference on Pro 20x");
     assert.equal(result.subsidy.site.value, siteRefFor(REAL_PRICES, "gpt-6.2-sol", "ChatGPT Pro 20x").subsidy);
     assert.ok(r.stdout.includes("site gpt-6.2-sol Pro 20x"), r.stdout);
@@ -267,23 +291,29 @@ test("run stops at --max-hours once weekly made 3 steps; the hours cap is a low-
   }
 });
 
-test("run stops at the +--max-pct weekly cap when ±precision is out of reach: finishes normally, low_precision", () => {
+test("run stops at the +--max-pct weekly cap when ±precision is out of reach: finishes normally, low_precision; outside use between idle pings is flagged", () => {
+  // another client adds 2 weekly pp whenever a ping starts: each idle check's closing ping sees it
   const { r, tmp, manifest, result } = fakeRun(["--plan", "pro-20x", "--precision", "0.001", "--max-pct", "3", "--parallel", "1"], {
     FAKE_CODEX_PLAN: "pro",
     FAKE_CODEX_WINDOWS: "weekly",
     FAKE_CODEX_BETA: JSON.stringify({ "5h": 1, weekly: 0.1 }),
+    FAKE_CODEX_IDLE_PP: JSON.stringify({ weekly: 2 }),
   });
   try {
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(manifest.stopReason, "+3 pp cap reached");
     assert.ok(manifest.stopRule.usedPp >= 3 && manifest.stopRule.usedPp < 4, String(manifest.stopRule.usedPp));
     assert.equal(manifest.stopRule.reached, false);
-    assert.match(r.stdout, /low precision: ±[\d.]+% at the stop; target ±0%/);
+    // 0.9 weekly pp a task: no whole 20-task cycle fits in +3 pp, so there is no interval at the stop
+    assert.match(r.stdout, /low precision: (±[\d.]+%|no 95% interval) at the stop; target ±0%/);
     const f = result.flags.find((x) => x.code === "low_precision");
     assert.ok(f && f.severity === "warning", JSON.stringify(result.flags));
     assert.match(f.detail, /on the weekly meter at the stop/);
     assert.equal(result.precision.reached, false);
     assert.ok(result.windows.weekly.usable, "the cap run still has a weekly fit");
+    assert.deepEqual(result.idle.filter((x) => x.moved).map((x) => x.phase), ["before", "after"], JSON.stringify(result.idle));
+    assert.ok(result.idle.every((x) => x.after - x.before >= 2 && x.allowedPp < 2), JSON.stringify(result.idle));
+    assert.equal(result.flags.find((x) => x.code === "meter_moved_idle")?.severity, "error");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -23,7 +23,7 @@
     "input": 2,
     "cachedInput": 0.1,
     "output": 10,
-    "asOf": "2026-11-26"
+    "asOf": "2026-11-28"
   },
   "tokens": {
     "input": 10672683,
@@ -60,14 +60,16 @@
       14.108189
     ],
     "sigmaLn": 0.030196,
-    "definition": "monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $20"
+    "definition": "monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $20",
+    "monthFactor": 4,
+    "monthFactorSource": "site convention: Fei2411 \"×4周\", monthly value = 4 weekly pools (scripts/refresh-data.mjs)",
+    "ci95Label": "fit precision for this workload (excludes the workload effect)"
   },
   "appliesTo": {
     "modes": [
       "agent",
       "cursor",
-      "turn",
-      "tokens"
+      "turn"
     ],
     "default": true
   },
@@ -81,18 +83,8 @@
       "code": "not_exactly_linear",
       "severity": "info",
       "detail": "weekly: no single line through every step; the meter does not follow API $ exactly"
-    },
-    {
-      "code": "meter_moved_idle",
-      "severity": "error",
-      "detail": "5h moved 0 → 1 during idle check (before)"
-    },
-    {
-      "code": "idle_unchecked",
-      "severity": "warning",
-      "detail": "idle check after has no readings on both sides"
     }
   ],
-  "verdict": "contaminated",
-  "verdictNote": "contaminated: the 5-hour meter moved 1 point during the idle check before the run; the weekly meter did not move"
+  "verdict": "clean",
+  "kitVersion": "1.3.0"
 }

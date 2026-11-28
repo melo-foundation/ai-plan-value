@@ -23,7 +23,12 @@
  *      anything, stderr names FAKE_CODEX_LEAK), FAKE_CODEX_LEAK (a string written into
  *      session_meta, rate_limits and stderr, as an account id or email would be),
  *      FAKE_CODEX_NO_RATE=1 (token_count events carry no rate_limits), FAKE_CODEX_NO_CACHE=1 (the
- *      prompt cache never hits).
+ *      prompt cache never hits), FAKE_CODEX_TAIL_MS (ms between the last token_count timestamp and
+ *      exit, default 300 for pings and 0 for tasks; the real codex-cli 0.172.0 returns about 2.7 s after a ping's last
+ *      token_count), FAKE_CODEX_IDLE_PP (JSON {"5h", weekly}: pp of outside use added to the meter
+ *      when a ping starts, as another client on the account would).
+ *
+ * Every timestamp written is earlier than the moment the process exits, as with the real CLI.
  */
 
 import fs from "node:fs";
@@ -79,6 +84,7 @@ for (let i = 0; ; i++) {
 }
 const nowS = Math.floor(Date.now() / 1000);
 const st = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, "utf8")) : { u: { "5h": 0.3, weekly: 20.3 }, resets: { "5h": nowS + 4 * 3600, weekly: nowS + 4 * 86400 }, n: 0 };
+if (isPing && process.env.FAKE_CODEX_IDLE_PP) for (const [w, pp] of Object.entries(JSON.parse(process.env.FAKE_CODEX_IDLE_PP))) st.u[w] += pp;
 
 // session: new, or the one resumed
 fs.mkdirSync(sessDir, { recursive: true });
@@ -176,4 +182,8 @@ fs.writeFileSync(path.join(sessDir, `${sid}.json`), JSON.stringify(sess));
 st.lastTs = base + 2 * k;
 fs.writeFileSync(statePath, JSON.stringify(st));
 fs.rmdirSync(lockPath);
+// return only after the last token_count timestamp, plus the tail
+const tail = Number(process.env.FAKE_CODEX_TAIL_MS ?? (isPing ? 300 : 0));
+const lastLineTs = base + 2 * (k - 1);
+if (Date.now() < lastLineTs + tail) pause(lastLineTs + tail - Date.now() + 1);
 console.log(JSON.stringify({ type: "thread.started", thread_id: sid }));

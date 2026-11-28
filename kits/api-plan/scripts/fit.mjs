@@ -22,8 +22,9 @@
  */
 
 import * as RF from "../../codex/scripts/rollout-fit.mjs";
-import { adapterFor, windowDef } from "./adapters.mjs";
-import { DEFAULT_MAX_PCT, DEFAULT_PRECISION, decide, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
+import { adapterFor, reconcileBailian, windowDef } from "./adapters.mjs";
+import { CI_LABEL, DEFAULT_PRECISION, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
+import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 export const RESULT_SCHEMA = "api-plan.result/1";
 export const RUN_SCHEMA = "api-plan.run/1";
@@ -68,7 +69,7 @@ export function fitAutoWindow(run, w, C) {
   const rs = readingsOf(run, w, C);
   const def = windowDef(adapterFor(run.adapter), w);
   const capacity = [...rs].reverse().find((x) => x.capacity > 0)?.capacity ?? def.capacity ?? null;
-  const base = { window: w, label: def.label, unit: rs[0]?.unit ?? def.unit, mode: "auto", readings: rs.length, capacity, monthFactor: def.monthFactor ?? null };
+  const base = { window: w, label: def.label, unit: rs[0]?.unit ?? def.unit, mode: "auto", readings: rs.length, capacity, monthFactor: def.monthFactor ?? null, monthFactorSource: def.monthFactorSource ?? null };
   if (rs.length < 2) return { ...base, usable: false, reason: "fewer than 2 readings" };
   const q = resolutionOf(rs.map((x) => x.used));
   const move = Math.max(...rs.map((x) => x.used)) - Math.min(...rs.map((x) => x.used));
@@ -95,7 +96,7 @@ export function fitManualWindow(run, w, C) {
   const rs = readingsOf(run, w, C);
   const def = windowDef(adapterFor(run.adapter), w);
   const capacity = [...rs].reverse().find((x) => x.capacity > 0)?.capacity ?? def.capacity ?? null;
-  const base = { window: w, label: def.label, unit: def.unit, mode: "manual", readings: rs.length, capacity, monthFactor: def.monthFactor ?? null };
+  const base = { window: w, label: def.label, unit: def.unit, mode: "manual", readings: rs.length, capacity, monthFactor: def.monthFactor ?? null, monthFactorSource: def.monthFactorSource ?? null };
   const before = rs.filter((x) => x.phase.startsWith("before"));
   const after = rs.filter((x) => x.phase.startsWith("after"));
   if (!before.length || !after.length) return { ...base, usable: false, reason: "needs a reading before and after the run" };
@@ -127,25 +128,48 @@ export function fitManual(run, w, C) {
 const pctOfWindow = (x) => (x && Number.isFinite(x.used) && x.capacity > 0 ? (100 * x.used) / x.capacity : null);
 
 /**
- * The stopping rule (kits/lib/stop.mjs) on a run record so far: readings from index fromIdx (the
- * start reading) on, the step fit of the primary (plan) window and of every window without a month
- * factor (5-hour, session) that every reading since the start carries (the finer windows, reported
- * in fine[]; only the primary window stops the run). The cap
- * counts primary-window points; a window with no capacity has no cap (null usedPp).
+ * Plan-window readings of a run record as cycle points (kits/lib/cycles.mjs): % of capacity
+ * when the window has one, else its own unit; done = calls before the reading.
  */
-export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
+function cyclePoints(readings, w, C) {
+  return readings
+    .filter((r) => Number.isFinite(r.windows?.[w]?.used))
+    .map((r) => {
+      const x = r.windows[w];
+      const k = Math.min(r.afterCall ?? 0, C.length - 1);
+      return { ts: r.ts, pct: pctOfWindow(x) ?? x.used, usd: C[k], cb: C[Math.max(0, k - 1)], ca: C[k], resetsAt: x.resetsAt ?? null, done: k };
+    });
+}
+
+/**
+ * The stopping rule (tick-aligned whole cycles, kits/lib/cycles.mjs) on a run record so far:
+ * readings from index fromIdx (the start reading) on; the primary (plan) window decides; every
+ * window without a month factor (5-hour, session) that every reading since the start carries is
+ * fitted and reported in fine[]. The cap counts primary-window points; a window with no capacity
+ * has no cap (null usedPp). cycleLength: calls in one workload cycle.
+ */
+export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = null, cycleLength = 1 }) {
   const sub = { ...run, readings: run.readings.slice(fromIdx) };
   const C = cumulative(run.calls || []);
   const ad = adapterFor(run.adapter);
-  const tests = [{ window: primary, plan: true, fit: fitAutoWindow(sub, primary, C) }];
+  const fine = [];
   const names = [...new Set(sub.readings.flatMap((r) => Object.keys(r.windows || {})))];
   for (const w of names) {
     if (w === primary || windowDef(ad, w).monthFactor) continue;
-    if (sub.readings.every((r) => Number.isFinite(r.windows?.[w]?.used))) tests.unshift({ window: w, fit: fitAutoWindow(sub, w, C) });
+    if (sub.readings.every((r) => Number.isFinite(r.windows?.[w]?.used))) fine.push({ window: w, fit: fitAutoWindow(sub, w, C) });
   }
-  const pcts = sub.readings.map((r) => pctOfWindow(r.windows?.[primary]));
-  const used = pcts.length && pcts.every((x) => x != null) ? usedPp(pcts.map((pct) => ({ pct }))) : null;
-  return decide({ tests, used, precision, maxPct });
+  const capped = sub.readings.every((r) => pctOfWindow(r.windows?.[primary]) != null);
+  const d = cycleDecide({ points: cyclePoints(sub.readings, primary, C), cycleLength, done: (run.calls || []).length, precision, maxPct: capped ? maxPct : Infinity, window: primary, fine });
+  return capped ? d : { ...d, usedPp: null };
+}
+
+/** Whole-cycle estimate of a finished run on its plan window, per window unit (a % window: per pp). */
+export function runCycles(run, C) {
+  const w = run.primary;
+  if (!w || !(run.calls || []).length) return null;
+  const length = run.stopRule?.cycleLength ?? 1;
+  const start = Math.max(0, run.readings.findIndex((r) => r.phase === "before-1"));
+  return { window: w, ...cycleResult(cyclePoints(run.readings.slice(start), w, C), { cycleLength: length }) };
 }
 
 function poolAndMonth(win) {
@@ -156,8 +180,13 @@ function poolAndMonth(win) {
   return { ...win, poolUsd: pool, monthlyApiUsd: monthly };
 }
 
-/** Same-window idle comparison: meter change between two readings with no calls between. */
-function idleChecks(run) {
+/**
+ * Same-window idle comparison (the Codex kit's rule, rollout-fit.mjs idleChecks): meter change
+ * between two readings with no calls between. moved = a rise beyond the API $ of calls recorded
+ * between the two readings ÷ the window's fitted $ per unit, plus one meter step (resolution).
+ * windows: the fitted windows (for $ per unit; optional).
+ */
+function idleChecks(run, C, windows = {}) {
   const out = [];
   for (const it of run.idle || []) {
     const a = run.readings[it.from];
@@ -167,9 +196,13 @@ function idleChecks(run) {
       const x = a.windows[w];
       const y = b.windows?.[w];
       if (!y) continue;
-      const reset = x.resetsAt != null && y.resetsAt != null && Math.abs(y.resetsAt - x.resetsAt) > 600;
+      const reset = x.resetsAt != null && y.resetsAt != null && Math.abs(y.resetsAt - x.resetsAt) > RF.RESET_TOLERANCE_S;
       const q = Math.max(a.resolution?.[w] ?? 0, b.resolution?.[w] ?? 0);
-      out.push({ phase: it.phase, window: w, before: x.used, after: y.used, moved: !reset && y.used - x.used > Math.max(q / 2, 1e-9), reset, minutes: round((b.ts - a.ts) / 60000, 2) });
+      const at = (r) => C[Math.min(r.afterCall ?? 0, C.length - 1)];
+      const usdBetween = at(b) - at(a);
+      const fit = windows[w];
+      const { ownPp: ownUnits, allowedPp: allowed } = RF.idleAllowance(usdBetween, fit?.usable ? fit.usdPerUnit.est : null, q);
+      out.push({ phase: it.phase, window: w, before: x.used, after: y.used, usdBetween, ownUnits, allowed, moved: !reset && y.used - x.used > allowed + 1e-9, reset, minutes: round((b.ts - a.ts) / 60000, 2) });
     }
   }
   return out;
@@ -188,6 +221,15 @@ export function modelMatches(requested, got) {
 export function analyseRun(run) {
   const flags = [];
   const flag = (code, severity, detail) => flags.push({ code, severity, detail });
+  // Bailian ratio or percentage: the range across the run's readings decides (adapters.mjs)
+  if (run.adapter === "bailian") {
+    run = { ...run, readings: (run.readings || []).map((r) => ({ ...r, windows: Object.fromEntries(Object.entries(r.windows || {}).map(([k, w]) => [k, { ...w }])) })) };
+    const names = [...new Set(run.readings.flatMap((r) => Object.keys(r.windows)))];
+    for (const w of names) {
+      const n = reconcileBailian(run.readings.map((r) => r.windows[w]));
+      if (n) flag("meter_unit", "info", `${w}: ${n} reading(s) at or below 1 read as % (the run's other readings exceed 1, so the field holds percentages)`);
+    }
+  }
   const calls = run.calls || [];
   const ok = calls.filter((c) => c.ok);
   const C = cumulative(calls);
@@ -243,7 +285,7 @@ export function analyseRun(run) {
     if (x.usable && x.exactlyLinear === false) flag("not_exactly_linear", "info", `${w}: no single line through every step`);
     if (!x.usable && x.moved >= 0) flag("window_unusable", w === run.primary ? "error" : "info", `${w}: ${x.reason}`);
   }
-  const idle = idleChecks(run);
+  const idle = idleChecks(run, C, windows);
   for (const it of idle) {
     if (!it.moved) continue;
     const sev = it.phase === "before" || run.mode !== "manual" ? "error" : "warning";
@@ -264,6 +306,9 @@ export function analyseRun(run) {
     const m = bind.monthlyApiUsd;
     subsidy = {
       window: bind.window,
+      monthFactor: bind.monthFactor,
+      monthFactorSource: bind.monthFactorSource ?? null,
+      ci95Label: CI_LABEL,
       definition: `monthly API value = $ per ${bind.unit} × ${bind.capacity} (window size) × ${bind.monthFactor} (${bind.label} → month); multiple = monthly ÷ plan fee in USD`,
       monthlyApiUsd: m,
       otherWindows: candidates.slice(1).map((x) => ({ window: x.window, monthlyApiUsd: x.monthlyApiUsd.est })),
@@ -314,6 +359,7 @@ export function analyseRun(run) {
     cacheShare: tokens.input > 0 ? tokens.cachedInput / tokens.input : null,
     byProfile,
     windows,
+    cycles: runCycles(run, C),
     fiveHourWindowsPerWeek: fiveHour,
     subsidy,
     precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, fine: rule.fine ?? [], halfWidth: relHalfWidth(windows[run.primary]) } : null,

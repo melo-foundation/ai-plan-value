@@ -38,6 +38,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBailian } from "../../../api-plan/scripts/adapters.mjs";
 import { dotsToHyphens, redact, splitJsonStream, versionOf, whichBin } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const SANDBOXES = ["docker", "podman", "sandbox-exec"];
 const PLANS = ["阿里云百炼 Token Plan Lite (¥39)", "阿里云百炼 Token Plan Essential (¥79)", "阿里云百炼 Token Plan Standard (¥139)", "阿里云百炼 Token Plan Pro (¥312)", "Qwen Token Plan Standard"];
@@ -95,7 +96,7 @@ export function readingFromBl(json, window = "monthly") {
   const { windows } = parseBailian(json);
   const w = windows[window];
   if (!w) throw new Error(`bl usage token-plan has no ${window} window (has: ${Object.keys(windows).join(", ") || "none"})`);
-  return { pct: Math.round(w.used * 1e6) / 1e6, resetsAt: w.resetsAt ?? null, periodType: window };
+  return { pct: Math.round(w.used * 1e6) / 1e6, resetsAt: w.resetsAt ?? null, periodType: window, raw: w.raw ?? null, scale: w.scale ?? null };
 }
 
 export function runBl({ blBin = "bl", timeoutMs = 60000 }) {
@@ -162,7 +163,7 @@ export default {
 
   meter: {
     unit: "% of the monthly Token Plan quota",
-    windows: { monthly: { perMonth: 1 }, weekly: { perMonth: 4 }, "5h": { perMonth: null } },
+    windows: windowsOf("monthly", "weekly", "5h"),
     window: "monthly",
     fineWindow: "5h",
     note: "Token Plan windows are 5-hour, 7-day and monthly; the subsidy uses 100 × monthly $/pp (or 7-day × 4).",

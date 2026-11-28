@@ -66,6 +66,34 @@ test("flag: meter moved while idle (before: error; manual after: warning)", () =
   assert.equal(sevOf(m, "meter_moved_idle"), "warning");
 });
 
+test("idle check: one meter step plus the API $ between the readings is not movement; more is", () => {
+  const windows = { monthly: { beta: 0.6, start: 10, q: 0.01, capacity: 100, unit: "%" } };
+  const one = analyseRun(simulateRun({ adapter: "kimi", mode: "manual", calls: 40, windows, idleBump: { phase: "before", window: "monthly", amount: 0.01 } }).run);
+  assert.ok(!codes(one).includes("meter_moved_idle"), JSON.stringify(one.idle));
+  const it = one.idle.find((x) => x.phase === "before");
+  assert.ok(Math.abs(it.allowed - 0.01) < 1e-9 && it.usdBetween === 0, JSON.stringify(it));
+  const two = analyseRun(simulateRun({ adapter: "kimi", mode: "manual", calls: 40, windows, idleBump: { phase: "before", window: "monthly", amount: 0.03 } }).run);
+  assert.equal(sevOf(two, "meter_moved_idle"), "error");
+});
+
+test("Bailian run: readings above 1 make the whole run percentages; flagged meter_unit", () => {
+  const windows = { monthly: { beta: 0.24, start: 0.6, q: 0.01, capacity: 100, unit: "%" } };
+  const { run } = simulateRun({ adapter: "bailian", windows, calls: 200 });
+  // the CLI's raw values are the % themselves; the parser took those ≤ 1 for ratios
+  for (const r of run.readings) {
+    const w = r.windows.monthly;
+    const raw = w.used;
+    Object.assign(w, raw <= 1 ? { used: raw * 100, raw, scale: "ratio" } : { raw, scale: "percent" });
+  }
+  assert.ok(run.readings.some((r) => r.windows.monthly.raw <= 1) && run.readings.some((r) => r.windows.monthly.raw > 1));
+  const r = analyseRun(run);
+  assert.ok(codes(r).includes("meter_unit"), JSON.stringify(r.flags));
+  assert.ok(within(r.windows.monthly.usdPerUnit.est, 0.24, 0.1), String(r.windows.monthly.usdPerUnit.est));
+  assert.equal(r.subsidy.monthFactor, 1);
+  assert.match(r.subsidy.monthFactorSource, /month/);
+  assert.match(r.subsidy.ci95Label, /fit precision for this workload/);
+});
+
 test("flag: window reset (automatic: one intercept per window, still usable; manual: error)", () => {
   const a = analyseRun(simulateRun({ calls: 160, resetAt: { call: 80, window: "weekly" } }).run);
   assert.ok(codes(a).includes("window_reset"));

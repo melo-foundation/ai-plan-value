@@ -26,18 +26,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PLANS, DEFAULT_PLAN_ID, planById, planFee, plansForType } from "./plans.mjs";
-import { lowPrecisionDetail, relHalfWidth } from "../../lib/stop.mjs";
+import { CI_LABEL, lowPrecisionDetail, relHalfWidth } from "../../lib/stop.mjs";
+import { splitEpochs, RESET_TOLERANCE_S as LIB_RESET_TOLERANCE_S } from "../../lib/epochs.mjs";
+import { monthFactor } from "../../lib/windows.mjs";
 
 export const RESULT_SCHEMA = "codex-quota.result/1";
 export const COMPARE_SCHEMA = "codex-quota.compare/1";
 export const RUN_SCHEMA = "codex-quota.run/1";
 export const WINDOW_NAMES = { 300: "5h", 10080: "weekly" };
-export const WEEKS_PER_MONTH = 4; // site convention: Fei2411 "×4周", subsidy = 4 × weekly pool ÷ fee
+/** Weekly → month factor from the shared table (kits/lib/windows.mjs): 4, site convention (Fei2411 "×4周"). */
+export const WEEKS_PER_MONTH = monthFactor("weekly").perMonth;
 /** Monthly fee per kit plan id, from scripts/billing-periods.mjs (null: no record). */
 export const PLAN_PRICE_USD = Object.fromEntries(PLANS.map((p) => [p.id, planFee(p)]));
 /** Fewest meter steps a window fit needs. */
 export const MIN_STEPS = 3;
-export const RESET_TOLERANCE_S = 600;
+export const RESET_TOLERANCE_S = LIB_RESET_TOLERANCE_S;
 export const LONG_CONTEXT_TOKENS = 272000;
 
 // ---------------------------------------------------------------------------------------------
@@ -287,21 +290,15 @@ export function detectStep(readings) {
   return 0.01;
 }
 
-/** Split readings into epochs at window resets (resets_at moves by > 10 min, or the reading falls). */
-export function epochsOf(readings) {
-  const epochs = [];
-  let cur = [];
-  for (const x of readings) {
-    const prev = cur[cur.length - 1];
-    const moved = prev && prev.resetsAt != null && x.resetsAt != null && Math.abs(x.resetsAt - prev.resetsAt) > RESET_TOLERANCE_S;
-    const fell = prev && x.r < prev.r;
-    if (prev && (moved || fell)) {
-      epochs.push(cur);
-      cur = [];
-    }
-    cur.push(x);
-  }
-  if (cur.length) epochs.push(cur);
+/**
+ * Split readings into epochs at window resets (resets_at moves by > 10 min). A reading that falls
+ * inside one resets_at is stale (parallel streams log the meter out of order) and is dropped; see
+ * kits/lib/epochs.mjs. Returns the epochs; .stale lists the dropped readings.
+ */
+export function epochsOf(readings, q = null) {
+  const { epochs, stale, falls } = splitEpochs(readings, { q });
+  epochs.stale = stale;
+  epochs.staleFalls = falls;
   return epochs;
 }
 
@@ -736,7 +733,7 @@ export function fitWindow(priced, win) {
   const readings = readingsFor(priced, win);
   if (readings.length < 2) return { window: win, readings: readings.length, usable: false, reason: "fewer than 2 readings" };
   const q = detectStep(readings);
-  const epochs = epochsOf(readings);
+  const epochs = epochsOf(readings, q);
   const fits = [0, 1].map((lag) => fitWindowAtLag(epochs, q, lag));
   const ok = fits.filter((f) => f.fit && f.fit.beta > 0 && f.cr.length >= MIN_STEPS);
   const first = readings[0];
@@ -750,6 +747,8 @@ export function fitWindow(priced, win) {
     observedPp,
     firstReading: first.r,
     lastReading: last.r,
+    staleReadings: epochs.stale.length,
+    staleMaxFallPp: epochs.staleFalls.length ? Math.max(...epochs.staleFalls) : 0,
   };
   if (!ok.length) return { ...base, usable: false, reason: `fewer than ${MIN_STEPS} steps of ${q} pp inside one window epoch` };
   ok.sort((a, b) => b.fit.reml - a.fit.reml);
@@ -791,25 +790,43 @@ export function fitWindow(priced, win) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Idle checks: for each idle interval { start, end } (ISO), compare the last reading at or before
- * start with the first reading after end. Any move by ≥ one step while the run made (almost) no
- * calls is use from elsewhere.
+ * Meter points an idle check may move without outside use: the pings' own $ ÷ the fitted $/pp
+ * (0 when the window has no fit), plus one reading step (a step meter can tick on any spend).
  */
-export function idleChecks(priced, idle, wins) {
+export function idleAllowance(usdBetween, usdPerPp, q) {
+  const own = usdPerPp > 0 && usdBetween > 0 ? usdBetween / usdPerPp : 0;
+  return { ownPp: own, allowedPp: own + q };
+}
+
+/**
+ * Idle checks. An idle interval { start, end } (ISO) runs from the return of the opening ping to
+ * the return of the closing ping; codex writes a ping's last token_count about 2–3 s before the
+ * process returns. before = the last reading at or before start (the opening ping's last reading);
+ * after = the last reading at or before end that comes after it (the closing ping's last reading).
+ * Taking the first reading at or after end would read the first task call instead. moved = the
+ * meter rose by more than the closing ping's own $ ÷ the window's fitted $/pp plus one step.
+ * fits: { window: fitWindow result } for the $/pp (optional).
+ */
+export function idleChecks(priced, idle, wins, fits = {}) {
   const out = [];
   for (const it of idle || []) {
     const s = Date.parse(it.start);
     const e = Date.parse(it.end);
     for (const win of wins) {
       const rs = readingsFor(priced, win);
-      const before = [...rs].reverse().find((x) => x.ts <= s + 1000);
-      const after = rs.find((x) => x.ts >= e - 1000 && (!before || x.i > before.i));
+      const before = [...rs].reverse().find((x) => x.ts <= s);
+      const after = [...rs].reverse().find((x) => x.ts <= e && x.ts > s && (!before || x.i > before.i));
       if (!before || !after) {
         out.push({ phase: it.phase, window: win, checked: false });
         continue;
       }
       const reset = before.resetsAt != null && after.resetsAt != null && Math.abs(after.resetsAt - before.resetsAt) > RESET_TOLERANCE_S;
-      out.push({ phase: it.phase, window: win, checked: !reset, before: before.r, after: after.r, usdBetween: after.ca - before.cb, moved: !reset && after.r > before.r });
+      const q = detectStep(rs);
+      const usdBetween = after.ca - before.ca;
+      const fit = fits[win];
+      const { ownPp, allowedPp } = idleAllowance(usdBetween, fit?.usable ? fit.usdPerPp.est : null, q);
+      const delta = after.r - before.r;
+      out.push({ phase: it.phase, window: win, checked: !reset, before: before.r, after: after.r, usdBetween, ownPp, allowedPp, moved: !reset && delta > allowedPp + 1e-9 });
     }
   }
   return out;
@@ -932,12 +949,13 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
   for (const [w, r] of Object.entries(windows)) {
     if (r.epochs && r.epochs.length > 1) flag("window_reset", w === "weekly" ? "warning" : "info", `${w} window reset ${r.epochs.length - 1}× during the run; one intercept per window`);
     if (r.step && r.step !== 1) flag("meter_step", "info", `${w} readings move in steps of ${r.step} pp`);
+    if (r.staleReadings) flag("stale_readings", "info", `${w}: ${r.staleReadings} reading(s) below an earlier one inside the same window (parallel streams log the meter out of order; up to ${round(r.staleMaxFallPp, 3)} pp); dropped`);
     for (const s of r.shortSteps || []) flag("meter_jump", "error", `${w}: meter ran ${s.extraPp} pp ahead of usage at ${s.ts}`);
     if (r.usable && r.usdPerPp.bounds === null) flag("not_exactly_linear", "info", `${w}: no single line through every step; the meter does not follow API $ exactly`);
     if (!r.usable) flag("window_unusable", w === "weekly" ? "error" : "warning", `${w}: ${r.reason}`);
   }
-  const idle = idleChecks(priced, manifest?.idle, wins);
-  for (const it of idle) if (it.moved) flag("meter_moved_idle", "error", `${it.window} moved ${it.before} → ${it.after} during idle check (${it.phase})`);
+  const idle = idleChecks(priced, manifest?.idle, wins, windows);
+  for (const it of idle) if (it.moved) flag("meter_moved_idle", "error", `${it.window} moved ${it.before} → ${it.after} during idle check (${it.phase}); the pings' own use explains ${round(it.allowedPp, 2)} pp with one step`);
   for (const it of manifest?.idle || []) if (!idle.some((x) => x.phase === it.phase && x.checked)) flag("idle_unchecked", "warning", `idle check ${it.phase} has no readings on both sides`);
   if (manifest && !(manifest.idle || []).length) flag("idle_missing", "warning", "no idle checks recorded");
   if (manifest?.concurrentCodex?.length) flag("concurrent_codex_process", "warning", `${manifest.concurrentCodex.length} other codex process(es) running at start`);
@@ -951,15 +969,19 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
   if (wk?.usable && fee != null) {
     const b = wk.usdPerPp;
     const monthly = (x) => 100 * x * WEEKS_PER_MONTH;
+    const mf = monthFactor("weekly");
     subsidy = {
-      definition: `monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $${fee}`,
+      definition: `monthly API value = 100 × weekly $/pp × ${mf.perMonth} weeks; multiple = monthly ÷ $${fee}`,
       window: "weekly",
+      monthFactor: mf.perMonth,
+      monthFactorSource: mf.source,
+      ci95Label: CI_LABEL,
       monthlyApiUsd: { est: monthly(b.est), ci95: b.ci95 ? b.ci95.map(monthly) : null },
       multiple: { est: monthly(b.est) / fee, ci95: b.ci95 ? b.ci95.map((x) => monthly(x) / fee) : null, sigmaLn: b.relSe },
     };
     if (site?.subsidy) {
       const ratio = subsidy.multiple.est / site.subsidy;
-      subsidy.site = { value: site.subsidy, source: site.source ?? null, ratio, lnRatio: Math.log(ratio) };
+      subsidy.site = { value: site.subsidy, source: site.source ?? null, basis: site.basis ?? "site", ratio, lnRatio: Math.log(ratio) };
     }
   }
   const fh = windows["5h"];

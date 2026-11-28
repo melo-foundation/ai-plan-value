@@ -29,18 +29,18 @@ Pass `--plan` on Pro: its `plan_type` (`pro`, `prolite` or `promax`) does not na
 
 ## Values
 
-Defaults with GPT-6.2 Sol, medium effort. Stops at ±10% precision or 5% of the limit, whichever comes first; the precision is the weekly meter's. A run also stops at `--max-hours` once the weekly meter has moved 3 points.
+Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first weekly tick and counts whole workload cycles (run A: 20 tasks; run B: 1). It stops at a weekly tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at +10% of the weekly limit (whole-% meter; +5% if the meter shows decimals). At the cap it finishes the current cycle if that ends within +1%, else stops; the estimate is then the one at the last tick after a completed cycle, flagged `low_precision`. A run also stops at `--max-hours` once the weekly meter has moved 3 points.
 
 | Plan | Run | Uses | Tasks at a time | Takes |
 |---|---|---|---|---|
-| Plus | A | +3–5% of the weekly limit, usually +4% | 1 | about 40 min (20–60 min) |
-| Plus | B | +4–5%, usually +5% | 1 | about 55 min (40–60 min) |
-| Pro 10x | A | up to +5% | 3 | unknown until the first real run |
-| Pro 10x | B | up to +5% | 4 | unknown until the first real run |
-| Pro 20x | A | up to +5% | 5 | unknown until the first real run |
-| Pro 20x | B | up to +5% | 6 | unknown until the first real run |
-| Pro 500 | A | up to +5% | 6 | unknown until the first real run |
-| Pro 500 | B | up to +5% | 6 | unknown until the first real run |
+| Plus | A | +10% of the weekly limit; 4 cycles, `low_precision` | 1 | 93 min (2026-11-27 run, replayed) |
+| Plus | B | +6%; ±10% reached | 1 | 43 min plus any 5-hour pause (2026-11-27 run, replayed) |
+| Pro 10x | A | up to +11% | 5 | unknown until the first real run |
+| Pro 10x | B | up to +11% | 6 | unknown until the first real run |
+| Pro 20x | A | up to +11% | 6 | unknown until the first real run |
+| Pro 20x | B | up to +11% | 6 | unknown until the first real run |
+| Pro 500 | A | up to +11% | 6 | unknown until the first real run |
+| Pro 500 | B | up to +11% | 6 | unknown until the first real run |
 
 Add 14 min of idle checks to each run. `run --dry-run` prints the stop rule, tasks at a time and the most time and API value a run can take for your plan and `--model`.
 
@@ -92,7 +92,7 @@ Task folders: `~/.cache/codex-quota-runs/<tag>/`. Logs and manifest: `kits/codex
 
 One line per task:
 
-    14:02 r1-lru           exit 0       calls  18  $  0.412  5h 6%  weekly 22%  +3/5 pp  ±12.1% (3 steps, weekly)  cap in ~20 min
+    14:02 r1-lru           exit 0       calls  18  $  0.412  5h 6%  weekly 22%  +3/10 pp  ±12.1% (3 steps, weekly)  cap in ~50 min
 
 Plans without a 5-hour window show no `5h` column.
 
@@ -117,10 +117,12 @@ To analyse a run again:
 
 | Line | Value |
 |---|---|
-| `weekly … $x/pp (95% lo–hi)` | API $ per 1% of the weekly limit |
+| `weekly … $x/pp (95% fit precision for this workload lo–hi)` | API $ per 1% of the weekly limit; the interval is the fit's precision on this workload's token mix and leaves out the workload effect |
+| `whole cycles N × 20 tasks … $x/pp (…, with between-cycle spread lo–hi)` | API $ per 1% from the first weekly tick to the last tick after a completed cycle; the interval adds the cycle-to-cycle spread |
+| `whole cycles: no complete cycle after the first tick` | rerun with a larger `--max-pct` |
 | `monthly API value` | 100 × weekly $/pp × 4 |
 | `subsidy` | monthly API value ÷ the plan's fee |
-| `measured ÷ site` | your multiple ÷ the site's multiple for the model on your plan |
+| `measured ÷ site` or `measured ÷ upstream` | your multiple ÷ the site's multiple for the model on your plan; `upstream` (Fei2411 or Priors) where the site row is our own measurement |
 | `verdict` | `clean`, `check` (warnings) or `contaminated` (errors) |
 | compare `verdict` | `price-proportional`, `not price-proportional` or `inconclusive` |
 
@@ -145,12 +147,12 @@ Plus, GPT-6.2 Sol, defaults:
 
 | Arm | Calls | Effort | Tasks at a time | Uses | Takes |
 |---|---|---|---|---|---|
-| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | +3–5% of the weekly limit, usually +4% | unknown until the first real run |
-| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | +4–5%, usually +4% | unknown until the first real run |
-| `output` | a short prompt for 400 numbered lines | low | 3 | +4–5%, usually +4% | unknown until the first real run |
-| `reasoning` | a short puzzle, number-only answer | high | 3 | +4–5%, usually +4% | unknown until the first real run |
+| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | up to +11% of the weekly limit | unknown until the first real run |
+| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | up to +11% | unknown until the first real run |
+| `output` | a short prompt for 400 numbered lines | low | 3 | up to +11% | unknown until the first real run |
+| `reasoning` | a short puzzle, number-only answer | high | 3 | up to +11% | unknown until the first real run |
 
-Each arm stops at ±10% precision or 5% of the limit, whichever comes first, or at 2 h once the weekly meter has moved 3 points. All four: up to +20% of the weekly limit. Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands and the most time an arm can take.
+Each arm stops at ±10% over whole cycles (2+; reasoning arm: 3 tasks, the others 1) at a weekly tick, or at 10% of the limit (+1% to finish a cycle), or at 2 h once the weekly meter has moved 3 points. All four: up to +44% of the weekly limit. Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands and the most time an arm can take.
 
 | Line | Value |
 |---|---|
@@ -214,7 +216,7 @@ To read rollouts straight from the sessions folder:
 | `--model` | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-6-astra` | `gpt-6.2-sol` |
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<arm>` |
 | `--precision` | 95% half-width ÷ estimate of weekly $/pp to stop at | 0.1 |
-| `--max-pct` | weekly points since the start | 5 |
+| `--max-pct` | weekly points since the start | 10 (whole-% meter), 5 (decimal readings) |
 | `--max-hours` | hours; applies once the weekly meter has moved 3 points | A 3, B 2, token-weight arms 2 |
 | `--parallel` | tasks at a time, 1–6 | per plan: see Values and Token weights |
 | `--ceiling-pct` | weekly % never to pass | 85 |

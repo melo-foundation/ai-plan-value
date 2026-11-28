@@ -1,33 +1,53 @@
 /**
- * Stopping rule shared by every kit (Codex, API plan, harness): after every meter reading, refit;
- * stop when the 95% interval of the fitted API $ (or ACUs) per meter point is within ±precision of
- * the estimate with at least MIN_STOP_STEPS meter steps, or when the run has used maxPct points of
- * the plan's window since the start, whichever comes first. Only the plan window (the one that
- * carries the subsidy) decides: a finer window (a 5-hour meter next to the weekly one) is fitted and
- * reported, but its interval says nothing about the subsidy's, so it never stops a run. A cap stop
- * finishes the run normally; the analysis flags it low_precision.
- *
- * The fit itself is the kit's own (each kit's readings carry cumulative $ differently): decide()
- * takes window fits that expose usable, crossings and usdPerPp (or usdPerUnit) { est, ci95 }.
- * stopCheck() is the between-task form (harness kit): readings with the cumulative $ after each
- * task and the kit's fit function (harness lib/fit.mjs fitReadings). No imports: every kit, and
- * the Codex fitter itself, can load this file.
+ * Stopping rule shared by every kit (Codex, API plan, harness): the tick-aligned whole-cycle rule
+ * in kits/lib/cycles.mjs (cycleDecide, stopCheck). This file holds its constants and the pieces
+ * every kit and the Codex fitter load without a cycle: usedPp, relHalfWidth, the manifest record
+ * and the low_precision text. Only the plan window (the one that carries the subsidy) decides: a
+ * finer window (a 5-hour meter next to the weekly one) is fitted and reported, never stops a run.
+ * A cap stop finishes the run normally; the analysis flags it low_precision.
  *
  * Manual readings: whole-% meters read every 5 tasks almost never reach ±10% and hit the cap at
  * ±30–99%, while reading after every task usually reaches it, so manualEvery() asks after every
  * task unless the meter's resolution is known to be finer than 1 point.
  */
 
-export const DEFAULT_PRECISION = 0.1;
-export const DEFAULT_MAX_PCT = 5;
-export const DEFAULT_CEILING_PCT = 85;
-export const MIN_STOP_STEPS = 3;
+import { splitEpochs } from "./epochs.mjs";
 
-/** Meter points used across readings: rises summed, falls (window resets) skipped. */
+export const DEFAULT_PRECISION = 0.1;
+/** Cap for meters with decimal resolution (some reading is not a whole number). */
+export const DEFAULT_MAX_PCT = 5;
+/** Cap for whole-percent meters (ChatGPT weekly, whole-% dashboards): two whole cycles need the room. */
+export const DEFAULT_MAX_PCT_WHOLE = 10;
+
+/** Cap for the stop line: "+3 pp" for --max-pct 3; "+10 pp (+5 on a decimal meter)" by default. */
+export function capText(option) {
+  return option != null ? `+${option} pp` : `+${DEFAULT_MAX_PCT_WHOLE} pp (+${DEFAULT_MAX_PCT} on a decimal meter)`;
+}
+
+/** True when every reading is a whole number (a whole-percent meter). */
+export const wholePercent = (values) => values.length > 0 && values.every((v) => Number.isFinite(v) && Math.abs(v - Math.round(v)) < 1e-9);
+
+/**
+ * The cap in plan-window points: --max-pct when given, else DEFAULT_MAX_PCT_WHOLE on a
+ * whole-percent meter and DEFAULT_MAX_PCT on a meter with decimal resolution (from the readings).
+ */
+export function maxPctFor(option, values) {
+  if (option != null) return option;
+  return wholePercent(values) ? DEFAULT_MAX_PCT_WHOLE : DEFAULT_MAX_PCT;
+}
+export const DEFAULT_CEILING_PCT = 85;
+/** Fewest steps for a usable fit (and for the Codex hours cap). */
+export const MIN_STOP_STEPS = 3;
+/** What a result's 95% interval covers: the fit on this workload's token mix, not other workloads. */
+export const CI_LABEL = "fit precision for this workload (excludes the workload effect)";
+
+/**
+ * Meter points used across readings ({ pct, resetsAt? }): the rise inside each window epoch,
+ * summed; stale readings (a fall inside one resets_at, kits/lib/epochs.mjs) do not count.
+ */
 export function usedPp(readings) {
-  let s = 0;
-  for (let i = 1; i < readings.length; i++) if (readings[i].pct > readings[i - 1].pct) s += readings[i].pct - readings[i - 1].pct;
-  return s;
+  const { epochs } = splitEpochs(readings, { value: (x) => x.pct });
+  return epochs.reduce((s, ep) => s + (ep[ep.length - 1].pct - ep[0].pct), 0);
 }
 
 /** 95% half-width ÷ estimate of a window fit ({ usable, usdPerPp | usdPerUnit }), or null when there is no interval. */
@@ -38,50 +58,17 @@ export function relHalfWidth(fit) {
 }
 
 /**
- * The rule on fitted windows. tests: [{ window, fit, plan? }] (or [{ window, halfWidth, steps,
- * plan? }]); plan: true marks the plan window, the only one that can stop the run on precision
- * (with one test and no plan mark, that test is the plan window). The others come back in fine[]
- * for the report. used: plan-window points used since the start (null when the window has no %
- * scale: no cap). Returns { stop, reached, reason, halfWidth, steps, usedPp, window, fine }.
- */
-export function decide({ tests, used, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT }) {
-  const rows = tests.map((t) => {
-    const halfWidth = t.fit ? relHalfWidth(t.fit) : t.halfWidth ?? null;
-    const steps = t.fit ? (t.fit.usable ? t.fit.crossings ?? 0 : 0) : t.steps ?? 0;
-    return { window: t.window, plan: !!t.plan, halfWidth, steps, ok: halfWidth != null && halfWidth <= precision && steps >= MIN_STOP_STEPS };
-  });
-  // the plan window carries the subsidy, so only its precision can stop a run
-  const best = rows.find((x) => x.plan) || (rows.length === 1 ? rows[0] : null) || { window: null, halfWidth: null, steps: 0, ok: false };
-  const fine = rows.filter((x) => x !== best).map(({ window, halfWidth, steps }) => ({ window, halfWidth, steps }));
-  const base = { halfWidth: best.halfWidth, steps: best.steps, usedPp: used, window: best.window, fine };
-  if (best.ok) return { ...base, stop: true, reached: true, reason: "precision reached" };
-  if (used != null && used >= maxPct - 1e-9) return { ...base, stop: true, reached: false, reason: `+${maxPct} pp cap reached` };
-  return { ...base, stop: false, reached: false, reason: null };
-}
-
-/**
- * Between-task readings (harness kit). readings: manifest readings from the first task's start
- * reading on ({ ts, pct, tasksDone, resetsAt, fine? }); cum: cumulative $ (or ACUs) after each
- * task, cum[0] = 0; fit(readings [{ ts, pct, usd, resetsAt }], { window }) → window fit.
- * Returns decide()'s result.
- */
-export function stopCheck({ readings, cum, fit, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT, window = null, fineWindow = null }) {
-  const at = (r) => cum[Math.min(r.tasksDone, cum.length - 1)];
-  const toFit = (rs, pick) => rs.map((r) => ({ ts: Date.parse(r.ts), pct: pick(r).pct, usd: at(r), resetsAt: pick(r).resetsAt ?? null }));
-  const tests = [{ window, plan: true, fit: fit(toFit(readings, (r) => r), { window }) }];
-  // the fine window is reported only when every reading since the start has it
-  const fine = fineWindow ? readings.filter((r) => r.fine && Number.isFinite(r.fine.pct)) : [];
-  if (fineWindow && fine.length === readings.length && fine.length >= 2) tests.unshift({ window: fineWindow, fit: fit(toFit(fine, (r) => r.fine), { window: fineWindow }) });
-  return decide({ tests, used: usedPp(readings), precision, maxPct });
-}
-
-/**
  * Tasks (or calls) between manual readings: --every when given; otherwise after every task unless
  * the meter's resolution (in meter points) is known and finer than 1 point, then `fine`.
  */
 export function manualEvery({ every = null, resolution = null, fine = 5 } = {}) {
   if (every != null) return every;
   return resolution != null && resolution > 0 && resolution < 1 ? fine : 1;
+}
+
+/** Stop-rule line for the run log: "±10% over whole 20-task cycles, at a weekly meter tick". */
+export function precisionText(precision, windowWord = "meter", cycleLength = null, unit = "task") {
+  return `±${Math.round(precision * 100)}% over whole ${cycleLength > 1 ? `${cycleLength}-${unit} ` : ""}cycles (2+), at a ${windowWord} tick`;
 }
 
 /** "±12.3%" */
@@ -94,12 +81,22 @@ export function lowPrecisionDetail(rule) {
 }
 
 /** Stop rule record kept in a run manifest; update() copies a decide() result into it. */
-export function ruleRecord({ precision, maxPct, window, fineWindow = null, extra = {} }) {
-  return { precision, maxPct, minSteps: MIN_STOP_STEPS, window, fineWindow, ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
+export function ruleRecord({ precision, maxPct, window, fineWindow = null, cycleLength = null, extra = {} }) {
+  return { rule: "tick-aligned whole cycles", precision, maxPct, capSlackPp: 1, minCycles: 2, cycleLength, window, fineWindow, ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
 }
 /** stopWindow is always the plan window; fine: the finer windows' intervals, reported only. */
 export function updateRule(rule, st) {
-  return Object.assign(rule, { reached: st.reached, halfWidth: st.halfWidth, steps: st.steps, usedPp: st.usedPp, stopWindow: st.window, fine: st.fine ?? [] });
+  return Object.assign(rule, {
+    reached: st.reached,
+    halfWidth: st.halfWidth,
+    steps: st.steps,
+    usedPp: st.usedPp,
+    stopWindow: st.window,
+    fine: st.fine ?? [],
+    ...(st.maxPct != null ? { maxPct: st.maxPct } : {}),
+    ...(st.cycle ? { cycles: st.cycle.cycles, cycleTasks: st.cycle.done } : {}),
+    ...(st.estimate ? { estimate: { usdPerPp: st.estimate.usdPerPp.est, ci95: st.estimate.usdPerPp.ci95, cycles: st.estimate.cycles, from: st.estimate.from, to: st.estimate.to } } : {}),
+  });
 }
 
 /**

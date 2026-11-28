@@ -34,6 +34,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { dotsToHyphens, loginFile, splitJsonStream, versionOf } from "../lib/util.mjs";
+import { windowsOf } from "../../../lib/windows.mjs";
 
 const PLANS = ["Kimi Plus", "Kimi Pro", "Kimi Max", "Kimi Ultra", "Kimi Moderato", "Kimi Allegretto", "Kimi Allegro", "Kimi Moderato, legacy", "Kimi Allegretto, legacy", "Kimi Allegro, legacy"];
 const DEFAULT_BASE = "https://api.kimi.com/coding/v1";
@@ -184,10 +185,10 @@ export default {
 
   meter: {
     unit: "% of the monthly total",
-    windows: { monthly: { perMonth: 1 }, weekly: { perMonth: 5 }, "5h": { perMonth: null } },
+    windows: windowsOf("monthly", "weekly", "5h"),
     window: "monthly",
     fineWindow: "5h",
-    note: "Kimi plans: rolling 5-hour window and a monthly pool (legacy plans: weekly); the subsidy uses 100 × monthly $/pp, or weekly × 5 on legacy plans (the API plan kit's convention).",
+    note: "Kimi plans: rolling 5-hour window and a monthly pool (legacy plans: weekly); the subsidy uses 100 × monthly $/pp, or weekly × 4 (site convention).",
     manual: {
       where: "the Monthly limit % in `/usage` in an interactive `kimi` session",
       url: "https://www.kimi.com/membership/subscription?tab=quota",

@@ -6,8 +6,11 @@
 
 import os from "node:os";
 import { fitReadings, idleMoves, priceUsage } from "./fit.mjs";
-import { MIN_STOP_STEPS, lowPrecisionDetail, relHalfWidth } from "../../../lib/stop.mjs";
+import { CI_LABEL, MIN_STOP_STEPS, lowPrecisionDetail, relHalfWidth } from "../../../lib/stop.mjs";
+import { bindingWindow, longestWindow, monthFactor } from "../../../lib/windows.mjs";
 import { roundDeep, SECRET_RES } from "./util.mjs";
+import { reconcileBailian } from "../../../api-plan/scripts/adapters.mjs";
+import { cycleResult } from "../../../lib/cycles.mjs";
 
 export const RESULT_SCHEMA = "harness-quota.result/1";
 export const RUN_SCHEMA = "harness-quota.run/1";
@@ -17,7 +20,7 @@ export const MIN_STEPS = MIN_STOP_STEPS;
 export function priceTasks(tasks, price, expectedModel, sameModel = (a, b) => a === b) {
   const cum = [0];
   const tokens = { uncachedInput: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 };
-  const usd = { uncachedInput: 0, cachedInput: 0, output: 0, total: 0 };
+  const usd = { uncachedInput: 0, cachedInput: 0, cacheWrite: 0, output: 0, total: 0 };
   const byModel = {};
   let calls = 0;
   let perTaskOnly = 0;
@@ -27,7 +30,7 @@ export function priceTasks(tasks, price, expectedModel, sameModel = (a, b) => a 
     for (const u of t.usage || []) {
       const p = priceUsage(u, price);
       taskUsd += p.usd;
-      for (const k of ["uncachedInput", "cachedInput", "output"]) usd[k] += p.parts[k];
+      for (const k of ["uncachedInput", "cachedInput", "cacheWrite", "output"]) usd[k] += p.parts[k];
       tokens.uncachedInput += u.uncached;
       tokens.cachedInput += u.cached;
       tokens.cacheWrite += u.cacheWrite || 0;
@@ -77,12 +80,16 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   const priced = priceTasks(m.tasks || [], price, m.model, sameModel);
   const acu = acuMode ? acuTasks(m.tasks || []) : null;
   const cum = acuMode ? acu.cum : priced.cum;
-  const readings = (m.readings || []).map((r) => ({ ts: Date.parse(r.ts), pct: r.pct, usd: cum[Math.min(r.tasksDone, cum.length - 1)], resetsAt: r.resetsAt ?? null, mode: r.mode }));
+  // readings with a raw ratio-or-% value (Qwen's bl meter): the range across the run decides the unit
+  const scaled = (m.readings || []).map((r) => (r.scale ? { used: r.pct, raw: r.raw, scale: r.scale } : null));
+  const rescaled = reconcileBailian(scaled);
+  const readings = (m.readings || []).map((r, i) => ({ ts: Date.parse(r.ts), pct: scaled[i] ? scaled[i].used : r.pct, usd: cum[Math.min(r.tasksDone, cum.length - 1)], resetsAt: r.resetsAt ?? null, mode: r.mode }));
 
   if (acuMode) {
     if (!acu.read) flag("no_acus", "error", "no ACU readings recorded");
     else if (acu.read < (m.tasks || []).length) flag("acus_missing", "warning", `${(m.tasks || []).length - acu.read} of ${(m.tasks || []).length} tasks have no ACU reading`);
   } else if (!priced.calls) flag("no_calls", "error", "no model calls recorded");
+  if (rescaled) flag("meter_unit", "info", `${rescaled} reading(s) at or below 1 read as % (the run's other readings exceed 1, so the field holds percentages)`);
   const wrong = Object.entries(priced.byModel).filter(([, v]) => !v.matches);
   if (wrong.length) flag("model_mismatch", "error", `${wrong.reduce((s, [, v]) => s + v.calls, 0)} of ${priced.calls} calls not on ${m.model}: ${wrong.map(([k]) => k).join(", ")}`);
   if (priced.perTaskOnly && !acuMode) flag("tokens_per_task", "info", `${priced.perTaskOnly} of ${(m.tasks || []).length} tasks have token totals per task, not per call`);
@@ -90,9 +97,15 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   const failed = (m.tasks || []).filter((t) => t.exit !== 0).length;
   if (failed) flag("task_failures", "warning", `${failed} of ${(m.tasks || []).length} tasks did not exit 0`);
 
-  const win = fitReadings(readings, { window: m.meter?.window ?? null });
+  // the window the readings come from: the kit's, unless a daily kit window's meter reports a
+  // longer period (a Gemini bucket whose reset is days away is a weekly meter, not a daily one)
+  const periods = [...new Set((m.readings || []).map((r) => r.periodType).filter(Boolean))];
+  const kitWindow = m.meter?.window ?? null;
+  const detected = longestWindow(periods);
+  const effWindow = monthFactor(kitWindow).base === "daily" && detected && detected !== "daily" && monthFactor(detected).perMonth != null ? detected : kitWindow;
+  const win = fitReadings(readings, { window: effWindow });
   if (!win.usable) flag("window_unusable", "error", `${win.window}: ${win.reason}`);
-  else if (win.crossings < MIN_STEPS) flag("too_few_steps", "warning", `${win.crossings} meter steps of ${win.fitStep} pp; ${MIN_STEPS} or more needed`);
+  else if (win.crossings < MIN_STEPS || !win.usdPerPp.ci95) flag("low_precision", "warning", `${win.crossings} meter steps of ${win.fitStep} pp${win.usdPerPp.ci95 ? "" : ", no interval"}; ${MIN_STEPS} or more and an interval needed: no subsidy`);
   if (win.epochs > 1) flag("window_reset", "warning", `${win.window} window reset ${win.epochs - 1}× during the run; one intercept per window`);
   for (const s of win.shortSteps || []) flag("meter_jump", "error", `meter ran ${s.extraPp} pp ahead of usage at ${s.ts}`);
   if (win.usable && win.usdPerPp.bounds === null) flag("not_exactly_linear", "info", "no single line through every step; the meter does not follow API $ exactly");
@@ -101,14 +114,13 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   const rule = m.stopRule || null;
   if (lowPrecisionDetail(rule) && (m.tasks || []).length) flag("low_precision", "warning", lowPrecisionDetail(rule));
 
-  const idle = idleMoves(m.idle, readings, win.readingStep || 0);
-  for (const it of idle) if (it.moved) flag("meter_moved_idle", "error", `meter moved ${it.before} → ${it.after} during idle check (${it.phase})`);
+  const idle = idleMoves(m.idle, readings, win.readingStep || 0, win.usable ? win.usdPerPp.est : null);
+  for (const it of idle) if (it.moved) flag("meter_moved_idle", "error", `meter moved ${it.before} → ${it.after} during idle check (${it.phase}); one step allows ${it.allowedPp}`);
   if (!(m.idle || []).length) flag("idle_missing", "warning", "no idle checks recorded");
   else for (const it of idle) if (!it.checked) flag("idle_unchecked", "warning", `idle check ${it.phase} has no comparable readings`);
 
   if (m.detectedPlan && m.detectedPlan !== m.plan) flag("plan_mismatch", "error", `meter reports ${m.detectedPlan}, run declared ${m.plan}`);
-  const periods = [...new Set((m.readings || []).map((r) => r.periodType).filter(Boolean))];
-  if (periods.some((p) => p !== m.meter?.window)) flag("period_mismatch", "warning", `meter period ${periods.join(", ")}, kit window ${m.meter?.window}`);
+  if (periods.some((p) => p !== kitWindow)) flag("period_mismatch", "warning", `meter period ${periods.join(", ")}, kit window ${kitWindow}${effWindow !== kitWindow ? `; the ${effWindow} factor is used` : ""}`);
   const extra = (m.readings || []).map((r) => r.extraUsed).filter((x) => x != null);
   if (extra.length > 1 && Math.max(...extra) > Math.min(...extra)) flag("on_demand", "error", "on-demand or extra credits were used during the run");
   if (m.concurrent) flag("concurrent_process", "warning", `${m.concurrent} other ${m.harness?.name ?? "harness"} process(es) running at start`);
@@ -116,15 +128,37 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   const skipped = (m.skippedReadings || 0);
   if (skipped) flag("reading_skipped", "info", `${skipped} manual readings skipped`);
 
+  // window → month from the shared table (kits/lib/windows.mjs); with several windows read, the
+  // one that runs out first (lowest monthly value) sets the subsidy
+  const precise = (w) => w.usable && w.crossings >= MIN_STEPS && !!w.usdPerPp.ci95;
+  const mf = monthFactor(effWindow);
+  const perMonth = mf.perMonth;
+  const cands = [];
+  if (precise(win) && perMonth) cands.push({ window: effWindow, fit: win, factor: mf, monthly: 100 * win.usdPerPp.est * perMonth });
+  const fineW = m.stopRule?.fineWindow ?? null;
+  const fineRs = fineW ? (m.readings || []).filter((r) => r.fine && Number.isFinite(r.fine.pct)) : [];
+  let fineFit = null;
+  if (fineW && monthFactor(fineW).perMonth && fineRs.length >= 2) {
+    fineFit = fitReadings(fineRs.map((r) => ({ ts: Date.parse(r.ts), pct: r.fine.pct, usd: cum[Math.min(r.tasksDone, cum.length - 1)], resetsAt: r.fine.resetsAt ?? null })), { window: fineW });
+    if (precise(fineFit)) cands.push({ window: fineW, fit: fineFit, factor: monthFactor(fineW), monthly: 100 * fineFit.usdPerPp.est * monthFactor(fineW).perMonth });
+  }
+  const bind = bindingWindow(cands);
+  if (effWindow !== kitWindow || (kitWindow && monthFactor(kitWindow).base === "daily")) {
+    const daily = monthFactor(effWindow).base === "daily";
+    flag("window_converted", daily ? "warning" : "info", daily ? `${effWindow} meter on the site's weekly basis: weekly pool = 7 daily pools, × 4 weeks; if a weekly cap runs out first, the subsidy is lower` : `meter reports a ${effWindow} period; ${effWindow} × ${perMonth} used instead of ${kitWindow}`);
+  }
   let subsidy = null;
-  const perMonth = m.meter?.windowsPerMonth;
-  if (win.usable && perMonth && fee?.usd && !acuMode) {
-    const b = win.usdPerPp;
-    const monthly = (x) => 100 * x * perMonth;
+  if (bind && fee?.usd && !acuMode) {
+    const b = bind.fit.usdPerPp;
+    const k = bind.factor.perMonth;
+    const monthly = (x) => 100 * x * k;
     subsidy = {
-      definition: `monthly API value = 100 × ${m.meter.window} $/pp × ${perMonth}; multiple = monthly ÷ $${fee.usd}`,
-      window: m.meter.window,
-      windowsPerMonth: perMonth,
+      definition: `monthly API value = 100 × ${bind.window} $/pp × ${k}; multiple = monthly ÷ $${fee.usd}`,
+      window: bind.window,
+      windowsPerMonth: k,
+      monthFactorSource: bind.factor.source,
+      ci95Label: CI_LABEL,
+      otherWindows: cands.filter((c) => c !== bind).map((c) => ({ window: c.window, monthlyApiUsd: c.monthly })),
       monthlyApiUsd: { est: monthly(b.est), ci95: b.ci95 ? b.ci95.map(monthly) : null },
       multiple: { est: monthly(b.est) / fee.usd, ci95: b.ci95 ? b.ci95.map((x) => monthly(x) / fee.usd) : null, sigmaLn: b.relSe },
     };
@@ -138,10 +172,10 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   if (acuMode) {
     const nTasks = (m.tasks || []).length;
     const usdPerAcu = Number.isFinite(m.inputs?.["acu-usd"]) ? m.inputs["acu-usd"] : null;
-    const b = win.usable ? win.usdPerPp : null;
+    const b = precise(win) ? win.usdPerPp : null;
     const monthly = (x) => 100 * x * (perMonth || 0);
     acuResult = {
-      definition: `ACUs per task from the session; ACU/pp from the meter fit; monthly ACUs = 100 × ${m.meter?.window} ACU/pp × ${perMonth}; $ = ACUs × --acu-usd`,
+      definition: `ACUs per task from the session; ACU/pp from the meter fit; monthly ACUs = 100 × ${effWindow} ACU/pp × ${perMonth} (${mf.source}); $ = ACUs × --acu-usd`,
       total: acu.total,
       perTask: acu.read ? acu.total / acu.read : null,
       perPp: b ? { est: b.est, ci95: b.ci95 } : null,
@@ -173,7 +207,7 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
     planNotOnSite: fee?.notOnSite === true,
     arm: m.arm,
     workload: m.workload,
-    meter: { mode: m.meter?.switchedToManualAt ? "manual" : m.meter?.mode, requested: m.meter?.mode, autoRoute: m.meter?.autoRoute ?? null, unit: m.meter?.unit, window: m.meter?.window, windowsPerMonth: perMonth, note: m.meter?.note ?? null },
+    meter: { mode: m.meter?.switchedToManualAt ? "manual" : m.meter?.mode, requested: m.meter?.mode, autoRoute: m.meter?.autoRoute ?? null, unit: m.meter?.unit, window: effWindow, kitWindow, windowsPerMonth: perMonth, monthFactorSource: mf.source, note: m.meter?.note ?? null },
     verdict: sev.has("error") ? "contaminated" : sev.has("warning") ? "check" : "clean",
     run: {
       start: ts.length ? new Date(Math.min(...ts)).toISOString() : null,
@@ -185,14 +219,16 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
       readings: readings.length,
       stopReason: m.stopReason ?? null,
     },
-    prices: { model: m.siteModelId, unit: "USD per 1M tokens", input: price.input, cachedInput: price.cachedInput, output: price.output, asOf: price.asOf, source: price.source },
+    prices: { model: m.siteModelId, unit: "USD per 1M tokens", input: price.input, cachedInput: price.cachedInput, output: price.output, cacheWrite: price.cacheWrite ?? null, cacheWriteBasis: Number.isFinite(price.cacheWrite) ? "cache-write price" : "input price (no cache-write price)", asOf: price.asOf, source: price.source },
     tokens: priced.tokens,
     usd: priced.usd,
-    usdShare: priced.usd.total > 0 ? { uncachedInput: priced.usd.uncachedInput / priced.usd.total, cachedInput: priced.usd.cachedInput / priced.usd.total, output: priced.usd.output / priced.usd.total } : null,
+    usdShare: priced.usd.total > 0 ? { uncachedInput: priced.usd.uncachedInput / priced.usd.total, cachedInput: priced.usd.cachedInput / priced.usd.total, cacheWrite: priced.usd.cacheWrite / priced.usd.total, output: priced.usd.output / priced.usd.total } : null,
     models: Object.fromEntries(Object.entries(priced.byModel).map(([k, v]) => [k, { calls: v.calls, usd: v.usd }])),
     precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, fine: rule.fine ?? [], halfWidth: relHalfWidth(win) } : null,
     readings: readings.map((r) => ({ ts: new Date(r.ts).toISOString(), pct: r.pct, usd: r.usd, mode: r.mode })),
     fit: win,
+    cycles: wholeCycles(m, readings, perMonth, fee),
+    fineFit,
     subsidy,
     acu: acuResult,
     idle,
@@ -201,6 +237,17 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   return scrub(roundDeep(result, 6));
 }
 
+
+/** The run's whole-cycle estimate (kits/lib/cycles.mjs) on the plan-window readings. */
+function wholeCycles(m, readings, perMonth, fee) {
+  if (!(m.tasks || []).length || readings.length < 2) return null;
+  const length = m.stopRule?.cycleLength ?? (String(m.arm || "A").toUpperCase() === "A" ? 20 : 1);
+  const points = readings.map((r, i) => ({ ts: r.ts, pct: r.pct, usd: r.usd, done: m.readings[i].tasksDone, resetsAt: r.resetsAt }));
+  const c = cycleResult(points, { cycleLength: length });
+  if (!c.usable || !perMonth || !fee?.usd || m.costUnit === "acu") return c;
+  const mult = (x) => (100 * x * perMonth) / fee.usd;
+  return { ...c, multiple: { est: mult(c.usdPerPp.est), ci95: c.usdPerPp.ci95 ? c.usdPerPp.ci95.map(mult) : null } };
+}
 
 /** Strings in a result that look like a secret, an email or a home path. */
 export function secretHits(obj, home = os.homedir()) {

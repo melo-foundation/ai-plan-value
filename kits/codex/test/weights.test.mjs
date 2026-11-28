@@ -16,6 +16,7 @@ import { planById } from "../scripts/plans.mjs";
 import { cacheFirst, cacheTurn, inputPrompt, outputPrompt, reasoningPrompt, armWorkloadHash } from "../workload/arms.mjs";
 import { simulateArms } from "./weights-sim.mjs";
 import { PRICES } from "./sim.mjs";
+import { DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
@@ -138,12 +139,12 @@ test("arm prompts: generated from the tag, cache turns short, input unique from 
   assert.ok(ra.includes('sandbox_mode="read-only"'));
 });
 
-test("pacing: weight arms on Plus fit the +5 weekly pp cap inside their 2 h", () => {
+test("pacing: weight arms on Plus fit the weekly pp cap inside their 2 h", () => {
   const plus = planById("plus");
   for (const arm of ["cache", "input", "output", "reasoning"]) {
     const p = pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES });
-    assert.equal(p.est.pp, 5, arm);
-    assert.ok(p.est.hours < 1, `${arm} ${p.est.hours}`);
+    assert.equal(p.est.pp, DEFAULT_MAX_PCT_WHOLE, arm);
+    assert.ok(p.est.hours < 2, `${arm} ${p.est.hours}`);
   }
 });
 
@@ -158,19 +159,21 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
   const env = (name) => {
     const home = path.join(tmp, `home-${name}`);
     fs.mkdirSync(path.join(home, "sessions"), { recursive: true });
-    return { CODEX_HOME: home, CODEX_QUOTA_SCRATCH: scratch, FAKE_CODEX_WEIGHTS: JSON.stringify({ cached: 3, reasoning: 1.5 }), FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.05, weekly: 0.3 }) };
+    return { CODEX_HOME: home, CODEX_QUOTA_SCRATCH: scratch, FAKE_CODEX_WEIGHTS: JSON.stringify({ cached: 3, reasoning: 1.5 }), FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.05, weekly: 0.15 }), FAKE_CODEX_TAIL_MS: "20" };
   };
   try {
-    // every arm on the default rule: ±10% of its own weekly scale, or +5 weekly pp
+    // every arm on the default rule: ±10% of its own weekly scale, or the weekly pp cap
     const plan = [["cache", []], ["input", []], ["output", []], ["reasoning", []], ["A", []], ["B", []]];
     for (const [arm, extra] of plan) {
       const r = cli(["run", "--arm", arm, "--tag", `f-${arm}`, "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", ...extra], env(arm));
       assert.equal(r.status, 0, `${arm}\n${r.stderr}\n${r.stdout.slice(-2000)}`);
       const m = JSON.parse(fs.readFileSync(path.join(scratch, "runs", `f-${arm}`, "manifest.json"), "utf8"));
       // the weekly meter decides: ±10% or the 5 pp cap (the reasoning arm's uneven calls can need the cap)
-      assert.match(m.stopReason, /^(precision reached|\+5 pp cap reached)$/, `${arm} ${JSON.stringify(m.stopRule)}`);
-      if (m.stopRule.reached) assert.ok(m.stopRule.halfWidth <= 0.1, `${arm} ${JSON.stringify(m.stopRule)}`);
-      assert.ok(m.stopRule.usedPp <= 6, `${arm} ${JSON.stringify(m.stopRule)}`);
+      assert.ok(["precision reached", `+${DEFAULT_MAX_PCT_WHOLE} pp cap reached`].includes(m.stopReason), `${arm} ${m.stopReason} ${JSON.stringify(m.stopRule)}`);
+      // a precision stop: ±10% over 2+ whole cycles of the arm (A: 20 tasks, reasoning: 3, others: 1)
+      if (m.stopRule.reached) assert.ok(m.stopRule.halfWidth <= 0.1 && m.stopRule.estimate.cycles >= 2, `${arm} ${JSON.stringify(m.stopRule)}`);
+      assert.equal(m.stopRule.cycleLength, { A: 20, B: 1, reasoning: 3 }[arm] ?? 1, arm);
+      assert.ok(m.stopRule.usedPp <= DEFAULT_MAX_PCT_WHOLE + 1 + m.parallel, `${arm} ${JSON.stringify(m.stopRule)}`);
       assert.equal(m.stopRule.fineWindow, "5h");
       assert.equal(m.stopRule.stopWindow, "weekly");
       assert.equal(m.arm, arm);
