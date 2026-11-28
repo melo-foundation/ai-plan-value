@@ -1564,7 +1564,7 @@ test("Pricing page watch: diff reports readable / changed / stopped; hash ignore
   assert.deepEqual(d.changed, [{ url: "https://b.example/pricing", was: "1111111111111111", now: "bbbbbbbbbbbbbbbb" }]);
   assert.deepEqual(d.stopped, [{ url: "https://d.example/pricing", now: "login" }]);
   assert.ok(PP.hasChanges(d) && !PP.hasChanges(PP.diffPages(baseline, { pages: { "https://c.example/pricing": { state: "ok", hash: "2222222222222222" } } })));
-  assert.match(PP.issueBody(d), /Readable now \(2\)[\s\S]*Prices changed \(1\)[\s\S]*Stopped loading \(1\)[\s\S]*--update-baseline/);
+  assert.match(PP.issueBody(d), /Readable now \(2\)[\s\S]*Prices changed \(1\)[\s\S]*Stopped loading \(1\)[\s\S]*pricing_baseline/);
   // Hash: whitespace / non-price lines do not matter; a price change does.
   const page = "Plans\nPlus\n$8/month\nBilled annually $80\nGet started";
   assert.equal(PP.textHash(page).hash, PP.textHash("Menu\n  Plus \n$8/month\n\nBilled   annually $80\nSign up").hash);

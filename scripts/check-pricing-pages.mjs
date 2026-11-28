@@ -295,7 +295,7 @@ export function issueBody(diff, { runUrl = null, generated = null } = {}) {
   });
   sec("Stopped loading", diff.stopped, (r) => `${r.url} (now ${r.now})`);
   lines.push(`Baseline: \`data/pricing-pages/baseline.json\` (${generated || "none"}).`);
-  lines.push("Update the tables in `scripts/billing-periods.mjs` / `scripts/included-credits.mjs`, then run `node scripts/check-pricing-pages.mjs --update-baseline` and commit the baseline.");
+  lines.push("Update the tables in `scripts/billing-periods.mjs` / `scripts/included-credits.mjs` if a plan price changed, then re-record the baseline: Actions → Refresh Data and Deploy → Run workflow → tick `pricing_baseline`.");
   if (runUrl) lines.push("", `Run: ${runUrl}`);
   return lines.join("\n");
 }
