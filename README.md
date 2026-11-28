@@ -2,39 +2,65 @@
 
 Live site: **https://melo-foundation.github.io/ai-plan-value/**
 
-Compares real effective AI subscription costs by combining measured subscription subsidies with Artificial Analysis benchmarks and API pricing across reasoning effort levels.
+AI coding subscriptions ranked by real cost per task: the API price of the work divided by the plan's subsidy.
 
-## Data Sources
+## Measure a plan
 
-Data refreshes automatically every 6 hours via GitHub Actions (`.github/workflows/deploy.yml`) and deploys statically to GitHub Pages:
+Have some spare inference this week? Run a kit on your subscription and send the result: [kits/README.md](kits/README.md).
 
-1. **[Artificial Analysis](https://artificialanalysis.ai/models#price-cost):** Live benchmark scores, domain capability indices, context window, output speed, and API pricing (`$/task` and 3:1 blended `$/1M tokens`). Optional `AA_API_KEY` repo secret enables API v2 backfill.
-2. **[OpenRouter Models API](https://openrouter.ai/api/v1/models):** Public zero-auth catalog used to backfill context window lengths, open-weights status, AA domain scores, and Kilo Gateway model availability.
-3. **[Fei2411/real-api-pricing](https://github.com/Fei2411/real-api-pricing):** Primary upstream subscription quota measurements (`derived/points.csv`) and multi-effort benchmark configurations (`derived/benchmark-configurations.csv`).
-4. **[GitHub Copilot Plans](https://github.com/features/copilot/plans):** Live-parsed first-party AI Credit tiers and per-plan available model matrix.
-5. **[Ollama Cloud Pricing](https://ollama.com/pricing):** Live-parsed first-party Ollama Team credit pool.
-6. **[Kilo Pass Pricing](https://kilo.ai/pricing):** Live-parsed first-party Kilo Pass annual credit pools (net of the 5% credit purchase processing fee).
-7. **[adamholter/priors](https://github.com/adamholter/priors):** Secondary backfill only (`data/snapshots/latest.json.gz`) for per-effort sub-tests and preliminary/carryover estimates (graded in [docs/RELIABILITY.md](docs/RELIABILITY.md)).
-8. **[ARC Prize](https://arcprize.org/leaderboard):** Optional ARC-AGI-2 (`v2_Semi_Private`) fallback for opt-in extrapolated reasoning efforts (`‡`) on model families without multi-effort AA data.
+- Start with the smoke check: one short prompt, and a prefilled "Kit check" issue to send.
+- A full run stops at ±10% precision or 5% of the plan's limit, whichever comes first.
+- Plans that most need a measurement: [kits/NEEDED.md](kits/NEEDED.md).
 
-See **[docs/EFFORT-ESTIMATES.md](./docs/EFFORT-ESTIMATES.md)** for leave-one-out cross-validation error and confidence scores by degree of separation (`†` interpolation vs `‡` extrapolation).
+## Data sources
 
-Automated monitoring (`scripts/check-alerts.mjs` + `scripts/test-site.mjs`) runs on every refresh and opens deduplicated GitHub Issues on test failures (`[Test Failure]`), upstream fetch/parse failures (`[Data Alert]`, auto-closed on recovery), unclassified plans (`[New Plan]`), and new frontier models (`[New Model]`).
+Refreshed every 6 hours by GitHub Actions (`.github/workflows/deploy.yml`) and deployed to GitHub Pages.
 
-## Local Preview
+| Source | Used for |
+|---|---|
+| [Artificial Analysis API](https://artificialanalysis.ai/) (free tier, `AA_API_KEY` secret) | Intelligence Index, cost per task, capability indices, token prices and speed for each model and reasoning level; snapshot in `data/aa-api/` |
+| [Artificial Analysis Coding Agents](https://artificialanalysis.ai/agents/coding) | Coding Agent Index and cost per task |
+| [CursorBench](https://cursor.com/cursorbench) | CursorBench scores and cost per task |
+| [Fei2411/real-api-pricing](https://github.com/Fei2411/real-api-pricing) | Subscription subsidies |
+| [adamholter/priors](https://github.com/adamholter/priors) | Subsidies where Fei2411 has none, per-test scores, T3 Code turn costs |
+| Our own measurements (`data/quota-measurements/`) | ChatGPT Plus subsidies, from the kits |
+| [OpenRouter](https://openrouter.ai/api/v1/models) | Context window, open-weights status |
+| [GitHub Copilot](https://github.com/features/copilot/plans), [Ollama](https://ollama.com/pricing), [Kilo Pass](https://kilo.ai/pricing) | Credit-based plans |
+| [ARC Prize](https://arcprize.org/leaderboard) | ARC-AGI-2 scores |
 
-Requires Node.js >= 20 (zero external npm dependencies).
+Grading of every number: [docs/RELIABILITY.md](docs/RELIABILITY.md). Estimated reasoning levels: [docs/EFFORT-ESTIMATES.md](docs/EFFORT-ESTIMATES.md). Claude quota weights: [docs/QUOTA-WEIGHTS.md](docs/QUOTA-WEIGHTS.md).
+
+## Alerts
+
+Each refresh opens or updates GitHub issues:
+
+- `[Test Failure]`: a site or data test failed; the previous deployment stays live.
+- `[Data Alert]`: an upstream source failed; closes itself on recovery.
+- `[New Plan]`, `[New Model]`: a plan or frontier model to classify.
+- "Pricing pages changed": an official pricing page changed; the issue lists the price lines removed and added. Re-record the baseline with Actions → Refresh Data and Deploy → Run workflow → `pricing_baseline`.
+
+## Run locally
+
+Requires Node.js 20 or newer; no npm dependencies.
 
 ```bash
-git clone https://github.com/melo-foundation/ai-plan-value.git
-cd ai-plan-value
+curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
+cd ai-plan-value-main
 node server.mjs
 ```
 
-Then open `http://127.0.0.1:3456`.
+Open `http://127.0.0.1:3456`.
 
-To refresh data manually from live upstream sources:
+Refresh the data:
 
 ```bash
-node scripts/refresh-data.mjs
+AA_API_KEY=<your key> node scripts/refresh-data.mjs
+```
+
+Without `AA_API_KEY`, or with the daily quota used up (100 requests), the build uses the snapshot in `data/aa-api/`. Add `--refresh-aa` to force a live fetch, `--no-aa-fetch` to skip it.
+
+Run the tests:
+
+```bash
+node scripts/test-site.mjs
 ```
