@@ -14,8 +14,15 @@
  * in the window (meter rounding and noise) and between is the spread of per-cycle $/pp (API $ of
  * the cycle ÷ meter points the cycle moved, read off the tick line by linear interpolation),
  * as a ratio-estimator SE over the n cycles. Half-width = 1.96·fit ⊕ t(n−1)·between; with one
- * cycle there is no between-cycle term (between: null). Precision stop: half-width ≤ precision
- * over at least MIN_PRECISION_CYCLES cycles.
+ * cycle there is no between-cycle term (between: null). With one-task (one-call) cycles the two
+ * terms measure the same thing: every cycle repeats one prompt shape, so the spread of per-cycle
+ * $/pp is the meter's rounding and call noise read off the tick line, which the step fit also
+ * carries (its censoring, white-noise and random-walk terms). Adding them counted rounding twice;
+ * the half-width is the wider of the two instead (relSe likewise).
+ * Precision stop: half-width ≤ precision over at least MIN_PRECISION_CYCLES cycles.
+ *
+ * Cap only (capOnly: token-weight arms, kits/lib/stop.mjs ARM_POINTS_5H): no precision stop; the
+ * run stops at the cap on the named window (window), with the same finishing slack.
  *
  * Cap (maxPct null: kits/lib/stop.mjs maxPctFor, 10 on a whole-percent meter, 5 on a decimal
  * one, from the readings so far): once the run has used maxPct points since the start, it finishes the current cycle only if
@@ -124,9 +131,12 @@ function windowEstimate(kept, ticks, end, n0, cycleLength, fit) {
   }
   const f = fit(kept.slice(ticks[0], end + 1));
   const relSeFit = f?.usable && f.usdPerPp?.relSe != null ? f.usdPerPp.relSe : null;
-  const crit = perCycle.length >= 2 ? RF.tCrit(perCycle.length - 1) : null;
-  const halfWidth = relSeFit == null ? null : Math.hypot(Z95 * relSeFit, relSeBetween != null ? crit * relSeBetween : 0);
-  const relSe = relSeFit == null ? null : Math.hypot(relSeFit, relSeBetween ?? 0);
+  const crit = relSeBetween != null ? RF.tCrit(perCycle.length - 1) : null;
+  // one-task cycles: the between term is the rounding the fit term already holds; take the wider
+  const one = cycleLength === 1 && relSeBetween != null;
+  const comb = (a, b) => (one ? Math.max(a, b) : Math.hypot(a, b));
+  const halfWidth = relSeFit == null ? null : comb(Z95 * relSeFit, relSeBetween != null ? crit * relSeBetween : 0);
+  const relSe = relSeFit == null ? null : comb(relSeFit, relSeBetween ?? 0);
   return {
     from: { done: t0.done, pct: t0.pct },
     to: { done: tz.done, pct: tz.pct },
@@ -168,7 +178,7 @@ export function cycleCandidates(points, { cycleLength = 1, fit = stepFit, lastOn
  * fit }] finer windows, reported only. Returns { stop, reached, reason, halfWidth, steps,
  * usedPp, window, fine, cycle, estimate }.
  */
-export function cycleDecide({ points, cycleLength = 1, done = null, precision = DEFAULT_PRECISION, maxPct: maxOpt = null, window = null, fine = [], fit = stepFit }) {
+export function cycleDecide({ points, cycleLength = 1, done = null, precision = DEFAULT_PRECISION, maxPct: maxOpt = null, window = null, fine = [], fit = stepFit, capOnly = false }) {
   const maxPct = maxPctFor(maxOpt, points.map((x) => x.pct));
   const L = Math.max(1, Math.round(cycleLength || 1));
   const used = points.length && points.every((x) => Number.isFinite(x.pct)) ? usedPp(points.map((x) => ({ pct: x.pct, resetsAt: x.resetsAt ?? null }))) : null;
@@ -180,8 +190,8 @@ export function cycleDecide({ points, cycleLength = 1, done = null, precision = 
   const atCandidate = !!last && last.index === ticks[ticks.length - 1];
   const fineRows = fine.map((x) => ({ window: x.window, halfWidth: relHalfWidth(x.fit), steps: x.fit?.usable ? x.fit.crossings ?? 0 : 0 }));
   const cycle = { length: L, done: n0 == null ? 0 : Math.max(0, now - n0), cycles: n0 == null ? 0 : Math.floor(Math.max(0, now - n0) / L), startDone: n0 };
-  const base = { maxPct, halfWidth: last?.halfWidth ?? null, steps: last ? Math.round(last.pp) : 0, usedPp: used, window, fine: fineRows, cycle, estimate: last };
-  if (atCandidate && last.halfWidth != null && last.halfWidth <= precision && last.perCycle.length >= MIN_PRECISION_CYCLES) return { ...base, stop: true, reached: true, reason: "precision reached" };
+  const base = { maxPct, halfWidth: last?.halfWidth ?? null, steps: last ? Math.round(last.pp) : 0, usedPp: used, window, fine: fineRows, cycle, estimate: last, ...(capOnly ? { capOnly: true } : {}) };
+  if (!capOnly && atCandidate && last.halfWidth != null && last.halfWidth <= precision && last.perCycle.length >= MIN_PRECISION_CYCLES) return { ...base, stop: true, reached: true, reason: "precision reached" };
   if (used != null && used >= maxPct - 1e-9) {
     // finish the current cycle only if it ends within the slack
     const tz = kept[kept.length - 1];

@@ -22,7 +22,9 @@ const iso = (ms) => new Date(ms).toISOString();
 
 /**
  * opts: { seed, arms: [{ arm, tag, targetPp (weekly) }], weight: { weekly: {kind: w}, "5h": {kind: w} } or one
- * { kind: w } for both, beta: { "5h", weekly }, price, callsPerSession }
+ * { kind: w } for both, beta: { "5h", weekly }, price, callsPerSession, armNoise }
+ * armNoise: SD of an arm-level ln factor on the meter's rate (one draw per arm, both windows), the
+ * account × day effect replicate sets average out.
  * Returns [{ tag, arm, sessions: [parsed rollout] }].
  */
 export function simulateArms(opts = {}) {
@@ -40,6 +42,7 @@ export function simulateArms(opts = {}) {
     beta: { "5h": 0.11, weekly: 0.66 },
     price: PRICE,
     callsPerSession: 8,
+    armNoise: 0,
     startMs: Date.parse("2026-11-28T09:00:00Z"),
     ...opts,
   };
@@ -51,6 +54,7 @@ export function simulateArms(opts = {}) {
   const out = [];
   for (const spec of o.arms) {
     const mix = MIX[spec.arm];
+    const mult = o.armNoise ? Math.exp(o.armNoise * Math.sqrt(-2 * Math.log(Math.max(rnd(), 1e-12))) * Math.cos(2 * Math.PI * rnd())) : 1;
     const sessions = [];
     const startWeekly = U.weekly;
     let s = 0;
@@ -74,7 +78,7 @@ export function simulateArms(opts = {}) {
         const read = { "5h": Math.floor(U["5h"]), weekly: Math.floor(U.weekly) };
         for (const w of ["5h", "weekly"]) {
           const wt = wOf(w);
-          U[w] += KINDS.reduce((a, k) => a + usd[k] * wt[k], 0) / o.beta[w];
+          U[w] += (mult * KINDS.reduce((a, k) => a + usd[k] * wt[k], 0)) / o.beta[w];
         }
         const last = { input_tokens: tok.input + tok.cached, cached_input_tokens: tok.cached, cache_write_input_tokens: 0, output_tokens: tok.output + tok.reasoning, reasoning_output_tokens: tok.reasoning, total_tokens: tok.input + tok.cached + tok.output + tok.reasoning };
         for (const k of Object.keys(total)) total[k] += last[k];

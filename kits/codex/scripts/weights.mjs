@@ -7,6 +7,12 @@
  *
  * Runs of the weight arms (cache, input, output, reasoning) are fitted; every other run (arms A
  * and B, folders of rollouts) is a holdout unless listed as a fit run.
+ *
+ * Sets: a set is the four weight arms one account ran together (manifest `set`, run --set). Each
+ * set is fitted on its own and the sets pooled with an arm-level random effect (token-weights.mjs
+ * poolSets); one set is pooled with an assumed 3% arm-level term and flagged single_set. The
+ * joint fit of every fit run (windows) stays as the diagnostic: holdouts, 5h ÷ weekly.
+ * poolWeightResults pools result files of several contributors (weights --pool).
  */
 
 import fs from "node:fs";
@@ -20,6 +26,57 @@ export const WEIGHTS_SCHEMA = "codex-quota.weights/1";
 export const KINDS = ["input", "cached", "output", "reasoning"];
 export const REF = "input";
 export const KIND_LABEL = { input: "uncached input", cached: "cached input", output: "visible output", reasoning: "reasoning" };
+/** Set id of fit runs whose manifest has none (made before run --set). */
+export const DEFAULT_SET = "1";
+
+/**
+ * Token mixes whose subsidy the weights derive (API $ shares by kind, at the model's prices):
+ *   3:1        3 input tokens per output token (the usual blended price), uncached; output split
+ *              into visible and reasoning as run B's output API $ (else every holdout's, else visible)
+ *   aa         AA Intelligence: run B's mix
+ *   agentic    run A's mix
+ * anchors: holdout runs [{ arm, mix[K] }].
+ */
+export function mixesFor(price, anchors) {
+  const out = {};
+  const b = anchors.find((a) => a.arm === "B");
+  const a = anchors.find((x) => x.arm === "A");
+  const src = b ? [b] : anchors;
+  const vis = src.reduce((s, x) => s + x.mix[2], 0);
+  const rea = src.reduce((s, x) => s + x.mix[3], 0);
+  const r = vis + rea > 0 ? rea / (vis + rea) : 0;
+  if (price?.input > 0 && price?.output > 0) {
+    const t = 3 * price.input + price.output;
+    out["3:1"] = { shares: [(3 * price.input) / t, 0, (price.output * (1 - r)) / t, (price.output * r) / t], definition: `3 uncached input : 1 output tokens; output ${Math.round(100 * r)}% reasoning (${b ? `run ${b.tag}` : src.length ? "the holdouts" : "none"})` };
+  }
+  if (b) out.aa = { shares: b.mix, definition: `AA Intelligence: run ${b.tag}'s mix` };
+  if (a) out.agentic = { shares: a.mix, definition: `agentic: run ${a.tag}'s mix` };
+  return out;
+}
+
+export const POOLED_SCHEMA = "codex-quota.weights-pooled/1";
+
+/** Derived subsidies at the pooled weights of the 5h window (weekly where there is none). */
+function pooledSubsidy(pooled, anchors, price) {
+  const win = pooled.windows["5h"]?.usable ? "5h" : pooled.windows.weekly?.usable ? "weekly" : null;
+  return win ? { ...TW.subsidyByMix({ window: pooled.windows[win], kinds: KINDS, anchors, mixes: mixesFor(price, anchors) }), window: win } : null;
+}
+const singleSetFlag = () => ({ code: "single_set", severity: "info", detail: `one set: intervals include an assumed ${100 * TW.ARM_SD}% arm-level term; provisional until a second set is pooled` });
+
+/**
+ * Pool weight result files (weights --pool; the site build can call this on submitted results):
+ * results: parsed codex-quota.weights/1 objects with sets and anchors, each optionally { file }.
+ * Returns the pooled result (schema codex-quota.weights-pooled/1); throws on mixed plans or models.
+ */
+export function poolWeightResults(results, { prices = null, kitVersion = null } = {}) {
+  const p = TW.poolResults(results, { kinds: KINDS });
+  const price = prices?.models?.[p.model] ?? results[0].prices ?? null;
+  const subsidy = pooledSubsidy(p.pooled, p.anchors, price);
+  const flags = [];
+  if (Object.values(p.pooled.windows).some((x) => x.usable && x.singleSet)) flags.push(singleSetFlag());
+  const precision = weightsPrecision({ windows: {}, runs: [], pooled: p.pooled });
+  return TW.roundDeep({ schema: POOLED_SCHEMA, kitVersion, plan: p.plan, planName: results[0].planName ?? null, model: p.model, kinds: KINDS, kindLabels: KIND_LABEL, reference: REF, setsIn: p.setsIn, pooled: p.pooled, anchors: p.anchors, subsidyByMix: subsidy, precision, flags });
+}
 
 /** API $ of one call split by kind. */
 export function kindUsd(usage, includesReasoning, price) {
@@ -142,11 +199,13 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
     }
   }
   const names = [...new Set(runs.flatMap((r) => Object.keys(r.windows)))].sort((a, b) => (a === "weekly") - (b === "weekly"));
+  // arms that stopped on the 5h meter leave the weekly one too few steps: expected, not an error
+  const on5h = fit.length > 0 && fit.every((r) => r.stopRule?.stopWindow === "5h");
   const windows = {};
   for (const w of names) {
     windows[w] = TW.fitWindow({ runs, kinds: KINDS, ref: REF, window: w, boot, seed, unit: "pp" });
     const x = windows[w];
-    if (!x.usable) flag("window_unusable", w === "weekly" ? "error" : "warning", `${w}: ${x.reason}`);
+    if (!x.usable) flag("window_unusable", w === "weekly" ? (on5h ? "info" : "error") : "warning", `${w}: ${x.reason}`);
     else {
       for (const p of x.perRun) if (p.crossings < TW.MIN_STEPS) flag("run_short", "warning", `${w}: ${p.tag} made ${p.crossings} steps (want ${TW.MIN_STEPS}+)`);
       for (const h of x.holdout) if (h.usable && !h.inside) flag("holdout_miss", "warning", `${w}: ${h.tag} predicted ÷ measured ${h.ratio.est.toFixed(3)} (95% ${h.ratio.ci95.map((v) => v.toFixed(3)).join("–")})`);
@@ -155,9 +214,23 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
   }
   const compared = windows["5h"] && windows.weekly ? TW.compareWindows(windows["5h"], windows.weekly, KINDS) : null;
   if (compared?.comparable && compared.same === false) flag("windows_differ", "info", `5h and weekly weights differ: ${Object.entries(compared.kinds).filter(([, v]) => v.same === false).map(([k]) => k).join(", ")}`);
-  // each arm stopped on its own scale (its run's stopRule); the joint fit's precision per window
-  const precision = weightsPrecision({ windows, runs, target: runs.find((r) => r.stopRule)?.stopRule.precision ?? DEFAULT_PRECISION });
-  for (const r of precision.runs) if (r.reached === false) flag("arm_low_precision", "info", `${r.tag}: ${r.halfWidth == null ? "no 95% interval" : `±${Math.round(r.halfWidth * 1000) / 10}%`} on the ${r.stopWindow} meter at its stop; target ±${Math.round(precision.target * 100)}%`);
+  // sets: each fitted on its own (with every holdout), then pooled
+  const setIds = [...new Set(fit.map((r) => r.set ?? DEFAULT_SET))];
+  const sets = setIds.map((id) => {
+    const mine = runs.filter((r) => r.role !== "fit" || (r.set ?? DEFAULT_SET) === id);
+    const own = setIds.length === 1 ? windows : Object.fromEntries(names.map((w) => [w, TW.fitWindow({ runs: mine, kinds: KINDS, ref: REF, window: w, boot, seed, unit: "pp" })]));
+    return { set: id, runs: mine.filter((r) => r.role === "fit").map((r) => r.tag), windows: TW.setSummary(own) };
+  });
+  const pooled = TW.poolSets(sets, { kinds: KINDS });
+  if (Object.values(pooled.windows).some((x) => x.usable && x.singleSet)) flags.push(singleSetFlag());
+  const anchors = runs.filter((r) => r.role === "holdout" && r.subsidy?.est > 0).map((r) => {
+    const total = r.usd.reduce((a, b) => a + b, 0);
+    return { tag: r.tag, arm: r.arm, mix: r.usd.map((x) => (total > 0 ? x / total : 0)), subsidy: { est: r.subsidy.est, ci95: r.subsidy.ci95 ?? null } };
+  });
+  const subsidyByMix = pooledSubsidy(pooled, anchors, prices.models[model]);
+  // arms on the fixed budget report no precision of their own; precision comes from pooled sets
+  const precision = weightsPrecision({ windows, runs, target: runs.find((r) => r.stopRule)?.stopRule.precision ?? DEFAULT_PRECISION, pooled });
+  for (const r of precision.runs) if (r.reached === false && !r.capOnly) flag("arm_low_precision", "info", `${r.tag}: ${r.halfWidth == null ? "no 95% interval" : `±${Math.round(r.halfWidth * 1000) / 10}%`} on the ${r.stopWindow} meter at its stop; target ±${Math.round(precision.target * 100)}%`);
   const sev = new Set(flags.map((f) => f.severity));
   const p = prices.models[model];
   return TW.roundDeep({
@@ -179,6 +252,7 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
         tag: r.tag,
         arm: r.arm,
         role: r.role,
+        set: r.role === "fit" ? r.set ?? DEFAULT_SET : null,
         source: r.source ?? null,
         calls: r.calls,
         apiUsd: total,
@@ -191,6 +265,10 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
     }),
     windows,
     windowsCompared: compared,
+    sets,
+    pooled,
+    anchors,
+    subsidyByMix,
     precision,
     options: { boot, seed },
     flags,

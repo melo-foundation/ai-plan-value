@@ -2,9 +2,19 @@
  * Stopping rule shared by every kit (Codex, API plan, harness): the tick-aligned whole-cycle rule
  * in kits/lib/cycles.mjs (cycleDecide, stopCheck). This file holds its constants and the pieces
  * every kit and the Codex fitter load without a cycle: usedPp, relHalfWidth, the manifest record
- * and the low_precision text. Only the plan window (the one that carries the subsidy) decides: a
- * finer window (a 5-hour meter next to the weekly one) is fitted and reported, never stops a run.
- * A cap stop finishes the run normally; the analysis flags it low_precision.
+ * and the low_precision text. Subsidy runs (Codex arms A and B, plain API plan runs, harness runs)
+ * stop on the plan window (the one that carries the subsidy): a finer window (a 5-hour meter next
+ * to the weekly one) is fitted and reported, never stops them. A cap stop finishes the run
+ * normally; the analysis flags it low_precision.
+ *
+ * Token-weight arms stop on a fixed budget of the finest meter instead (cap only, no precision
+ * stop): ARM_POINTS_5H points of a 5-hour meter, ARM_POINTS_WEEKLY of the weekly one where the
+ * plan has no 5-hour meter (ChatGPT Pro). Weights are ratios inside one window, and on five real
+ * Plus runs the 5-hour ÷ weekly points ratio stayed at 6.37–6.49, so the finer meter carries the
+ * same weights at about 1/6 of the weekly cost; the joint fit still reports the weekly weights and
+ * compares the two windows. Their precision comes from replicate sets (kits/lib/token-weights.mjs
+ * poolSets), not from a longer arm: the review's simulation put the arm-level spread near 3%,
+ * which no single arm can average out.
  *
  * Manual readings: whole-% meters read every 5 tasks almost never reach ±10% and hit the cap at
  * ±30–99%, while reading after every task usually reaches it, so manualEvery() asks after every
@@ -36,6 +46,19 @@ export function maxPctFor(option, values) {
   return wholePercent(values) ? DEFAULT_MAX_PCT_WHOLE : DEFAULT_MAX_PCT;
 }
 export const DEFAULT_CEILING_PCT = 85;
+/** Token-weight arm budget: points of the 5-hour meter, cap only. */
+export const ARM_POINTS_5H = 8;
+/** Token-weight arm budget where the plan has no 5-hour meter: points of the weekly meter, cap only. */
+export const ARM_POINTS_WEEKLY = 3;
+/**
+ * Token-weight arm budget on a decimal meter (API plan kit; some reading is not a whole number):
+ * 3 points. At a 0.1-point resolution that is 30 steps, and the rounding of the two end readings
+ * (SD 0.1 ÷ √6 ≈ 0.04 point, ≈ 1.4% of 3 points) stays under the 3% arm-level term that only
+ * replicate sets remove; more points buy little.
+ */
+export const ARM_POINTS_DECIMAL = 3;
+/** Token-weight arm budget on a whole-% plan window (API plan kit): as on the Codex 5-hour meter. */
+export const ARM_POINTS_WHOLE = ARM_POINTS_5H;
 /** Fewest steps for a usable fit (and for the Codex hours cap). */
 export const MIN_STOP_STEPS = 3;
 /** What a result's 95% interval covers: the fit on this workload's token mix, not other workloads. */
@@ -74,17 +97,20 @@ export function precisionText(precision, windowWord = "meter", cycleLength = nul
 /** "±12.3%" */
 export const pctText = (x) => `±${Math.round(x * 1000) / 10}%`;
 
-/** The low_precision flag detail for a run's stopRule, or null when the rule was reached (or absent). */
+/** The low_precision flag detail for a run's stopRule, or null when the rule was reached, is cap only (a token-weight arm) or absent. */
 export function lowPrecisionDetail(rule) {
-  if (!rule || rule.reached) return null;
+  if (!rule || rule.reached || rule.capOnly) return null;
   return `95% interval ${rule.halfWidth == null ? "not reached" : pctText(rule.halfWidth)} of the estimate on the ${rule.stopWindow ?? rule.window} meter at the stop; target ${pctText(rule.precision)}`;
 }
 
 /** Stop rule record kept in a run manifest; update() copies a decide() result into it. */
-export function ruleRecord({ precision, maxPct, window, fineWindow = null, cycleLength = null, extra = {} }) {
-  return { rule: "tick-aligned whole cycles", precision, maxPct, capSlackPp: 1, minCycles: 2, cycleLength, window, fineWindow, ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
+export function ruleRecord({ precision, maxPct, window, fineWindow = null, cycleLength = null, capOnly = false, extra = {} }) {
+  return { rule: capOnly ? "fixed budget (cap only)" : "tick-aligned whole cycles", precision, maxPct, capSlackPp: 1, minCycles: 2, cycleLength, window, fineWindow, ...(capOnly ? { capOnly: true } : {}), ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
 }
-/** stopWindow is always the plan window; fine: the finer windows' intervals, reported only. */
+/**
+ * stopWindow: the window the rule ran on (the plan window for subsidy runs; for token-weight arms
+ * the finest meter, kits/lib/stop.mjs ARM_POINTS_5H); fine: the other windows' intervals, reported only.
+ */
 export function updateRule(rule, st) {
   return Object.assign(rule, {
     reached: st.reached,
@@ -100,12 +126,14 @@ export function updateRule(rule, st) {
 }
 
 /**
- * Overall precision of a token-weight fit: each fit run's own stop (its stopRule), and per window
- * the 95% half-width ÷ estimate of the scale and of every fitted weight. worst: the widest of the
- * window's scale and identified weights; reached: every fit run reached ±target and some window's
- * worst is within it.
+ * Overall precision of a token-weight fit: each fit run's own stop (its stopRule, reported only),
+ * and per window the 95% half-width ÷ estimate of the scale and of every fitted weight, for the
+ * joint fit (windows) and for the sets pooled (pooled, kits/lib/token-weights.mjs poolSets).
+ * worst: the widest of the window's scale and identified weights; reached: 2+ sets pooled and
+ * some pooled window's worst within ±target. A single set never reaches: its interval carries an
+ * assumed arm-level term, not a measured one.
  */
-export function weightsPrecision({ windows, runs, target = DEFAULT_PRECISION }) {
+export function weightsPrecision({ windows, runs, target = DEFAULT_PRECISION, pooled = null }) {
   const rel = (est, ci) => (ci && ci[0] != null && ci[1] != null && est > 0 ? (ci[1] - ci[0]) / 2 / est : null);
   const out = {};
   for (const [w, x] of Object.entries(windows)) {
@@ -118,13 +146,25 @@ export function weightsPrecision({ windows, runs, target = DEFAULT_PRECISION }) 
     const worst = all.some((v) => v == null) ? null : Math.max(...all);
     out[w] = { scale, kinds, worst };
   }
-  const fitRuns = runs.filter((r) => r.role === "fit").map((r) => ({ tag: r.tag, arm: r.arm, reached: r.stopRule ? !!r.stopRule.reached : null, halfWidth: r.stopRule?.halfWidth ?? null, stopWindow: r.stopRule ? r.stopRule.stopWindow ?? r.stopRule.window : null }));
-  const reached = fitRuns.length > 0 && fitRuns.every((r) => r.reached) && Object.values(out).some((x) => x.worst != null && x.worst <= target);
-  return { target, reached, runs: fitRuns, windows: out, definition: "95% half-width ÷ estimate; worst = the widest of the scale and the identified weights" };
+  const fitRuns = runs.filter((r) => r.role === "fit").map((r) => ({ tag: r.tag, arm: r.arm, set: r.set ?? null, capOnly: !!r.stopRule?.capOnly, reached: r.stopRule ? !!r.stopRule.reached : null, halfWidth: r.stopRule?.halfWidth ?? null, stopWindow: r.stopRule ? r.stopRule.stopWindow ?? r.stopRule.window : null }));
+  const pool = {};
+  for (const [w, x] of Object.entries(pooled?.windows || {})) {
+    if (!x.usable) continue;
+    const kinds = {};
+    for (const [k, v] of Object.entries(x.weights || {})) if (!v.fixed && v.est != null) kinds[k] = rel(v.est, v.ci95);
+    const scale = rel(x.scale?.usdPerUnit, x.scale?.ci95);
+    const ident = Object.entries(kinds).filter(([k]) => x.weights[k].identified).map(([, v]) => v);
+    const all = [scale, ...ident];
+    pool[w] = { sets: x.sets, scale, kinds, worst: all.some((v) => v == null) ? null : Math.max(...all) };
+  }
+  const reached = Object.values(pool).some((x) => x.sets >= 2 && x.worst != null && x.worst <= target);
+  return { target, reached, sets: pooled?.sets?.length ?? null, runs: fitRuns, windows: out, pooled: pool, definition: "95% half-width ÷ estimate; worst = the widest of the scale and the identified weights; reached = 2+ sets pooled and a pooled window's worst within the target" };
 }
 
-/** "precision target ±10% · reached · 5h worst ±6.1% · weekly worst ±18%" for weightsPrecision(). */
+/** "precision target ±10% · 2 sets · reached · 5h worst ±6.1% · weekly worst ±18%" for weightsPrecision() (pooled windows when there are any). */
 export function weightsPrecisionLine(p) {
   const pc = (x) => (x == null ? "—" : pctText(x));
-  return `precision target ${pctText(p.target)} · ${p.reached ? "reached" : "not reached"} · ${Object.entries(p.windows).map(([w, x]) => `${w} worst ${pc(x.worst)}`).join(" · ") || "no usable window"}`;
+  const rows = p.pooled && Object.keys(p.pooled).length ? p.pooled : p.windows;
+  const sets = p.sets != null ? ` · ${p.sets} set${p.sets === 1 ? "" : "s"}` : "";
+  return `precision target ${pctText(p.target)}${sets} · ${p.reached ? "reached" : "not reached"} · ${Object.entries(rows).map(([w, x]) => `${w} worst ${pc(x.worst)}`).join(" · ") || "no usable window"}`;
 }

@@ -146,9 +146,10 @@ function cyclePoints(readings, w, C) {
  * readings from index fromIdx (the start reading) on; the primary (plan) window decides; every
  * window without a month factor (5-hour, session) that every reading since the start carries is
  * fitted and reported in fine[]. The cap counts primary-window points; a window with no capacity
- * has no cap (null usedPp). cycleLength: calls in one workload cycle.
+ * has no cap (null usedPp). cycleLength: calls in one workload cycle. capOnly (token-weight arms):
+ * no precision stop, the cap alone (kits/lib/stop.mjs ARM_POINTS_WHOLE, ARM_POINTS_DECIMAL).
  */
-export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = null, cycleLength = 1 }) {
+export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = null, cycleLength = 1, capOnly = false }) {
   const sub = { ...run, readings: run.readings.slice(fromIdx) };
   const C = cumulative(run.calls || []);
   const ad = adapterFor(run.adapter);
@@ -159,7 +160,7 @@ export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISI
     if (sub.readings.every((r) => Number.isFinite(r.windows?.[w]?.used))) fine.push({ window: w, fit: fitAutoWindow(sub, w, C) });
   }
   const capped = sub.readings.every((r) => pctOfWindow(r.windows?.[primary]) != null);
-  const d = cycleDecide({ points: cyclePoints(sub.readings, primary, C), cycleLength, done: (run.calls || []).length, precision, maxPct: capped ? maxPct : Infinity, window: primary, fine });
+  const d = cycleDecide({ points: cyclePoints(sub.readings, primary, C), cycleLength, done: (run.calls || []).length, precision, maxPct: capped ? maxPct : Infinity, window: primary, fine, capOnly });
   return capped ? d : { ...d, usedPp: null };
 }
 

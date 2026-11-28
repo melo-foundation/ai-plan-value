@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { ADAPTERS, adapterFor, baseUrlFor, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
 import { analyseRun, apiStop, RUN_SCHEMA, typedResolution } from "./fit.mjs";
-import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, capText, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, capText, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { WORKLOAD_CYCLE, promptAt, WORKLOAD_VERSION, workloadHash, approxTokens } from "../workload/prompts.mjs";
 import { API_ARM_CYCLE, API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
@@ -555,7 +555,10 @@ async function cmdRun(a) {
   // cap: --max-pct, else 10 on a whole-percent meter and 5 on a decimal one (from the readings)
   const maxOpt = a["max-pct"] != null ? numOpt(a, "max-pct", null) : null;
   if (maxOpt != null && !(maxOpt > 0)) fail("--max-pct: a number above 0");
-  let maxPct = maxOpt ?? DEFAULT_MAX_PCT_WHOLE;
+  let maxPct = maxOpt ?? (arm ? ARM_POINTS_WHOLE : DEFAULT_MAX_PCT_WHOLE);
+  // token-weight arms: a fixed budget, cap only (8 points on a whole-% meter, 3 on a decimal one)
+  const set = typeof a.set === "string" ? a.set : new Date().toISOString().slice(0, 10);
+  if (!/^[\w.-]+$/.test(set)) fail("--set: letters, digits, . _ - only");
   const ceilingPct = numOpt(a, "ceiling-pct", DEFAULT_CEILING_PCT);
   const maxCalls = numOpt(a, "max-calls", 3000);
   const pollEvery = Math.max(1, Math.round(numOpt(a, "poll-every", 1)));
@@ -563,7 +566,7 @@ async function cmdRun(a) {
   const everyOpt = a.every != null ? Math.max(1, Math.round(numOpt(a, "every", 1))) : null;
   // a precision stop waits for one full cycle of the workload's prompt profiles (the arms repeat one shape)
   const cycleLength = arm ? API_ARM_CYCLE[arm] ?? 1 : WORKLOAD_CYCLE;
-  const stopLine = (w) => `${precisionText(precision, "meter", cycleLength, "call")}, or ${capText(maxOpt)} of ${w} · ceiling ${ceilingPct}%`;
+  const stopLine = (w) => (arm ? `${maxOpt != null ? `+${maxOpt} pp` : `+${ARM_POINTS_WHOLE} pp (+${ARM_POINTS_DECIMAL} on a decimal meter)`} of ${w}, cap only · ceiling ${ceilingPct}%` : `${precisionText(precision, "meter", cycleLength, "call")}, or ${capText(maxOpt)} of ${w} · ceiling ${ceilingPct}%`);
   const callTimeoutMs = numOpt(a, "call-timeout-s", 300) * 1000;
   const capacityOpt = a.capacity != null ? numOpt(a, "capacity", null) : null;
   const dry = !!a["dry-run"];
@@ -614,6 +617,7 @@ async function cmdRun(a) {
     siteRef: ctx.ref,
     workload: arm ? { version: `arms-${ARM_WORKLOAD_VERSION}`, hash: armWorkloadHash() } : { version: WORKLOAD_VERSION, hash: workloadHash() },
     arm,
+    ...(arm ? { set } : {}),
     effortParam: arm ? ctx.effortParam : null,
     maxTokens,
     primary: null,
@@ -692,13 +696,18 @@ async function cmdRun(a) {
   const q0 = start.resolution?.[primary] ?? null;
   const q0Pts = q0 == null ? null : startX?.unit === "%" ? q0 : cap ? (100 * q0) / cap : null;
   const decimalKnown = q0Pts != null && q0Pts < 1;
-  const capNow = () => (maxOpt != null ? maxOpt : decimalKnown ? DEFAULT_MAX_PCT : maxPctFor(null, run.readings.slice(startIdx).map((r) => pctOf(r.windows?.[primary])).filter((x) => x != null)));
+  const capNow = () => {
+    if (maxOpt != null) return maxOpt;
+    const vals = run.readings.slice(startIdx).map((r) => pctOf(r.windows?.[primary])).filter((x) => x != null);
+    if (arm) return decimalKnown || !wholePercent(vals) ? ARM_POINTS_DECIMAL : ARM_POINTS_WHOLE;
+    return decimalKnown ? DEFAULT_MAX_PCT : maxPctFor(null, vals);
+  };
   maxPct = capNow();
   const maxUsd = a["max-usd"] != null ? numOpt(a, "max-usd", null) : per ? 3 * per * maxPct : Infinity;
   const startPct = pctOf(startX);
   if (startPct != null && startPct + maxPct > ceilingPct) fail(`${primary} at ${f(startPct, 1)}%: +${maxPct} pp would pass ${ceilingPct}%; run after the reset`);
   const fine = Object.keys(start.windows).filter((w) => w !== primary && !windowDef(ad, w).monthFactor);
-  run.stopRule = ruleRecord({ precision, maxPct, window: primary, fineWindow: fine.length ? fine.join(",") : null, cycleLength });
+  run.stopRule = ruleRecord({ precision, maxPct, window: primary, fineWindow: fine.length ? fine.join(",") : null, cycleLength, capOnly: !!arm });
   // the start reading's shown step, in points of the window
   const q = start.resolution?.[primary] ?? null;
   const qPts = q == null ? null : startX?.unit === "%" ? q : cap ? (100 * q) / cap : null;
@@ -709,7 +718,7 @@ async function cmdRun(a) {
   log(`pacing ${ctx.mode === "manual" ? "manual " : ""}reading ${every === 1 ? "after every call" : `every ${every} calls`}`);
   const stopNow = () => {
     maxPct = capNow();
-    const r = apiStop({ run, primary, fromIdx: startIdx, precision, maxPct, cycleLength });
+    const r = apiStop({ run, primary, fromIdx: startIdx, precision, maxPct, cycleLength, capOnly: !!arm });
     updateRule(run.stopRule, r);
     return r;
   };
@@ -797,7 +806,7 @@ async function cmdRun(a) {
   }
   if (interrupted) run.stopReason = "interrupted";
   log(`\nstopped: ${run.stopReason}`);
-  if (!run.stopRule.reached && run.calls.length) log(`low precision: ${run.stopRule.halfWidth == null ? "no 95% interval" : `±${f(100 * run.stopRule.halfWidth, 1)}%`} at the stop; target ±${Math.round(precision * 100)}%`);
+  if (!arm && !run.stopRule.reached && run.calls.length) log(`low precision: ${run.stopRule.halfWidth == null ? "no 95% interval" : `±${f(100 * run.stopRule.halfWidth, 1)}%`} at the stop; target ±${Math.round(precision * 100)}%`);
   if (interrupted < 2) {
     if (ctx.mode === "manual") log(`waiting ${settleMin} min for the dashboard to update`);
     await sleep(settleMin * 60000);
@@ -852,7 +861,54 @@ function printSummary(r) {
   for (const fl of r.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
 }
 
+/** weights --pool: pool weight result files (one or more sets each, any contributors). */
+function cmdPool(a) {
+  const files = String(a.pool).split(",").map((x) => x.trim()).filter(Boolean);
+  const results = files.map((f) => {
+    const p = path.resolve(f);
+    if (!fs.existsSync(p)) fail(`${p} not found`);
+    const r = JSON.parse(fs.readFileSync(p, "utf8"));
+    if (r.schema !== WT.WEIGHTS_SCHEMA) fail(`${p}: not a weights result (${r.schema ?? "no schema"})`);
+    return { ...r, plan: `${r.adapter}|${r.plan ?? ""}`, file: path.basename(p) };
+  });
+  let out;
+  try {
+    out = WT.poolWeightResults(results, { kitVersion: KIT_VERSION });
+  } catch (err) {
+    fail(err.message.replace(/\|/g, " "));
+  }
+  out.generatedAt = nowIso();
+  const slug = (s) => String(s || "no-plan").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  fs.mkdirSync(RESULTS_DIR, { recursive: true });
+  const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `weights-${slug(out.plan ?? out.adapter)}-${slug(out.model)}-pooled.json`);
+  fs.writeFileSync(file, redact(JSON.stringify(out, null, 2)) + "\n");
+  for (const s of out.setsIn) log(`set ${String(s.set).padEnd(14)} ${s.file ?? ""}`);
+  printPooledWeights(out);
+  log(`\nwrote ${file}`);
+  return out;
+}
+
+function printPooledWeights(out) {
+  for (const [w, x] of Object.entries(out.pooled.windows)) {
+    if (!x.usable) {
+      log(`\npooled ${w}: ${x.reason}`);
+      continue;
+    }
+    log(`\npooled ${w} · ${x.sets} set${x.sets === 1 ? " (single_set)" : "s"} · $${f(x.scale.usdPerUnit, 6)} per ${x.unit ?? "unit"} at weight 1 (95% ${x.scale.ci95 ? `${f(x.scale.ci95[0], 6)}–${f(x.scale.ci95[1], 6)}` : "—"})`);
+    for (const k of out.kinds) {
+      const v = x.weights[k];
+      if (!v) continue;
+      const label = WT.KIND_LABEL[k].padEnd(15);
+      if (v.fixed) log(`  ${label} 1 (reference)`);
+      else if (v.est == null) log(`  ${label} —`);
+      else log(`  ${label} ${f(v.est)} (95% ${v.ci95 ? `${f(v.ci95[0])}–${f(v.ci95[1])}` : "—"})`);
+    }
+  }
+  if (out.precision) log(`\n${weightsPrecisionLine(out.precision)}`);
+}
+
 function cmdWeights(a) {
+  if (typeof a.pool === "string") return cmdPool(a);
   if (typeof a.runs !== "string") fail("weights --runs <tag>,<tag>,… (cache, input, output, reasoning, write runs; mixed runs as holdouts)");
   const tags = a.runs.split(",").map((x) => x.trim()).filter(Boolean);
   const holdout = new Set(typeof a.holdout === "string" ? a.holdout.split(",").map((x) => x.trim()) : []);
@@ -872,7 +928,7 @@ function cmdWeights(a) {
   if (records.some((r) => r.mode === "manual")) fail("weights need automatic meter readings after every call; manual runs have two readings");
   const boot = a.boot != null ? Number(a.boot) : 400;
   if (!(Number.isInteger(boot) && boot >= 20)) fail("--boot: a whole number, 20 or more");
-  const out = WT.fitRuns({ records, holdout, boot, seed: a.seed != null ? Number(a.seed) : 1, kitVersion: KIT_VERSION });
+  const out = WT.fitRuns({ records, holdout, boot, seed: a.seed != null ? Number(a.seed) : 1, kitVersion: KIT_VERSION, set: typeof a.set === "string" ? a.set : null });
   out.generatedAt = nowIso();
   const slug = (s) => String(s || "no-plan").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
@@ -896,7 +952,7 @@ function cmdWeights(a) {
     for (const h of x.holdout) log(h.usable ? `  holdout ${h.tag.padEnd(14)} predicted ÷ measured ${f(h.ratio.est, 3)} (95% ${f(h.ratio.ci95[0], 3)}–${f(h.ratio.ci95[1], 3)})${h.inside ? "" : "  outside"} · at API prices ${f(h.apiPriceRatio.est, 3)}` : `  holdout ${h.tag}: ${h.reason}`);
   }
   for (const c of out.windowsCompared) if (c.comparable) log(`\n${c.windows.join(" ÷ ")}: ${Object.entries(c.kinds).map(([k, v]) => `${k} ${f(v.ratio)}${v.ci95 ? ` (95% ${f(v.ci95[0])}–${f(v.ci95[1])})` : ""}`).join(" · ")} · ${c.same ? "same weights" : "weights differ"}`);
-  if (out.precision) log(`\n${weightsPrecisionLine(out.precision)}`);
+  printPooledWeights(out);
   for (const fl of out.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
   log(`\nwrote ${file}`);
   return out;
@@ -945,7 +1001,8 @@ const HELP = `api-plan ${KIT_VERSION}
   node kits/api-plan/scripts/api-plan.mjs run --provider <id> --model <m> --plan <name> [options]
   node kits/api-plan/scripts/api-plan.mjs analyse --run <tag> [--out <file>]
   node kits/api-plan/scripts/api-plan.mjs estimate
-  node kits/api-plan/scripts/api-plan.mjs weights --runs <tag>,<tag>,… [--holdout <tags>] [--runs-dir <dir>] [--boot N] [--out <file>]
+  node kits/api-plan/scripts/api-plan.mjs weights --runs <tag>,<tag>,… [--holdout <tags>] [--runs-dir <dir>] [--set <id>] [--boot N] [--out <file>]
+  node kits/api-plan/scripts/api-plan.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
 
 providers: ${Object.keys(ADAPTERS).join(", ")}
 
@@ -955,7 +1012,8 @@ run options
   --manual            type the meter from the dashboard
   --window <name>     the plan window: cap and subsidy (default: the adapter's)
   --precision F       stop when the 95% interval of $ per unit is within ± this fraction (default ${DEFAULT_PRECISION})
-  --max-pct N         stop after N points of the plan window since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)
+  --max-pct N         stop after N points of the plan window since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise; --arm: ${ARM_POINTS_WHOLE} and ${ARM_POINTS_DECIMAL}, cap only)
+  --set <id>          --arm: set id in the run record (default today's date, UTC)
   --ceiling-pct N     never pass N% of a monthly or weekly window (default ${DEFAULT_CEILING_PCT})
   --every N           calls between manual readings (default 1; 5 when the first reading shows decimals)
   --tag <tag>         run name (default <date>-<provider>)

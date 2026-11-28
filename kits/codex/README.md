@@ -145,29 +145,42 @@ To analyse a run again:
 
 Measures the meter's weight for uncached input, cached input, visible output and reasoning, each relative to its API price (uncached input = 1), on the 5-hour and weekly windows.
 
-Start with the weekly limit below 65% and the 5-hour limit below 20%. Run the four arms one after another:
+One set is the four arms run one after another on one account. Start each arm with the 5-hour limit at 55% or less:
 
-    node kits/codex/scripts/codex-quota.mjs run --arm cache --tag plus-cache1
-    node kits/codex/scripts/codex-quota.mjs run --arm input --tag plus-input1
-    node kits/codex/scripts/codex-quota.mjs run --arm output --tag plus-output1
-    node kits/codex/scripts/codex-quota.mjs run --arm reasoning --tag plus-reasoning1
+    node kits/codex/scripts/codex-quota.mjs run --arm cache --tag plus-cache1 --set plus1
+    node kits/codex/scripts/codex-quota.mjs run --arm input --tag plus-input1 --set plus1
+    node kits/codex/scripts/codex-quota.mjs run --arm output --tag plus-output1 --set plus1
+    node kits/codex/scripts/codex-quota.mjs run --arm reasoning --tag plus-reasoning1 --set plus1
 
 Fit them, with your A and B runs as holdouts:
 
     node kits/codex/scripts/codex-quota.mjs weights --runs plus-cache1,plus-input1,plus-output1,plus-reasoning1,plus-A1,plus-B1
 
-Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json>`. The result is `kits/codex/results/weights-<plan>-<model>.json`.
+Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json>`. The result is `kits/codex/results/weights-<plan>-<model>.json`; send it. One set is required. A second set is optional: run the four arms again with new tags and `--set plus2`, then list all eight runs in `weights`.
 
-Plus, GPT-6.2 Sol, defaults:
+Each arm stops at +8% of the 5-hour limit (+1% to finish a cycle), cap only. Without a 5-hour limit (Pro) it stops at +3% of the weekly limit. `--arm-points N` sets the points.
 
-| Arm | Calls | Effort | Tasks at a time | Uses | Takes |
-|---|---|---|---|---|---|
-| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | up to +11% of the weekly limit | unknown until the first real run |
-| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | up to +11% | unknown until the first real run |
-| `output` | a short prompt for 400 numbered lines | low | 3 | up to +11% | unknown until the first real run |
-| `reasoning` | a short puzzle, number-only answer | high | 3 | up to +11% | unknown until the first real run |
+| Plan | Per arm | Per set |
+|---|---|---|
+| Plus | +8% of the 5-hour limit, ≈ +1.3% of the weekly limit | ≈ +5.7% of the weekly limit, idle checks included |
+| Pro | +3% of the weekly limit | +12% of the weekly limit |
 
-Each arm stops at ±10% over whole cycles (2+; reasoning arm: 3 tasks, the others 1) at a weekly tick, or at 10% of the limit (+1% to finish a cycle), or at 2 h once the weekly meter has moved 3 points. All four: up to +44% of the weekly limit. Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands and the most time an arm can take.
+Plus, GPT-6.2 Sol:
+
+| Arm | Calls | Effort | Tasks at a time | Takes |
+|---|---|---|---|---|
+| `cache` | one ≈ 40k-token first message per stream, then `codex exec resume` with a one-word question | low | 2 | ≈ 4 min (plus-cache1: 26 points in 13 min) |
+| `input` | a unique ≈ 30k-token prompt, one-word answer | low | 1 | ≈ 1.1 h (plus-input1: 18 points in 2.5 h) |
+| `output` | a short prompt for 400 numbered lines | low | 3 | no real run yet |
+| `reasoning` | a short puzzle, number-only answer | high | 3 | no real run yet |
+
+Add 14 min of idle checks to each arm. `run --arm <arm> --dry-run` prints the commands, the stop and the set.
+
+To pool result files from several accounts or contributors (one or more sets each):
+
+    node kits/codex/scripts/codex-quota.mjs weights --pool weights-a.json,weights-b.json
+
+The result is `kits/codex/results/weights-<plan>-<model>-pooled.json`.
 
 | Line | Value |
 |---|---|
@@ -176,16 +189,23 @@ Each arm stops at ±10% over whole cycles (2+; reasoning arm: 3 tasks, the other
 | `holdout plus-A1 predicted ÷ measured` | the run's meter use predicted from the weights ÷ measured; 1 inside the interval passes |
 | `at API prices` | the same ratio with every weight 1 |
 | `5h ÷ weekly` | weight on the 5-hour window ÷ weight on the weekly window; `same weights` when every interval contains 1 |
-| `precision target ±10% · reached` | every arm stopped at ±10% and one window's widest interval (scale or weight) is within ±10% |
-| `<window> worst ±x%` | the widest 95% interval on that window, scale or weight |
+| `pooled <window> · N sets` | weights averaged over sets; 95% interval from the between-set spread |
+| `pooled <window> · 1 set (single_set)` | one set; 95% interval widened by an assumed 3% arm-level spread |
+| `subsidy by mix` | subsidy of the `3:1` (3 input : 1 output tokens), `aa` (run B's mix) and `agentic` (run A's mix) token mixes, from each holdout's measured subsidy |
+| `precision target ±10% · N sets · reached` | 2+ sets pooled and one pooled window's widest interval (scale or weight) within ±10% |
+| `<window> worst ±x%` | the widest pooled 95% interval on that window, scale or weight |
 
 | Message or flag | Do |
 |---|---|
 | `cached N% of input: below 80%` (cache arm) | press `Ctrl-C`, rerun with `--cache-mode fresh` and a new `--tag` |
 | `cache_low` | same |
 | `run <tag> not found` | pass `--runs-dir <folder holding <tag>/manifest.json>` |
-| `run_short`, `window_unusable` | rerun that arm with `--max-pct 8` and a new `--tag` |
-| `arm_low_precision`, `precision … not reached` | send the result as is |
+| `5h at N%: start a weight arm at 55% or less` | run after the 5-hour reset |
+| `run_short`, `window_unusable` (warning or error) | rerun that arm with `--arm-points 12` and a new `--tag` |
+| `window_unusable` (info, weekly) | send the result as is |
+| `single_set`, `arm_low_precision`, `precision … not reached` | send the result as is |
+| `results on different plans` or `models` | pool one plan and model at a time |
+| arms of one set with different `set` ids | pass `--set <id>` to `weights` |
 | `arm_impure`, `holdout_miss`, `windows_differ`, `weight_unidentified` | send the result as is |
 | `run_contaminated` | rerun that arm with a new `--tag` |
 

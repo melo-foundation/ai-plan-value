@@ -16,7 +16,7 @@ import { planById } from "../scripts/plans.mjs";
 import { cacheFirst, cacheTurn, inputPrompt, outputPrompt, reasoningPrompt, armWorkloadHash } from "../workload/arms.mjs";
 import { simulateArms } from "./weights-sim.mjs";
 import { PRICES } from "./sim.mjs";
-import { DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
@@ -68,6 +68,62 @@ test("simulated meter, cached 3× and reasoning 1.5×: weights recovered inside 
   }
   assert.ok(covered / intervals >= 0.9, `coverage ${covered}/${intervals}`);
   assert.ok(holdInside / holdouts >= 0.9, `holdouts inside ${holdInside}/${holdouts}`);
+});
+
+test("two sets pooled, 3% arm-level noise, 8 points of the 5h meter per arm: pooled 95% intervals cover the weights in ≥ 90%; a single set is widened and flagged", () => {
+  const ARMS4 = (s) => ["cache", "input", "output", "reasoning"].map((arm) => ({ arm, tag: `${arm}-${s}`, targetPp: 1.35 }));
+  const fitOne = (seed) => {
+    const sim = simulateArms({ seed, arms: ARMS4(seed), armNoise: 0.03 });
+    const runs = sim.map((r) => WT.runFromSessions({ tag: r.tag, arm: r.arm, sessions: r.sessions, prices: PRICES, model: "gpt-6.2-sol", root: r.root }));
+    return { set: `s${seed}`, windows: TW.setSummary({ "5h": TW.fitWindow({ runs, kinds: WT.KINDS, ref: WT.REF, window: "5h", boot: 60, seed }) }) };
+  };
+  let hit = 0;
+  let n = 0;
+  let hitSingle = 0;
+  let nSingle = 0;
+  for (let pair = 0; pair < 12; pair++) {
+    const a = fitOne(100 + 2 * pair);
+    const b = fitOne(101 + 2 * pair);
+    const p = TW.poolSets([a, b], { kinds: WT.KINDS }).windows["5h"];
+    assert.deepEqual([p.sets, p.singleSet, p.df], [2, false, 3]);
+    const one = TW.poolSets([a], { kinds: WT.KINDS }).windows["5h"];
+    assert.deepEqual([one.sets, one.singleSet, one.assumedArmSd], [1, true, 0.03]);
+    for (const k of ["cached", "output", "reasoning"]) {
+      const v = p.weights[k];
+      n++;
+      if (v.ci95[0] <= TRUE_W[k] && TRUE_W[k] <= v.ci95[1]) hit++;
+      // never narrower than the fits' own intervals
+      const own = [a, b].map((s) => Math.log(s.windows["5h"].weights[k].ci95[1] / s.windows["5h"].weights[k].est));
+      assert.ok(v.lnHalf >= Math.sqrt((own[0] ** 2 + own[1] ** 2) / 2 / 2) * 0.999, k);
+      const o = one.weights[k];
+      const fitH = Math.max(Math.log(a.windows["5h"].weights[k].est / a.windows["5h"].weights[k].ci95[0]), Math.log(a.windows["5h"].weights[k].ci95[1] / a.windows["5h"].weights[k].est));
+      assert.ok(Math.abs(o.lnHalf - Math.hypot(fitH, 1.96 * Math.SQRT2 * 0.03)) < 1e-4, `single set widened by the assumed term: ${k}`);
+      nSingle++;
+      if (o.ci95[0] <= TRUE_W[k] && TRUE_W[k] <= o.ci95[1]) hitSingle++;
+    }
+  }
+  assert.ok(hit / n >= 0.9, `pooled coverage ${hit}/${n}`);
+  assert.ok(hitSingle / nSingle >= 0.85, `single-set coverage ${hitSingle}/${nSingle}`);
+});
+
+test("poolSets, poolResults: set ids kept across files (#2 on a repeat), plans and models never mixed; subsidyByMix anchors a mix on a run", () => {
+  const set = (id, c) => ({ set: id, windows: { "5h": { usable: true, weights: { input: { est: 1, fixed: true }, cached: { est: c, ci95: [c * 0.95, c * 1.05], identified: true }, output: { est: 1, ci95: [0.95, 1.05], identified: true }, reasoning: { est: 1.5, ci95: [1.4, 1.6], identified: true } }, scale: { usdPerUnit: 0.1, ci95: [0.095, 0.105] } }, weekly: { usable: false } } });
+  const r = TW.poolResults([{ plan: "plus", model: "m", sets: [set("2026-11-28", 2.8)], file: "a.json" }, { plan: "plus", model: "m", sets: [set("2026-11-28", 3.2)], file: "b.json" }], { kinds: WT.KINDS });
+  assert.deepEqual(r.setsIn.map((s) => s.set), ["2026-11-28", "2026-11-28#2"]);
+  const w = r.pooled.windows["5h"];
+  assert.ok(Math.abs(w.weights.cached.est - Math.sqrt(2.8 * 3.2)) < 1e-9, "geometric mean over sets");
+  assert.equal(w.sets, 2);
+  assert.equal(r.pooled.windows.weekly.usable, false);
+  assert.throws(() => TW.poolResults([{ plan: "plus", model: "m", sets: [set("a", 3)] }, { plan: "pro-20x", model: "m", sets: [set("b", 3)] }]), /different plans/);
+  assert.throws(() => TW.poolResults([{ plan: "plus", model: "m" }]), /no sets/);
+  const mix = { shares: [0.5, 0, 0.5, 0] };
+  const s = TW.subsidyByMix({ window: w, kinds: WT.KINDS, anchors: [{ tag: "A", arm: "A", mix: [0, 1, 0, 0], subsidy: { est: 10, ci95: [9, 11] } }], mixes: { half: mix } });
+  const use = 0.5 * 1 + 0.5 * 1;
+  assert.ok(Math.abs(s.mixes.half.byAnchor[0].est - (10 * w.weights.cached.est) / use) < 1e-9);
+  assert.ok(s.mixes.half.byAnchor[0].ci95[0] < 9 * w.weights.cached.est && s.mixes.half.byAnchor[0].ci95[1] > 11 * w.weights.cached.est, "the anchor's interval and the weights' both carried");
+  const m = WT.mixesFor({ input: 2, output: 10 }, [{ tag: "B", arm: "B", mix: [0.5, 0, 0.25, 0.25] }]);
+  assert.deepEqual(m["3:1"].shares.map((x) => Math.round(x * 1000) / 1000), [0.375, 0, 0.313, 0.313]);
+  assert.deepEqual(m.aa.shares, [0.5, 0, 0.25, 0.25]);
 });
 
 test("simulated meter at API prices: every weight 1; 5h and weekly agree", () => {
@@ -139,13 +195,19 @@ test("arm prompts: generated from the tag, cache turns short, input unique from 
   assert.ok(ra.includes('sandbox_mode="read-only"'));
 });
 
-test("pacing: weight arms on Plus fit the weekly pp cap inside their 2 h", () => {
+test("pacing: weight arms spend a fixed budget: 8 points of the 5h meter on Plus (≈ 1.25 weekly), 3 weekly points on Pro", () => {
   const plus = planById("plus");
   for (const arm of ["cache", "input", "output", "reasoning"]) {
     const p = pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES });
-    assert.equal(p.est.pp, DEFAULT_MAX_PCT_WHOLE, arm);
-    assert.ok(p.est.hours < 2, `${arm} ${p.est.hours}`);
+    assert.deepEqual([p.stopWindow, p.armPoints, p.est.pp5h], ["5h", ARM_POINTS_5H, ARM_POINTS_5H], arm);
+    assert.ok(Math.abs(p.est.pp - ARM_POINTS_5H / 6.4) < 0.01, `${arm} ${p.est.pp}`);
+    const pro = pacing({ arm, plan: planById("pro-20x"), model: "gpt-6.2-sol", prices: REAL_PRICES });
+    assert.deepEqual([pro.stopWindow, pro.armPoints, pro.est.pp], ["weekly", ARM_POINTS_WEEKLY, ARM_POINTS_WEEKLY], arm);
+    assert.equal(pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES, armPoints: 4 }).est.pp5h, 4);
   }
+  // a set of four arms on Plus: 4 × 8 / 6.4 = 5 weekly points before idle checks
+  const set = ["cache", "input", "output", "reasoning"].reduce((a, arm) => a + pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES }).est.pp, 0);
+  assert.ok(Math.abs(set - 5) < 0.05, String(set));
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -162,20 +224,34 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
     return { CODEX_HOME: home, CODEX_QUOTA_SCRATCH: scratch, FAKE_CODEX_WEIGHTS: JSON.stringify({ cached: 3, reasoning: 1.5 }), FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.05, weekly: 0.15 }), FAKE_CODEX_TAIL_MS: "20" };
   };
   try {
-    // every arm on the default rule: ±10% of its own weekly scale, or the weekly pp cap
-    const plan = [["cache", []], ["input", []], ["output", []], ["reasoning", []], ["A", []], ["B", []]];
+    // A and B on the shared rule (±10% of weekly $/pp, or the weekly pp cap); the weight arms on
+    // the fixed 8-point budget of the 5h meter, cap only
+    // the fake's cache weight 3 at its scale leaves the two streams' first calls half the cache
+    // arm's API $ at 8 points: 16 keeps the arm cache-dominated (and exercises --arm-points)
+    const plan = [["cache", ["--arm-points", "16"]], ["input", []], ["output", []], ["reasoning", []], ["A", []], ["B", []]];
+    const WEIGHT = ["cache", "input", "output", "reasoning"];
     for (const [arm, extra] of plan) {
-      const r = cli(["run", "--arm", arm, "--tag", `f-${arm}`, "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", ...extra], env(arm));
+      const r = cli(["run", "--arm", arm, "--tag", `f-${arm}`, "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", ...(WEIGHT.includes(arm) ? ["--set", "s1"] : []), ...extra], env(arm));
       assert.equal(r.status, 0, `${arm}\n${r.stderr}\n${r.stdout.slice(-2000)}`);
       const m = JSON.parse(fs.readFileSync(path.join(scratch, "runs", `f-${arm}`, "manifest.json"), "utf8"));
-      // the weekly meter decides: ±10% or the 5 pp cap (the reasoning arm's uneven calls can need the cap)
-      assert.ok(["precision reached", `+${DEFAULT_MAX_PCT_WHOLE} pp cap reached`].includes(m.stopReason), `${arm} ${m.stopReason} ${JSON.stringify(m.stopRule)}`);
-      // a precision stop: ±10% over 2+ whole cycles of the arm (A: 20 tasks, reasoning: 3, others: 1)
-      if (m.stopRule.reached) assert.ok(m.stopRule.halfWidth <= 0.1 && m.stopRule.estimate.cycles >= 2, `${arm} ${JSON.stringify(m.stopRule)}`);
       assert.equal(m.stopRule.cycleLength, { A: 20, B: 1, reasoning: 3 }[arm] ?? 1, arm);
-      assert.ok(m.stopRule.usedPp <= DEFAULT_MAX_PCT_WHOLE + 1 + m.parallel, `${arm} ${JSON.stringify(m.stopRule)}`);
-      assert.equal(m.stopRule.fineWindow, "5h");
-      assert.equal(m.stopRule.stopWindow, "weekly");
+      if (WEIGHT.includes(arm)) {
+        const pts = arm === "cache" ? 16 : ARM_POINTS_5H;
+        assert.equal(m.stopReason, `+${pts} pp cap reached`, `${arm} ${JSON.stringify(m.stopRule)}`);
+        assert.deepEqual([m.set, m.stopRule.capOnly, m.stopRule.stopWindow, m.stopRule.fineWindow, m.stopRule.reached], ["s1", true, "5h", "weekly", false], arm);
+        assert.ok(m.stopRule.usedPp >= pts && m.stopRule.usedPp <= pts + 1 + m.parallel, `${arm} ${JSON.stringify(m.stopRule)}`);
+        assert.doesNotMatch(r.stdout, /low precision/);
+        assert.doesNotMatch(r.stdout, / h cap reached/);
+      } else {
+        // the weekly meter decides: ±10% or the weekly pp cap
+        assert.ok(["precision reached", `+${DEFAULT_MAX_PCT_WHOLE} pp cap reached`].includes(m.stopReason), `${arm} ${m.stopReason} ${JSON.stringify(m.stopRule)}`);
+        // a precision stop: ±10% over 2+ whole cycles of the arm (A: 20 tasks, B: 1)
+        if (m.stopRule.reached) assert.ok(m.stopRule.halfWidth <= 0.1 && m.stopRule.estimate.cycles >= 2, `${arm} ${JSON.stringify(m.stopRule)}`);
+        assert.ok(m.stopRule.usedPp <= DEFAULT_MAX_PCT_WHOLE + 1 + m.parallel, `${arm} ${JSON.stringify(m.stopRule)}`);
+        assert.equal(m.stopRule.fineWindow, "5h");
+        assert.equal(m.stopRule.stopWindow, "weekly");
+        assert.equal(m.set, undefined);
+      }
       assert.equal(m.arm, arm);
       if (arm === "cache") {
         assert.equal(m.cacheMode, "resume");
@@ -203,18 +279,32 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
     assert.ok(Math.abs(x.weights.reasoning.est / 1.5 - 1) < 0.15, `reasoning ${x.weights.reasoning.est}`);
     assert.ok(Math.abs(x.weights.output.est - 1) < 0.15, `output ${x.weights.output.est}`);
     for (const h of x.holdout) assert.ok(h.usable && Math.abs(Math.log(h.ratio.est)) < 0.1, `${h.tag} ${JSON.stringify(h.ratio)}`);
-    assert.ok(out.windows.weekly.usable, out.windows.weekly.reason);
+    // the arms stopped on the 5h meter: a weekly window short of steps is info, not an error
+    if (!out.windows.weekly.usable) assert.ok(out.flags.some((f) => f.code === "window_unusable" && f.severity === "info" && /^weekly/.test(f.detail)));
+    assert.ok(!out.flags.some((f) => f.severity === "error"), JSON.stringify(out.flags));
     assert.match(w.stdout, /weights · ChatGPT Plus · gpt-6\.2-sol/);
     assert.match(w.stdout, /holdout f-A/);
-    assert.match(w.stdout, /5h ÷ weekly/);
-    // overall precision: every fit arm reached ±10% on its own scale; per window the widest interval
-    assert.equal(out.precision.target, 0.1);
-    assert.deepEqual(out.precision.runs.map((r) => r.arm).sort(), ["cache", "input", "output", "reasoning"]);
-    for (const r of out.precision.runs) assert.equal(typeof r.reached, "boolean");
-    for (const r of out.precision.runs.filter((x) => !x.reached)) assert.ok(out.flags.some((f) => f.code === "arm_low_precision" && f.detail.startsWith(r.tag)));
-    assert.ok(out.precision.windows["5h"].worst > 0 && out.precision.windows["5h"].worst >= out.precision.windows["5h"].scale, JSON.stringify(out.precision.windows));
-    assert.equal(out.precision.reached, out.precision.runs.every((r) => r.reached) && Object.values(out.precision.windows).some((x) => x.worst != null && x.worst <= 0.1));
-    assert.match(w.stdout, /precision target ±10% · (reached|not reached) · 5h worst ±[\d.]+% · weekly worst ±[\d.]+%/);
+    // one set: pooled with the assumed 3% arm-level term, flagged single_set, never "reached"
+    assert.deepEqual(out.sets.map((s) => [s.set, s.runs.length]), [["s1", 4]]);
+    assert.deepEqual(byTag["f-cache"].set, "s1");
+    const p5 = out.pooled.windows["5h"];
+    assert.deepEqual([p5.sets, p5.singleSet, p5.assumedArmSd], [1, true, 0.03]);
+    for (const k of ["cached", "output", "reasoning"]) {
+      const lnJ = Math.log(x.weights[k].ci95[1] / x.weights[k].est);
+      assert.ok(p5.weights[k].lnHalf >= Math.hypot(lnJ, 1.96 * Math.SQRT2 * 0.03) - 1e-3, `${k} ${p5.weights[k].lnHalf} vs ${lnJ}`);
+    }
+    assert.ok(out.flags.some((f) => f.code === "single_set" && f.severity === "info"));
+    assert.ok(!out.flags.some((f) => f.code === "arm_low_precision"), "cap-only arms report no precision of their own");
+    assert.equal(out.precision.reached, false);
+    assert.equal(out.precision.sets, 1);
+    assert.match(w.stdout, /pooled 5h · 1 set \(single_set\)/);
+    assert.match(w.stdout, /precision target ±10% · 1 set · not reached · 5h worst ±[\d.]+%/);
+    // subsidies of the 3:1, AA Intelligence (run B) and agentic (run A) mixes, anchored on A and B
+    assert.deepEqual(Object.keys(out.subsidyByMix.mixes).sort(), ["3:1", "aa", "agentic"]);
+    assert.deepEqual(out.subsidyByMix.anchors.sort(), ["f-A", "f-B"]);
+    const aaFromB = out.subsidyByMix.mixes.aa.byAnchor.find((b) => b.tag === "f-B");
+    assert.ok(Math.abs(aaFromB.ratio - 1) < 1e-9, "a mix anchored on its own run is that run's subsidy");
+    assert.match(w.stdout, /subsidy by mix · 5h weights · anchored on/);
 
     // the same runs found through --runs-dir from another results folder; A and B as explicit holdouts
     const other = path.join(tmp, "other");
@@ -222,9 +312,20 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
     assert.equal(w2.status, 0, w2.stderr);
     assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, "w2.json"), "utf8")).runs.length, 6);
 
+    // two result files pooled (as from two contributors): a repeated set id gets #2
+    const wp = cli(["weights", "--pool", `${path.join(scratch, "results", "weights-plus-gpt-6.2-sol.json")},${path.join(tmp, "w2.json")}`], { CODEX_QUOTA_SCRATCH: scratch });
+    assert.equal(wp.status, 0, wp.stderr);
+    const pooled = JSON.parse(fs.readFileSync(path.join(scratch, "results", "weights-plus-gpt-6.2-sol-pooled.json"), "utf8"));
+    assert.equal(pooled.schema, "codex-quota.weights-pooled/1");
+    assert.deepEqual(pooled.setsIn.map((s) => s.set), ["s1", "s1#2"]);
+    assert.deepEqual([pooled.pooled.windows["5h"].sets, pooled.pooled.windows["5h"].singleSet], [2, false]);
+    assert.ok(!pooled.flags.some((f) => f.code === "single_set"));
+    assert.equal(pooled.precision.sets, 2);
+    assert.match(wp.stdout, /pooled 5h · 2 sets/);
+
     // no cache hits: flagged
     const nc = { ...env("nocache"), FAKE_CODEX_NO_CACHE: "1" };
-    const r = cli(["run", "--arm", "cache", "--tag", "f-nocache", "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", "--max-pct", "1"], nc);
+    const r = cli(["run", "--arm", "cache", "--tag", "f-nocache", "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", "--arm-points", "2"], nc);
     assert.equal(r.status, 0, r.stderr);
     const w3 = cli(["weights", "--runs", "f-nocache,f-input", "--boot", "20", "--out", path.join(tmp, "w3.json")], { CODEX_HOME: nc.CODEX_HOME, CODEX_QUOTA_SCRATCH: scratch });
     assert.equal(w3.status, 0, w3.stderr);

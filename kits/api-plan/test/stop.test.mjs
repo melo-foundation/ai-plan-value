@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { apiStop } from "../scripts/fit.mjs";
-import { DEFAULT_MAX_PCT } from "../../lib/stop.mjs";
+import { ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, DEFAULT_MAX_PCT } from "../../lib/stop.mjs";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES } from "../../lib/cycles.mjs";
 import { simulateRun } from "./sim.mjs";
 
@@ -104,4 +104,40 @@ test("cap: a cycle that ends within +1 pp of the cap is finished; one that does 
   assert.deepEqual([long.stop, long.reached, long.reason], [true, false, "+5 pp cap reached"]);
   assert.ok(long.usedPp < 5 + CAP_SLACK_PP, String(long.usedPp));
   assert.equal(long.estimate, null);
+});
+
+/** Cap-only rule on a simulated run: one refit halfway to the cap (no stop however loose the precision), then refits only near the cap. */
+function runCapOnly(simOpts, maxPct) {
+  const { run } = simulateRun(simOpts);
+  const fromIdx = run.readings.findIndex((r) => r.phase === "before-1");
+  const primary = run.primary;
+  const pct = (r) => (100 * r.windows[primary].used) / r.windows[primary].capacity;
+  const p0 = pct(run.readings[fromIdx]);
+  let half = false;
+  for (let i = fromIdx + 1; i < run.readings.length; i++) {
+    const r = run.readings[i];
+    if (r.phase !== "run") continue;
+    const used = pct(r) - p0;
+    const near = used >= maxPct - 1e-9;
+    if (!near && (half || used < maxPct / 2)) continue;
+    const sub = { ...run, readings: run.readings.slice(0, i + 1), calls: run.calls.slice(0, r.afterCall) };
+    const st = apiStop({ run: sub, primary, fromIdx, precision: 0.9, maxPct, capOnly: true });
+    if (!near) {
+      half = true;
+      assert.equal(st.stop, false, "no precision stop on a cap-only arm");
+      continue;
+    }
+    if (st.stop) return st;
+  }
+  return { stop: false };
+}
+
+test("token-weight arms, cap only: the whole-% window runs to +8 points, a two-decimal one to +3, whatever the precision", () => {
+  const whole = runCapOnly({ seed: 2, calls: 1500 }, ARM_POINTS_WHOLE);
+  assert.deepEqual([whole.stop, whole.reached, whole.reason, whole.capOnly], [true, false, `+${ARM_POINTS_WHOLE} pp cap reached`, true]);
+  assert.ok(whole.usedPp >= ARM_POINTS_WHOLE && whole.usedPp <= ARM_POINTS_WHOLE + CAP_SLACK_PP + 1e-9, String(whole.usedPp));
+  const windows = { monthly: { beta: 0.24, start: 3, q: 0.01, capacity: 100, unit: "%" }, "5h": { beta: 0.01, start: 1, q: 0.01, capacity: 100, unit: "%" } };
+  const dec = runCapOnly({ seed: 3, adapter: "bailian", windows, calls: 3000 }, ARM_POINTS_DECIMAL);
+  assert.deepEqual([dec.stop, dec.reached, dec.reason], [true, false, `+${ARM_POINTS_DECIMAL} pp cap reached`]);
+  assert.ok(dec.usedPp >= ARM_POINTS_DECIMAL && dec.usedPp <= ARM_POINTS_DECIMAL + CAP_SLACK_PP + 1e-9, String(dec.usedPp));
 });

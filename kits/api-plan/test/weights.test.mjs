@@ -166,14 +166,17 @@ test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, t
   try {
     for (const arm of ["cache", "input", "output", "reasoning", null]) {
       const before = (await fake.get("/__requests")).length;
-      const r = await kit(["run", ...common, "--tag", `g-${arm ?? "mixed"}`, ...(arm ? ["--arm", arm] : [])], { env: { ZAI_API_KEY: KEY }, dir });
+      const r = await kit(["run", ...common, "--tag", `g-${arm ?? "mixed"}`, ...(arm ? ["--arm", arm, "--set", "g1"] : [])], { env: { ZAI_API_KEY: KEY }, dir });
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /stopped: precision reached/);
+      // the arms on the fixed budget, cap only (8 points of the whole-% window); the mixed run on the shared rule
+      assert.match(r.stdout, arm ? /stopped: \+8 pp cap reached/ : /stopped: precision reached/);
+      if (arm) assert.doesNotMatch(r.stdout, /low precision/);
       const calls = (await fake.get("/__requests")).slice(before).filter((x) => x.method === "POST");
       if (arm === "cache" || arm === "input") assert.ok(calls.every((c) => c.maxTokens === 16));
       if (arm === "output") assert.ok(calls.every((c) => c.maxTokens === 8000));
       const run = JSON.parse(fs.readFileSync(path.join(dir, "results", "runs", `g-${arm ?? "mixed"}`, "run.json"), "utf8"));
       assert.equal(run.arm, arm);
+      if (arm) assert.deepEqual([run.set, run.stopRule.capOnly, run.stopRule.maxPct], ["g1", true, 8]);
     }
     const w = await kit(["weights", "--runs", "g-cache,g-input,g-output,g-reasoning,g-mixed", "--boot", "200"], { dir });
     assert.equal(w.code, 0, w.stderr + w.stdout);
@@ -195,10 +198,22 @@ test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, t
     const h = x.holdout.find((y) => y.tag === "g-mixed");
     assert.ok(h.usable && Math.abs(Math.log(h.ratio.est)) < 0.1, JSON.stringify(h));
     assert.match(w.stdout, /holdout g-mixed/);
-    // each arm reached ±10% on its own scale; the fit reports its widest interval per window
-    assert.deepEqual(out.precision.runs.map((r) => [r.arm, r.reached]).sort(), [["cache", true], ["input", true], ["output", true], ["reasoning", true]]);
+    // cap-only arms report no precision of their own; one set: pooled with the assumed term, single_set
+    assert.deepEqual(out.precision.runs.map((r) => [r.arm, r.capOnly]).sort(), [["cache", true], ["input", true], ["output", true], ["reasoning", true]]);
+    assert.ok(!out.flags.some((f) => f.code === "arm_low_precision"));
+    assert.ok(out.flags.some((f) => f.code === "single_set"));
+    assert.deepEqual(out.sets.map((s) => s.set), ["g1"]);
+    assert.deepEqual([out.pooled.windows["5h"].sets, out.pooled.windows["5h"].singleSet], [1, true]);
+    assert.equal(out.precision.reached, false);
     assert.ok(out.precision.windows["5h"].worst > 0, JSON.stringify(out.precision));
-    assert.match(w.stdout, /precision target ±10% · (reached|not reached) · .*5h worst ±[\d.]+%/);
+    assert.match(w.stdout, /precision target ±10% · 1 set · not reached · .*5h worst ±[\d.]+%/);
+    // the same result pooled with itself (as a second contributor's file): two sets
+    const p = await kit(["weights", "--pool", `${file},${file}`, "--out", path.join(dir, "pooled.json")], { dir });
+    assert.equal(p.code, 0, p.stderr + p.stdout);
+    const pooled = JSON.parse(fs.readFileSync(path.join(dir, "pooled.json"), "utf8"));
+    assert.deepEqual(pooled.setsIn.map((s) => s.set), ["g1", "g1#2"]);
+    assert.equal(pooled.pooled.windows["5h"].sets, 2);
+    assert.match(p.stdout, /pooled 5h · 2 sets/);
     for (const f of filesUnder(dir)) assert.ok(!fs.readFileSync(f, "utf8").includes(KEY), `key in ${f}`);
     assert.ok(!w.stdout.includes(KEY));
   } finally {

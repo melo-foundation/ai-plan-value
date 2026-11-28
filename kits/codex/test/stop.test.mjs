@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import * as RF from "../scripts/rollout-fit.mjs";
 import { codexStop, runCycles } from "../scripts/codex-quota.mjs";
 import { simulateRun, PRICES } from "./sim.mjs";
-import { DEFAULT_MAX_PCT } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, DEFAULT_MAX_PCT, weightsPrecision } from "../../lib/stop.mjs";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES, cycleDecide } from "../../lib/cycles.mjs";
 
 const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
@@ -52,6 +52,9 @@ test("Plus, whole-% 5h and weekly meters: stops at a weekly tick at ±10% over w
     // the window runs from the first weekly tick to the tick the run stopped at
     assert.equal(e.to.pct, st.pct, "stopped at the tick that closed the window");
     assert.ok(e.perCycle.length >= MIN_PRECISION_CYCLES && e.usdPerPp.relSeBetween != null);
+    // one-call cycles: the between term and the fit term both hold the meter's rounding; the wider is kept
+    const { relSeFit, relSeBetween } = e.usdPerPp;
+    assert.ok(Math.abs(e.usdPerPp.relSe - Math.max(relSeFit, relSeBetween)) < 1e-12, JSON.stringify(e.usdPerPp));
     assert.ok(within(e.usdPerPp.est, 0.75, 0.05) && covers(e.usdPerPp.ci95, 0.75), JSON.stringify(e.usdPerPp));
     assert.ok(st.usedPp <= DEFAULT_MAX_PCT, `used ${st.usedPp} weekly pp`);
   }
@@ -160,4 +163,58 @@ test("runCycles: the analysis reports the whole-cycle estimate, and the multiple
   const a = runCycles({ sessions, prices: PRICES, model: "gpt-6.2-sol", manifest: { ...manifest, arm: "A" } });
   assert.equal(a.cycleLength, 20);
   assert.equal(runCycles({ sessions, prices: PRICES, model: "gpt-6.2-sol", manifest: null }), null);
+});
+
+/**
+ * A weight arm's rule, call by call: cap only on a named window (5h on Plus, weekly on Pro), refitted
+ * at the calls whose reading on that window changed.
+ */
+function runArm(simOpts, { stopWindow, maxPct }) {
+  const sim = simulateRun(simOpts);
+  const sessions = sim.sessions.map((s) => RF.parseRolloutText(s.text, s.name));
+  const calls = sessions.flatMap((s) => s.events.filter((e) => e.kind === "call")).sort((a, b) => a.ts - b.ts);
+  const fromMs = calls[0].ts;
+  let lastPct = null;
+  for (let n = 1; n <= calls.length; n++) {
+    const t = calls[n - 1].ts;
+    const pct = calls[n - 1].rate?.windows?.[stopWindow]?.pct;
+    if (pct === lastPct) continue;
+    lastPct = pct;
+    const upTo = sessions.map((s) => ({ ...s, events: s.events.filter((e) => e.ts <= t) }));
+    const st = codexStop({ sessions: upTo, prices: PRICES, model: "gpt-6.2-sol", fromMs, precision: 0.5, maxPct, stopWindow, capOnly: true });
+    if (st.stop) return { ...st, calls: n };
+  }
+  return { stop: false, calls: calls.length };
+}
+
+test("weight arms, cap only: stop at +8 points of the 5h meter on Plus however loose the precision, weekly reported; Pro stops at +3 weekly points", () => {
+  for (const seed of [1, 2, 3]) {
+    const st = runArm({ seed, calls: 900, sessions: 90, beta: { "5h": 0.11, weekly: 0.7 } }, { stopWindow: "5h", maxPct: ARM_POINTS_5H });
+    assert.deepEqual([st.stop, st.reached, st.reason, st.window, st.capOnly, st.fineWindow], [true, false, `+${ARM_POINTS_5H} pp cap reached`, "5h", true, "weekly"], `seed ${seed}`);
+    assert.ok(st.usedPp >= ARM_POINTS_5H && st.usedPp <= ARM_POINTS_5H + CAP_SLACK_PP, String(st.usedPp));
+    assert.deepEqual(st.fine.map((x) => x.window), ["weekly"]);
+  }
+  const pro = runArm({ seed: 4, calls: 900, sessions: 90, planType: "pro", windows: "weekly", beta: { "5h": 1, weekly: 0.11 } }, { stopWindow: "weekly", maxPct: ARM_POINTS_WEEKLY });
+  assert.deepEqual([pro.stop, pro.reason, pro.window, pro.fineWindow], [true, `+${ARM_POINTS_WEEKLY} pp cap reached`, "weekly", null]);
+});
+
+test("cycleDecide capOnly: an exact meter that meets any precision still runs to the cap", () => {
+  const free = cycleDecide({ points: linear(50), cycleLength: 20, precision: 0.5, maxPct: 10 });
+  assert.equal(free.reason, "precision reached");
+  const capped = cycleDecide({ points: linear(50), cycleLength: 20, precision: 0.5, maxPct: 10, capOnly: true });
+  assert.deepEqual([capped.stop, capped.capOnly], [false, true]);
+  const atCap = cycleDecide({ points: linear(110), cycleLength: 20, precision: 0.5, maxPct: 10, capOnly: true });
+  assert.deepEqual([atCap.stop, atCap.reached, atCap.reason], [true, false, "+10 pp cap reached"]);
+});
+
+test("weightsPrecision: cap-only arms never block; reached needs 2+ pooled sets with the worst pooled interval within the target", () => {
+  const win = (h, sets) => ({ usable: true, sets, weights: { input: { est: 1, fixed: true }, cached: { est: 3, ci95: [3 / Math.exp(h), 3 * Math.exp(h)], identified: true } }, scale: { usdPerUnit: 0.1, ci95: [0.1 / Math.exp(h / 2), 0.1 * Math.exp(h / 2)] } });
+  const runs = [{ role: "fit", tag: "c", arm: "cache", stopRule: { capOnly: true, reached: false, stopWindow: "5h" } }];
+  const one = weightsPrecision({ windows: {}, runs, pooled: { sets: ["a"], windows: { "5h": win(0.05, 1) } } });
+  assert.deepEqual([one.reached, one.sets, one.runs[0].capOnly], [false, 1, true]);
+  const two = weightsPrecision({ windows: {}, runs, pooled: { sets: ["a", "b"], windows: { "5h": win(0.05, 2) } } });
+  assert.equal(two.reached, true);
+  assert.ok(two.pooled["5h"].worst <= 0.1);
+  const wide = weightsPrecision({ windows: {}, runs, pooled: { sets: ["a", "b"], windows: { "5h": win(0.3, 2) } } });
+  assert.equal(wide.reached, false);
 });

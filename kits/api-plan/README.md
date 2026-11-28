@@ -182,7 +182,11 @@ On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is 
 | `reasoning` | a short puzzle, number-only answer | 16000 | `reasoning_effort: high` (OpenAI); `thinking` (Anthropic); `think: true` (Ollama) |
 | `write` | a unique ≈ 30k-token system prompt with `cache_control` (Anthropic API only) | 16 | none |
 
-Each arm stops at ±10% over whole cycles (2+; reasoning arm: 3 calls, the others 1) at a tick, or at the cap (+1% to finish a cycle); five arms use up to 55% on whole-% meters, 30% otherwise. `--window` picks the plan window.
+Each arm stops at +8% of the plan window on a whole-% meter, +3% on a decimal one (+1% to finish a cycle), cap only. `--max-pct N` sets the points; `--window` picks the window. Four arms use 32% on whole-% meters, 12% otherwise; five arms 40% and 15%.
+
+One set is the arms run one after another on one account (`--set <id>`, default today's date). One set is required; a second is optional: run the arms again with new tags and another `--set`, then list every run in `weights`. To pool result files from several accounts or contributors:
+
+    node kits/api-plan/scripts/api-plan.mjs weights --pool weights-a.json,weights-b.json
 
 | Message or flag | Do |
 |---|---|
@@ -191,11 +195,12 @@ Each arm stops at ±10% over whole cycles (2+; reasoning arm: 3 calls, the other
 | HTTP 400 on `output` or `reasoning` | rerun that arm with `--no-effort` |
 | `cache_low` | send the result as is |
 | `run_short`, `window_unusable` | rerun that arm with a larger `--max-pct` and a new `--tag` |
-| `arm_low_precision`, `precision … not reached` | send the result as is |
+| `single_set`, `arm_low_precision`, `precision … not reached` | send the result as is |
 | `arm_impure`, `holdout_miss`, `windows_differ` | send the result as is |
+| `results on different plans` or `models` | pool one provider, plan and model at a time |
 | `run <tag> not found` | pass `--runs-dir <folder holding <tag>/run.json>` |
 
-`weights` takes `--runs <tags>`, `--holdout <tags>` (default: every run without `--arm`), `--runs-dir <folders>`, `--boot` (400), `--seed` (1), `--out <file>`.
+`weights` takes `--runs <tags>`, `--holdout <tags>` (default: every run without `--arm`), `--runs-dir <folders>`, `--set <id>` (one set id for every arm run), `--boot` (400), `--seed` (1), `--out <file>`; or `--pool <files>` and `--out <file>`.
 
 ## When it fails
 

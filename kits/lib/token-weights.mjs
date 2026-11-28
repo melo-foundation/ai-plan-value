@@ -621,3 +621,188 @@ export function compareWindows(a, b, kinds) {
   }
   return { comparable: any, windows: [a.window, b.window], kinds: out, same: any ? all : null, definition: `weight on ${a.window} ÷ weight on ${b.window}; same = the 95% interval contains 1` };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Replicate sets: pooling, and the subsidy of a token mix
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Assumed arm-level spread (SD of ln meter use per API $ of one arm, one account on one day) for
+ * a single set: replicate sets measure it, one set cannot. 3%: the review's simulation of the
+ * real Plus arms.
+ */
+export const ARM_SD = 0.03;
+
+/**
+ * One set's window fits in the shape poolSets takes: per window { usable, unit, weights { k: {
+ * est, ci95, se, identified, fixed?, held? } }, scale { usdPerUnit, ci95 }, crossings }.
+ */
+export function setSummary(windows) {
+  const out = {};
+  for (const [w, x] of Object.entries(windows || {})) {
+    if (!x?.usable) {
+      out[w] = { usable: false, reason: x?.reason ?? null };
+      continue;
+    }
+    const weights = {};
+    for (const [k, v] of Object.entries(x.weights)) weights[k] = v.fixed ? { est: 1, fixed: true, identified: true } : v.est == null ? { est: null, held: v.held ?? null, identified: false } : { est: v.est, ci95: v.ci95, se: v.se ?? null, identified: !!v.identified };
+    out[w] = { usable: true, unit: x.unit ?? x.scale?.unit ?? null, weights, scale: { usdPerUnit: x.scale.usdPerUnit, ci95: x.scale.ci95 }, crossings: x.crossings ?? null };
+  }
+  return out;
+}
+
+/** ln half-width of a 95% interval around est (the wider side), or null. */
+const lnHalf = (est, ci) => (ci && ci[0] > 0 && ci[1] > 0 && est > 0 ? Math.max(Math.log(est / ci[0]), Math.log(ci[1] / est)) : null);
+
+/**
+ * Pool replicate sets (a set: the weight arms one account ran together) with an arm-level random
+ * effect. sets: [{ set, windows: setSummary() }], from any number of contributors and result
+ * files; kinds: kind names; armSd: the single-set term.
+ *
+ * Per window, over the sets usable on it: ln w_k averaged over sets; the between-set variance of
+ * ln w pooled over the free weights fitted in every set (df = weights × (sets − 1)); 95% half-width
+ * t(df) × √(variance ÷ sets), never below the fits' own, √(mean h² ÷ sets). Scale: the same with
+ * half the pooled variance (ln w is the difference of two arms' effects, ln scale one arm's). One
+ * set: its own interval ⊕ 1.96 × √2 × armSd on ln w (1.96 × armSd on the scale), singleSet true.
+ * Accounts differ, so sets from several contributors also carry the account-level spread.
+ * Returns { sets: [ids], windows: { w: { usable, sets, singleSet, df, betweenSd, weights, scale } } }.
+ */
+export function poolSets(sets, { kinds = null, armSd = ARM_SD } = {}) {
+  const ids = sets.map((s) => s.set);
+  const names = [...new Set(sets.flatMap((s) => Object.keys(s.windows || {})))];
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const varOf = (a) => {
+    const m = mean(a);
+    return a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1);
+  };
+  const single = Z95 * armSd;
+  const windows = {};
+  for (const w of names) {
+    const ok = sets.filter((s) => s.windows?.[w]?.usable);
+    if (!ok.length) {
+      windows[w] = { usable: false, sets: 0, reason: "no set usable on this window" };
+      continue;
+    }
+    const n = ok.length;
+    const ks = kinds || Object.keys(ok[0].windows[w].weights);
+    const wt = (s, k) => s.windows[w].weights[k];
+    const free = ks.filter((k) => ok.every((s) => wt(s, k) && !wt(s, k).fixed && wt(s, k).est > 0));
+    let vp = null;
+    let df = null;
+    let crit = null;
+    if (n >= 2 && free.length) {
+      vp = mean(free.map((k) => varOf(ok.map((s) => Math.log(wt(s, k).est)))));
+      df = free.length * (n - 1);
+      crit = tCrit(df);
+    }
+    const weights = {};
+    for (const k of ks) {
+      const vs = ok.map((s) => wt(s, k)).filter(Boolean);
+      if (vs.some((v) => v.fixed)) {
+        weights[k] = { est: 1, fixed: true, identified: true };
+        continue;
+      }
+      const fitted = vs.filter((v) => v.est > 0);
+      if (!fitted.length) {
+        weights[k] = { est: null, held: 1, identified: false, sets: 0 };
+        continue;
+      }
+      const est = Math.exp(mean(fitted.map((v) => Math.log(v.est))));
+      const hs = fitted.map((v) => lnHalf(v.est, v.ci95));
+      const fitH = hs.every((h) => h != null) ? Math.sqrt(mean(hs.map((h) => h * h)) / fitted.length) : null;
+      let h = null;
+      if (fitH != null) h = free.includes(k) && vp != null ? Math.max(crit * Math.sqrt(vp / fitted.length), fitH) : Math.hypot(fitH, (Math.SQRT2 * single) / Math.sqrt(fitted.length));
+      weights[k] = { est, ci95: h == null ? null : [est * Math.exp(-h), est * Math.exp(h)], lnHalf: h, sets: fitted.length, identified: fitted.some((v) => v.identified) };
+    }
+    const sc = ok.map((s) => s.windows[w].scale).filter((x) => x?.usdPerUnit > 0);
+    const sEst = sc.length ? Math.exp(mean(sc.map((x) => Math.log(x.usdPerUnit)))) : null;
+    const sHs = sc.map((x) => lnHalf(x.usdPerUnit, x.ci95));
+    const sFit = sHs.length && sHs.every((x) => x != null) ? Math.sqrt(mean(sHs.map((x) => x * x)) / sc.length) : null;
+    const sH = sFit == null ? null : vp != null ? Math.max(crit * Math.sqrt(vp / 2 / sc.length), sFit) : Math.hypot(sFit, single / Math.sqrt(sc.length));
+    windows[w] = {
+      usable: true,
+      sets: n,
+      setIds: ok.map((s) => s.set),
+      singleSet: n === 1,
+      unit: ok[0].windows[w].unit ?? null,
+      df,
+      betweenSd: vp != null ? Math.sqrt(vp) : null,
+      assumedArmSd: vp == null ? armSd : null,
+      weights,
+      scale: { usdPerUnit: sEst, ci95: sH == null ? null : [sEst * Math.exp(-sH), sEst * Math.exp(sH)], lnHalf: sH },
+    };
+  }
+  return {
+    sets: ids,
+    windows,
+    definition: `ln weights averaged over sets; 95% half-width t(df) × between-set SD of ln w pooled over the weights ÷ √sets, at least the fits' own; one set: its fit interval ⊕ 1.96 × √2 × ${armSd} (assumed arm-level SD)`,
+  };
+}
+
+/** Meter use per API $ of a mix (API $ shares by kind) at weights w, relative to weight 1. */
+const mixUse = (shares, w) => shares.reduce((a, s, k) => a + s * (w[k] ?? 1), 0);
+
+/**
+ * Subsidy of other token mixes, anchored on runs with a measured subsidy (holdouts): the meter
+ * charges a mix Σ_k share_k × w_k per API $, so subsidy_mix = subsidy_anchor × use(anchor's mix) ÷
+ * use(mix). window: a poolSets window; anchors: [{ tag, arm, mix[K] (API $ shares), subsidy: { est,
+ * ci95 } }]; mixes: { name: { shares[K], definition } }. 95% interval: the anchor's ⊕ the weights'
+ * (delta method on ln, weights independent). best: the anchor with the narrowest interval.
+ */
+export function subsidyByMix({ window: x, kinds, anchors, mixes }) {
+  if (!x?.usable) return { usable: false, reason: "no pooled window" };
+  const w = kinds.map((k) => (x.weights[k]?.est > 0 ? x.weights[k].est : 1));
+  const sdW = kinds.map((k) => (x.weights[k]?.lnHalf != null ? x.weights[k].lnHalf / Z95 : 0));
+  const ok = (anchors || []).filter((a) => a.subsidy?.est > 0 && Array.isArray(a.mix));
+  const out = {};
+  for (const [name, m] of Object.entries(mixes)) {
+    if (!m?.shares) continue;
+    const dm = mixUse(m.shares, w);
+    const byAnchor = ok.map((a) => {
+      const da = mixUse(a.mix, w);
+      const est = (a.subsidy.est * da) / dm;
+      const g = kinds.map((_, k) => w[k] * (a.mix[k] / da - m.shares[k] / dm));
+      const sdWeights = Math.sqrt(g.reduce((s, gk, k) => s + (gk * sdW[k]) ** 2, 0));
+      const hA = lnHalf(a.subsidy.est, a.subsidy.ci95);
+      const h = Math.hypot(hA ?? 0, Z95 * sdWeights);
+      return { tag: a.tag, arm: a.arm ?? null, anchorSubsidy: a.subsidy.est, ratio: da / dm, est, ci95: [est * Math.exp(-h), est * Math.exp(h)], lnHalf: h };
+    });
+    const best = byAnchor.length ? byAnchor.reduce((a, b) => (b.lnHalf < a.lnHalf ? b : a)) : null;
+    out[name] = { definition: m.definition ?? null, shares: Object.fromEntries(kinds.map((k, i) => [k, m.shares[i]])), meterPerApiUsd: dm, byAnchor, best: best ? { tag: best.tag, est: best.est, ci95: best.ci95 } : null };
+  }
+  return { usable: ok.length > 0, window: x.window ?? null, anchors: ok.map((a) => a.tag), mixes: out, definition: "subsidy of a mix = an anchor run's subsidy × meter use per API $ of the anchor's mix ÷ that of the mix, at the pooled weights" };
+}
+
+/**
+ * Pool weight results (several contributors' result files, or several sets in one; the site build
+ * can call this on submitted results): results: [{ file?, plan, model, sets: [{ set, windows,
+ * runs? }], anchors? }]. A set id seen twice gets #2, #3 …. Throws when the results mix plans or
+ * models, or a result has no sets. Returns { plan, model, setsIn, pooled: poolSets(), anchors }.
+ */
+export function poolResults(results, { kinds = null, armSd = ARM_SD } = {}) {
+  if (!results.length) throw new Error("no results to pool");
+  for (const k of ["plan", "model"]) {
+    const vals = [...new Set(results.map((r) => r[k] ?? null))];
+    if (vals.length > 1) throw new Error(`results on different ${k}s (${vals.join(", ")}): pool one plan and model at a time`);
+  }
+  const seen = new Map();
+  const sets = [];
+  results.forEach((r, i) => {
+    if (!Array.isArray(r.sets) || !r.sets.length) throw new Error(`${r.file ?? `result ${i + 1}`}: no sets: rerun weights on its runs with this kit`);
+    for (const s of r.sets) {
+      const n = (seen.get(s.set) ?? 0) + 1;
+      seen.set(s.set, n);
+      sets.push({ ...s, set: n === 1 ? s.set : `${s.set}#${n}`, file: r.file ?? null });
+    }
+  });
+  const anchors = [];
+  const keys = new Set();
+  for (const r of results)
+    for (const a of r.anchors || []) {
+      const key = `${a.tag}|${a.subsidy?.est}`;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      anchors.push(a);
+    }
+  return { plan: results[0].plan ?? null, model: results[0].model ?? null, setsIn: sets.map((s) => ({ set: s.set, file: s.file, runs: s.runs ?? null })), pooled: poolSets(sets, { kinds, armSd }), anchors };
+}
