@@ -141,9 +141,10 @@ function windowEstimate(kept, ticks, end, n0, cycleLength, fit) {
 
 /**
  * All candidate stops of a reading list: the first tick after each completed cycle, with the
- * whole-cycle estimate there. points: [{ pct, usd, done, ts?, cb?, ca?, resetsAt? }].
+ * whole-cycle estimate there. points: [{ pct, usd, done, ts?, cb?, ca?, resetsAt? }]. lastOnly:
+ * only the last candidate (each estimate refits its window; the rule and the result use the last).
  */
-export function cycleCandidates(points, { cycleLength = 1, fit = stepFit } = {}) {
+export function cycleCandidates(points, { cycleLength = 1, fit = stepFit, lastOnly = false } = {}) {
   const L = Math.max(1, Math.round(cycleLength || 1));
   const { kept, ticks } = ticksOf(points);
   if (!ticks.length) return { kept, ticks, n0: null, candidates: [] };
@@ -153,11 +154,12 @@ export function cycleCandidates(points, { cycleLength = 1, fit = stepFit } = {})
   for (const i of ticks.slice(1)) {
     const c = Math.floor((kept[i].done - n0) / L);
     if (c > last) {
-      out.push({ index: i, ...windowEstimate(kept, ticks, i, n0, L, fit) });
+      out.push(i);
       last = c;
     }
   }
-  return { kept, ticks, n0, candidates: out };
+  const at = lastOnly ? out.slice(-1) : out;
+  return { kept, ticks, n0, candidates: at.map((i) => ({ index: i, ...windowEstimate(kept, ticks, i, n0, L, fit) })) };
 }
 
 /**
@@ -170,7 +172,7 @@ export function cycleDecide({ points, cycleLength = 1, done = null, precision = 
   const maxPct = maxPctFor(maxOpt, points.map((x) => x.pct));
   const L = Math.max(1, Math.round(cycleLength || 1));
   const used = points.length && points.every((x) => Number.isFinite(x.pct)) ? usedPp(points.map((x) => ({ pct: x.pct, resetsAt: x.resetsAt ?? null }))) : null;
-  const { kept, ticks, n0, candidates } = cycleCandidates(points, { cycleLength: L, fit });
+  const { kept, ticks, n0, candidates } = cycleCandidates(points, { cycleLength: L, fit, lastOnly: true });
   const now = done ?? (points.length ? points[points.length - 1].done : 0);
   const last = candidates[candidates.length - 1] || null;
   // the last candidate is current while no tick has come after it (the run loops decide after a
@@ -199,7 +201,7 @@ export function cycleDecide({ points, cycleLength = 1, done = null, precision = 
 
 /** The whole-cycle result of a finished run: the last candidate stop (null when no cycle completed after a tick). */
 export function cycleResult(points, { cycleLength = 1, fit = stepFit } = {}) {
-  const { candidates, n0 } = cycleCandidates(points, { cycleLength, fit });
+  const { candidates, n0 } = cycleCandidates(points, { cycleLength, fit, lastOnly: true });
   const last = candidates[candidates.length - 1] || null;
   if (!last) return { usable: false, cycleLength, reason: n0 == null ? "no meter tick" : "no complete cycle after the first tick" };
   return { usable: true, cycleLength, ...last, index: undefined };

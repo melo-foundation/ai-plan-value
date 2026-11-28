@@ -68,10 +68,12 @@ Start with the bar under test below 60%. The run stops at 85% (5h) or 95% (weekl
 
 ### Values
 
-| Run | Arms | Anchored points per arm | Quota used | Requests (Max, simulated) |
-|---|---|---|---|---|
-| weekly bar | `input`, `read`, `write1h` | 3 | about 12% of a week; 1–2 five-hour windows on Pro and Max | about 3,000 (`read` about 2,700) |
-| 5h bar | `input`, `output`, `read`, `write1h`, `write5m` | 5 | about 30% of one window | about 700 (sdk) |
+Each arm stops at a tick when its $ per point is within ±10% over whole cycles (1 request each, 2+), or at its share of 10% of the bar (5% when the readings show decimals), split evenly over the arms; it then runs on to a valid anchor at least 1 point after its first, up to +1% more. Time unknown until the first real run.
+
+| Run | Arms | Cap per arm, whole-% meter | Cap per arm, decimal meter |
+|---|---|---|---|
+| weekly bar | `input`, `read`, `write1h` | 3% | 1.67% |
+| 5h bar | `input`, `output`, `read`, `write1h`, `write5m` | 2% | 1% |
 
 | Option | Values | Default |
 |---|---|---|
@@ -82,7 +84,10 @@ Start with the bar under test below 60%. The run stops at 85% (5h) or 95% (weekl
 | `--drive` | `tmux`, `guided` | `tmux` when installed |
 | `--meter` | `statusline`, `manual`, `oauth` | `statusline` |
 | `--arms` | comma list of `input,output,read,write1h,write5m` | per bar, above |
-| `--points` | anchored points per arm | 3 (7d), 5 (5h) |
+| `--precision` | 95% half-width ÷ estimate to stop an arm at | 0.1 |
+| `--max-pct` | cap in points of the bar, split evenly over the arms | 10 (whole-% meter), 5 (decimal meter) |
+| `--points` | fixed anchored points per arm, in place of the stopping rule; not with `--max-pct` | off; 10 with `--meter manual` or `oauth` |
+| `--sim-resolution` | simulated meter step with `--dry-run`: `1`, `0.01` | 1 |
 | `--idle-min` | idle baseline before and after, minutes | 10 |
 | `--scale` | request size multiplier | 1 |
 | `--submitter` | GitHub login | `anonymous` |
@@ -96,7 +101,7 @@ Drives for `--class interactive`:
 - `tmux`: the probe starts the TUI in a detached tmux session and pastes each prompt. Watch with `tmux attach -t <name>`; do not type into it.
 - `guided`: the probe prints the command to start Claude Code in a second terminal, then one line per request (`/clear`, `@prompt-0001.txt Reply with the single word: ok`, or the question to paste). Press Enter in the probe terminal after each answer. Use it for 5h runs on Pro; a weekly `read` arm needs thousands of pastes.
 
-`--meter manual` and `--meter oauth` record start and end readings only (`anchored: false`, ±1 point). Use at least 10 points per arm (`--points 10`). `manual`: type both bars from `/usage` when asked. `oauth` (needs `--oauth`): read from `api.anthropic.com/api/oauth/usage` (undocumented; the token is read from `~/.claude/.credentials.json` or `CLAUDE_CODE_OAUTH_TOKEN` and never written).
+`--meter manual` and `--meter oauth` record start and end readings only (`anchored: false`, ±1 point). Each arm runs `--points` points (default 10). `manual`: type both bars from `/usage` when asked. `oauth` (needs `--oauth`): read from `api.anthropic.com/api/oauth/usage` (undocumented; the token is read from `~/.claude/.credentials.json` or `CLAUDE_CODE_OAUTH_TOKEN` and never written).
 
 Idle baseline: `sdk` sends a one-word request before and after `--idle-min` minutes; `interactive` asks you to type both bars from `/usage` (`--oauth`: reads them).
 
@@ -113,6 +118,8 @@ The submission stores no credentials, prompts, paths or email. `account_hash` = 
 | `request larger than 0.1 point` | rerun with `--scale 0.5` |
 | `status line not running after 60 s` | rerun with `--no-safe-mode` |
 | `tmux not found` | install tmux, or use `--drive guided` |
+| `--points and --max-pct: pass one` | drop one of them |
+| `+N pp cap reached; no valid anchor 1 point after the first` | that arm gives no segment; rerun with `--scale 0.5` |
 | `no account id found` | pass `--account-label <string>`; reuse the same string on every run from this account |
 | `OAuth usage unavailable` | use `--meter manual` |
 | `--meter oauth needs --oauth` | add `--oauth` |
@@ -148,7 +155,7 @@ JSON Lines, UTF-8. Line 1 is the header. Unknown schema versions are rejected.
 | `client_class` | `interactive` / `sdk` (default: `sdk` when `entrypoint` starts with `sdk`) |
 | `label_emulated` | `true` when `CLAUDE_CODE_ENTRYPOINT` was set by hand |
 | `meter_source` | `rate_limit_event`, `statusline`, `oauth_usage`, `headers`, `usage_screenshot`, `manual`, `codex_rollout`, `antigravity_usage` |
-| `meter_resolution` | `1` |
+| `meter_resolution` | `1` (whole %), `0.01` |
 | `bars` | `[{id:"5h", resets_at}, {id:"7d", resets_at}]` |
 | `bar_under_test` | `5h` / `7d` |
 | `cache_ttl` | `1h`, `5m`, `off`, `mixed` |

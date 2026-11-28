@@ -20,16 +20,16 @@ Use your provider's `--provider`, key variable and `--model` from the table belo
 
 ## Providers
 
-| `--provider` | Plans | Key variable | Meter | Meter source | Dashboard | One run uses | Status |
-|---|---|---|---|---|---|---|---|
-| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | up to +11% of the monthly total | Untested |
-| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | up to +11% of the weekly limit | Untested |
-| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | up to +11% of the weekly limit | Untested |
-| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | up to +11% of the monthly quota | Untested |
-| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | up to +11% of the monthly input allowance | Untested |
-| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | up to +11% of the monthly credits | Untested |
-| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | up to +11% of the monthly credits | Untested |
-| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | up to +11% of the monthly credits | Untested |
+| `--provider` | Plans | Key variable | Meter | Meter source | Dashboard | Status |
+|---|---|---|---|---|---|---|
+| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | Untested |
+| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | Untested |
+| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | Untested |
+| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | Untested |
+| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | Untested |
+| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | Untested |
+| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | Untested |
+| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | Untested |
 
 Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at 10% of the limit on a whole-% meter (5% when the readings show decimals); at the cap it finishes a cycle that ends within +1%. Time: unknown until the first real run. Per-plan figures at the 5% cap (API $, calls, time):
 

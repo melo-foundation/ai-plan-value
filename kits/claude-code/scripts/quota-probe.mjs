@@ -34,6 +34,8 @@ import readline from "node:readline";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as QW from "../../../scripts/fit-quota-weights.mjs";
+import { DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, pctText, wholePercent } from "../../lib/stop.mjs";
+import { CAP_SLACK_PP, MIN_PRECISION_CYCLES, cycleDecide } from "../../lib/cycles.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const PROBE_VERSION = "1.0.0";
@@ -44,6 +46,16 @@ const MAX_REQUEST_POINTS = 0.1; // §1.2.9
 const TARGET_REQUEST_POINTS = 0.06;
 const MAX_REQUESTS_PER_ARM = 4000;
 const READ_TURNS_PER_SESSION = 400;
+/**
+ * Fewest points between an arm's first and last valid anchor: sessionSegments in
+ * scripts/fit-quota-weights.mjs drops a segment below 1 point. A stop is taken only at a valid
+ * anchor tick at least this far from the arm's first valid anchor (or at the arm's cap + CAP_SLACK_PP).
+ */
+const FIT_MIN_POINTS = 1;
+/** Fewest points per arm on a whole-% meter: the warm-up tick plus FIT_MIN_POINTS. */
+const MIN_ARM_PCT_WHOLE = 2;
+/** Points per arm with --meter manual|oauth (start and end readings only; the stopping rule needs ticks). */
+const UNANCHORED_POINTS = 10;
 const CAP_TOKENS = { input: 60000, output: 8000, read: 150000, write1h: 60000, write5m: 60000 };
 const MIN_TOKENS = { input: 2000, output: 300, read: 25000, write1h: 2000, write5m: 2000 };
 const ARM_ENV = {
@@ -358,8 +370,9 @@ class DryRunBackend {
     const price = QW.priceFor(QW.loadPrices(), opts.model) || Object.fromEntries(QW.KINDS.map((k) => [k, QW.SIM_PRICE[k]]));
     this.price = price;
     const g = PARITY_GUESS[opts.plan]?.[opts.class] || PARITY_GUESS.max.sdk;
-    this.m5 = QW.simMeter({ rand: this.rand, parity: g["5h"], price, start: 20 + this.rand() });
-    this.m7 = QW.simMeter({ rand: this.rand, parity: g["7d"], price, start: 30 + this.rand() });
+    const resolution = Number(opts["sim-resolution"] || 1);
+    this.m5 = QW.simMeter({ rand: this.rand, parity: g["5h"], price, start: 20 + this.rand(), resolution });
+    this.m7 = QW.simMeter({ rand: this.rand, parity: g["7d"], price, start: 30 + this.rand(), resolution });
     this.t = Date.parse("2026-11-02T00:00:00Z");
     this.mult = 1;
     this.kind = "simulated";
@@ -375,7 +388,8 @@ class DryRunBackend {
     return { ticks: 0, method: "simulated" };
   }
   readings() {
-    return { "5h": { used_pct: this.m5.read(), resets_at: "2026-11-02T05:00:00.000Z" }, "7d": { used_pct: this.m7.read(), resets_at: "2026-11-08T00:00:00.000Z" } };
+    const r = (m) => Math.round(m.read() * 1e4) / 1e4;
+    return { "5h": { used_pct: r(this.m5), resets_at: "2026-11-02T05:00:00.000Z" }, "7d": { used_pct: r(this.m7), resets_at: "2026-11-08T00:00:00.000Z" } };
   }
   async send(arm, prompt) {
     const tok = Math.round(prompt.text.length / 3.6);
@@ -744,10 +758,68 @@ function nextFile(submitter, date) {
   }
 }
 
-function plannedBudget(opts) {
-  const arms = opts.arms.length;
-  const pts = arms * (opts.points + 2);
-  return `${arms} arms × ${opts.points} anchored points + about 2 warm-up points each ≈ ${pts} points of the ${opts.bar} bar`;
+/**
+ * The shared stopping rule (kits/lib/cycles.mjs) per arm. Each arm is its own measurement: it
+ * starts at the arm's first valid anchor tick of the bar under test (armDecide), a cycle is one request of the arm, and the
+ * estimate is the arm's list-$ per point (its points-per-$ slope; the relative interval is the
+ * same either way). The run's cap (--max-pct, else 10 pp on a whole-% meter and 5 pp when the
+ * readings show decimals, kits/lib/stop.mjs maxPctFor) is split evenly over the arms; on a
+ * whole-% meter the share is rounded down to whole points (the meter moves in whole points, so a
+ * fractional share would overshoot the total) with at least MIN_ARM_PCT_WHOLE.
+ * values: readings of the bar under test so far (resolution detection).
+ */
+export function armCap(maxOpt, values, arms) {
+  const total = maxPctFor(maxOpt, values);
+  const whole = wholePercent(values);
+  const even = total / Math.max(1, arms);
+  const share = whole ? Math.max(MIN_ARM_PCT_WHOLE, Math.floor(even + 1e-9)) : Math.round(even * 100) / 100;
+  return { total, share, whole };
+}
+
+/** The stop line printed at the start of a run (and by --dry-run). */
+export function ruleText(opts) {
+  const k = opts.arms.length;
+  if (opts.unanchored) return `${k} arms × ${opts.points ?? UNANCHORED_POINTS} points each (start and end readings; no ticks)`;
+  if (opts.points != null) return `--points: ${k} arms × ${opts.points} anchored points + about 2 warm-up points each ≈ ${k * (opts.points + 2)} points of the ${opts.bar} bar`;
+  const prec = `±${Math.round((opts.precision ?? DEFAULT_PRECISION) * 100)}%`;
+  const each = (total, whole) => armCap(total, whole ? [1] : [0.5], k).share;
+  const cap =
+    opts["max-pct"] != null
+      ? `+${opts["max-pct"]} pp ÷ ${k} arms = +${each(opts["max-pct"], true)} pp each on a whole-% meter, +${each(opts["max-pct"], false)} on a decimal one`
+      : `+${DEFAULT_MAX_PCT_WHOLE} pp ÷ ${k} arms = +${each(DEFAULT_MAX_PCT_WHOLE, true)} pp each on a whole-% meter, +${DEFAULT_MAX_PCT} ÷ ${k} = +${each(DEFAULT_MAX_PCT, false)} on a decimal one`;
+  return `each arm from its first valid anchor tick on the ${opts.bar} bar, cycles of 1 request; stops at a valid anchor tick after a cycle when its $/point is within ${prec} (${MIN_PRECISION_CYCLES}+ cycles), or at its cap: ${cap} (+${CAP_SLACK_PP} pp to reach a valid anchor ≥ ${FIT_MIN_POINTS} point after the first)`;
+}
+
+/**
+ * The rule after a tick of the bar under test. pts: the arm's readings [{ ts, pct, usd, done,
+ * resetsAt }], from the reading before its first request; start: index in pts of the reading
+ * before the arm's first valid anchor (§1.4.2), or null. The measurement starts at that anchor,
+ * not at the arm's first tick: the read arm's first request (the corpus write) and, with the
+ * meter's one-request lag, the previous arm's last request land on the first ticks, and a window
+ * holding them is neither the fitter's segment nor one request pattern. The cap counts every
+ * point the arm used. An arm that has not yet spanned FIT_MIN_POINTS from its first anchor keeps
+ * going past its cap until it does (the fitter drops a shorter segment), and stops for good at
+ * CAP_SLACK_PP past the later of its cap and that point. anchorOk: this request is a valid
+ * anchor. Returns { stop, decision }.
+ */
+export function armDecide({ pts, start, share, precision = DEFAULT_PRECISION, bar, anchorOk }) {
+  const now = pts[pts.length - 1].pct;
+  const used = now - pts[0].pct;
+  const pre = start == null ? null : pts[start].pct - pts[0].pct;
+  const hard = used >= Math.max(share, pre == null ? 0 : pre + FIT_MIN_POINTS) + CAP_SLACK_PP - 1e-9;
+  const noAnchor = `+${share} pp cap reached; no valid anchor ${FIT_MIN_POINTS} point after the first within +${CAP_SLACK_PP} pp`;
+  if (start == null) return hard ? { stop: true, decision: { stop: true, reached: false, reason: noAnchor, halfWidth: null, usedPp: used, estimate: null } } : { stop: false, decision: null };
+  const span = now - pts[start + 1].pct;
+  // below the fitter's span and the cap no stop is taken: skip the refit (every tick on a decimal meter)
+  if (span < FIT_MIN_POINTS && used < share - 1e-9) return { stop: false, decision: null };
+  const d0 = cycleDecide({ points: pts.slice(start), cycleLength: 1, precision, maxPct: Math.max(1e-6, share - pre), window: bar });
+  const d = { ...d0, usedPp: used, maxPct: share, reason: d0.reached ? d0.reason : d0.stop ? `+${share} pp cap reached` : null };
+  if (!d.stop && !hard) return { stop: false, decision: d };
+  // the fitter needs the stop tick to be a valid anchor at least FIT_MIN_POINTS after the first,
+  // compared as the fitter compares (no tolerance: 32.62 − 31.62 < 1 in floating point)
+  if (anchorOk && span >= FIT_MIN_POINTS) return { stop: true, decision: { ...d, stop: true, reason: d.reason ?? `+${share} pp cap reached` } };
+  if (hard) return { stop: true, decision: { ...d, stop: true, reached: false, reason: noAnchor } };
+  return { stop: false, decision: d };
 }
 
 export async function runProbe(opts) {
@@ -778,7 +850,11 @@ export async function runProbe(opts) {
 
   log(`quota-probe ${PROBE_VERSION}${dry ? " (dry run: simulated meter, no API calls)" : ""}`);
   log(`  model ${opts.model} · effort ${opts.effort} · class ${opts.class}${opts.class === "interactive" ? ` (${dry ? "simulated" : backend.drive})` : ""} · bar ${bar} · plan ${opts.plan}`);
-  log(`  arms ${arms.join(" → ")} · budget: ${plannedBudget(opts)}`);
+  const fixedPoints = !unanchored && opts.points != null;
+  const precision = opts.precision ?? DEFAULT_PRECISION;
+  const maxOpt = opts["max-pct"] != null ? Number(opts["max-pct"]) : null;
+  log(`  arms ${arms.join(" → ")}`);
+  log(`  stop: ${ruleText({ ...opts, arms, unanchored })}`);
   log(`  work dir ${workDir}`);
 
   const acct = dry ? "dryrun00" : accountHash(opts["account-label"]);
@@ -815,7 +891,8 @@ export async function runProbe(opts) {
     idle_after_min: Number(opts["idle-min"]),
     idle_ticks: null,
     arms,
-    points_per_arm: opts.points,
+    points_per_arm: unanchored ? opts.points ?? UNANCHORED_POINTS : opts.points ?? null,
+    stop_rule: fixedPoints || unanchored ? null : { rule: "tick-aligned whole cycles, per arm", precision, cycleLength: 1, maxPct: null, armMaxPct: null, capSlackPp: CAP_SLACK_PP, minCycles: MIN_PRECISION_CYCLES, fitMinPoints: FIT_MIN_POINTS, arms: {} },
     prices_usd_per_mtok: Object.fromEntries(QW.KINDS.map((kk) => [kk, Number((price[kk] * 1e6).toFixed(6))])),
     raw: { url: null, sha256: null },
     probe_version: PROBE_VERSION,
@@ -846,6 +923,7 @@ export async function runProbe(opts) {
   const meterRow = (req, m) => {
     for (const b of ["5h", "7d"]) if (m?.[b]) rows.push({ t: "meter", ts: req.ts, after_request_id: req.request_id, bar: b, used_pct: m[b].used_pct, resets_at: m[b].resets_at });
   };
+  const barValues = () => rows.filter((r) => r.t === "meter" && r.bar === bar).map((r) => Number(r.used_pct));
   outer: for (const arm of arms) {
     await backend.beginArm(arm);
     const state = {};
@@ -856,10 +934,22 @@ export async function runProbe(opts) {
     let firstTick = null;
     let reqCount = 0;
     const startReading = unanchored ? (opts.meter === "oauth" ? await oauthReadings() : await askReadings("at the start of this arm")) : null;
-    const targetReqs = unanchored ? Math.ceil((opts.points * P) / Math.max(1e-6, size[arm] * (arm === "read" ? price.cacheRead : arm === "output" ? price.output : arm === "write1h" ? price.cacheWrite1h : arm === "write5m" ? price.cacheWrite5m : price.input))) + 1 : Infinity;
-    log(`  arm ${arm}: ${size[arm]} tokens per request${unanchored ? `, ${targetReqs} requests` : `, until ${opts.points + 1} anchor ticks`}`);
+    const armPoints = opts.points ?? UNANCHORED_POINTS;
+    const targetReqs = unanchored ? Math.ceil((armPoints * P) / Math.max(1e-6, size[arm] * (arm === "read" ? price.cacheRead : arm === "output" ? price.output : arm === "write1h" ? price.cacheWrite1h : arm === "write5m" ? price.cacheWrite5m : price.input))) + 1 : Infinity;
+    log(`  arm ${arm}: ${size[arm]} tokens per request${unanchored ? `, ${targetReqs} requests` : fixedPoints ? `, until ${opts.points + 1} anchor ticks` : `, until the stopping rule`}`);
     const tokSum = Object.fromEntries(QW.KINDS.map((kk) => [kk, 0]));
-    while ((unanchored ? reqCount < targetReqs : tracker.anchors < opts.points + 1) && reqCount < MAX_REQUESTS_PER_ARM) {
+    // stopping rule state: the arm's readings of the bar under test (from the reading before its
+    // first request) and the last decision
+    const resetsS = (iso) => (iso ? Date.parse(iso) / 1000 : null);
+    let pts = lastMeters[bar] ? [{ ts: 0, pct: Number(lastMeters[bar].used_pct), usd: 0, done: 0, resetsAt: resetsS(lastMeters[bar].resets_at) }] : [];
+    // index in pts of the reading before the measurement's first anchor: a valid anchor whose request and
+    // the one before it are both this arm's pattern (not the previous arm's last request, which the
+    // meter's one-request lag carries into the first reading, nor a read-arm corpus write)
+    let anchorStart = null;
+    let corpusAt = null;
+    let armRule = null;
+    const ruleMode = !unanchored && !fixedPoints;
+    while ((unanchored ? reqCount < targetReqs : fixedPoints ? tracker.anchors < opts.points + 1 : true) && reqCount < MAX_REQUESTS_PER_ARM) {
       // stop / wait conditions on the last readings
       const mb = lastMeters[bar];
       if (mb && mb.used_pct >= STOP_PCT[bar]) {
@@ -874,6 +964,7 @@ export async function runProbe(opts) {
         lastMeters[otherBar] = null;
       }
       const pr = prompts.make(arm, size[arm], state);
+      if (pr.first) corpusAt = reqCount + 1;
       let res;
       try {
         res = await backend.send(arm, pr);
@@ -904,19 +995,37 @@ export async function runProbe(opts) {
           armStartResets = m.resets_at;
           tracker.anchors = 0;
           tracker.last = m.used_pct;
+          pts = [{ ts: Date.parse(req.ts), pct: Number(m.used_pct), usd: armUsd, done: reqCount, resetsAt: resetsS(m.resets_at) }];
+          anchorStart = null;
           continue;
         }
         const wasAnchor = tracker.feed(usd, m.used_pct);
+        const prevPct = pts.length ? pts[pts.length - 1].pct : null;
+        pts.push({ ts: Date.parse(req.ts), pct: Number(m.used_pct), usd: armUsd, done: reqCount, resetsAt: resetsS(m.resets_at) });
         if (wasAnchor) {
+          if (anchorStart == null && reqCount >= 2 && (corpusAt == null || reqCount - corpusAt >= 2)) anchorStart = pts.length - 2;
           if (firstTick == null) firstTick = { usd: armUsd, pct: m.used_pct };
           else if (m.used_pct > firstTick.pct) P = Math.max(P * 0.25, Math.min(P * 4, (armUsd - firstTick.usd) / (m.used_pct - firstTick.pct)));
-          log(`    anchor ${tracker.anchors}/${opts.points + 1} · ${bar} ${m.used_pct}% · ${reqCount} requests`);
+          if (fixedPoints) log(`    anchor ${tracker.anchors}/${opts.points + 1} · ${bar} ${m.used_pct}% · ${reqCount} requests`);
+        }
+        // the rule can stop only at a tick, and the cap moves only at one
+        if (ruleMode && prevPct != null && Number(m.used_pct) > prevPct + 1e-9) {
+          const cap = armCap(maxOpt, barValues(), arms.length);
+          const span = anchorStart == null ? 0 : Number(m.used_pct) - pts[anchorStart + 1].pct;
+          const { stop, decision: d } = armDecide({ pts, start: anchorStart, share: cap.share, precision, bar, anchorOk: wasAnchor });
+          if (d) armRule = { reached: !!(stop && d.reached), reason: stop ? d.reason : null, halfWidth: d.halfWidth, usedPp: d.usedPp, measuredPp: span, requests: reqCount, cycles: d.estimate?.cycles ?? 0, maxPct: cap.share, usdPerPp: d.estimate?.usdPerPp?.est ?? null, ci95: d.estimate?.usdPerPp?.ci95 ?? null };
+          header.stop_rule.maxPct = cap.total;
+          header.stop_rule.armMaxPct = cap.share;
+          if (stop) {
+            log(`    ${arm}: ${d.reached ? "precision reached" : d.reason} · ${d.halfWidth == null ? "no interval" : pctText(d.halfWidth)} · +${Math.round(d.usedPp * 100) / 100}/${cap.share} pp · ${reqCount} requests`);
+            break;
+          }
         }
       }
       // keep requests under 0.1 point of the bar under test (§1.2.9)
-      const pts = usd / P;
-      if (arm !== "read" && pts > MAX_REQUEST_POINTS) size[arm] = Math.max(MIN_TOKENS[arm], Math.round(size[arm] * (TARGET_REQUEST_POINTS / pts)));
-      if (arm === "read" && pr.first === undefined && pts > MAX_REQUEST_POINTS) log(`    request larger than 0.1 point (${pts.toFixed(2)}): rerun with --scale 0.5`);
+      const reqPts = usd / P;
+      if (arm !== "read" && reqPts > MAX_REQUEST_POINTS) size[arm] = Math.max(MIN_TOKENS[arm], Math.round(size[arm] * (TARGET_REQUEST_POINTS / reqPts)));
+      if (arm === "read" && pr.first === undefined && reqPts > MAX_REQUEST_POINTS) log(`    request larger than 0.1 point (${reqPts.toFixed(2)}): rerun with --scale 0.5`);
     }
     if (unanchored) {
       log("  waiting 2 minutes for the meter to settle…");
@@ -927,12 +1036,17 @@ export async function runProbe(opts) {
         if (pts > 0) segRows.push({ t: "seg", arm, bar: b, points: pts, anchored: false, ...Object.fromEntries(QW.KINDS.map((kk) => [QW.TOKEN_FIELD[kk], tokSum[kk]])), ts_start: rows.find((r) => r.t === "req" && r.arm === arm)?.ts, ts_end: nowIso() });
       }
     }
+    if (ruleMode) {
+      header.stop_rule.arms[arm] = armRule ?? { reached: false, reason: "no tick", requests: reqCount };
+      if (!armRule?.reason) header.stop_rule.arms[arm].reason ??= `stopped after ${reqCount} requests (${stopReason})`;
+    }
     await backend.endArm();
   }
   const idleAfter = dry || idleMin === 0 ? { ticks: 0, method: dry ? "simulated" : "skipped" } : await backend.idle(idleMin);
   log(`  idle after: ${idleAfter.ticks} ticks (${idleAfter.method})`);
   await backend.stop();
 
+  if (!unanchored && barValues().length) header.meter_resolution = wholePercent(barValues()) ? 1 : 0.01;
   header.idle_ticks = idleBefore.ticks == null || idleAfter.ticks == null ? null : idleBefore.ticks + idleAfter.ticks;
   header.bars = ["5h", "7d"].map((b) => ({ id: b, resets_at: rows.filter((r) => r.t === "meter" && r.bar === b).slice(-1)[0]?.resets_at ?? null }));
   header.ended_at = nowIso();
@@ -1087,7 +1201,9 @@ run options
   --class        interactive (default) | sdk
   --plan         pro | max (default) | ultra | team
   --arms         default 7d: input,read,write1h · 5h: input,output,read,write1h,write5m
-  --points       anchored points per arm (default 7d: 3, 5h: 5)
+  --precision    95% half-width ÷ estimate of each arm's $/point to stop at (default 0.1)
+  --max-pct      cap in points of the bar, split evenly over the arms (default 10 on a whole-% meter, 5 on a decimal one)
+  --points       fixed anchored points per arm instead of the stopping rule (not with --max-pct); --meter manual|oauth: points per arm (default 10)
   --effort       low (default)
   --drive        tmux (default when tmux exists) | guided      interactive class
   --meter        statusline (default) | manual | oauth          interactive class; manual / oauth = unanchored
@@ -1101,6 +1217,7 @@ run options
   --no-safe-mode run Claude Code without --safe-mode
   --dry-run      simulated meter and usage; no API calls, no credentials; writes to --out or the OS temp dir
   --out          output directory for --dry-run
+  --sim-resolution  simulated meter step for --dry-run: 1 (default, whole %) or 0.01
 `;
 
 async function main() {
@@ -1159,12 +1276,19 @@ async function main() {
     effort: a.effort || "low",
     drive: a.drive || (hasTmux ? "tmux" : "guided"),
     meter: a.meter || "statusline",
-    points: Number(a.points || (bar === "7d" ? 3 : 5)),
+    points: a.points != null ? Number(a.points) : null,
+    precision: a.precision != null ? Number(a.precision) : DEFAULT_PRECISION,
     arms: String(a.arms || (bar === "7d" ? "input,read,write1h" : "input,output,read,write1h,write5m")).split(","),
     claude: a.claude || "claude",
     "idle-min": a["idle-min"] != null ? Number(a["idle-min"]) : a["dry-run"] ? 0 : 10,
   };
   for (const arm of opts.arms) if (!QW.ARMS.includes(arm)) fail(`unknown arm ${arm}`);
+  if (a.points != null && a["max-pct"] != null) fail("--points and --max-pct: pass one; --points runs a fixed number of anchored points per arm, --max-pct caps the stopping rule");
+  if (a.points != null && !(Number.isInteger(opts.points) && opts.points >= 1)) fail("--points: a whole number of at least 1");
+  if (a["max-pct"] != null && !(Number(a["max-pct"]) > 0)) fail("--max-pct: a number above 0");
+  if (!(opts.precision > 0 && opts.precision < 1)) fail("--precision: a number between 0 and 1");
+  if (a["sim-resolution"] != null && !a["dry-run"]) fail("--sim-resolution needs --dry-run");
+  if (a["sim-resolution"] != null && !(Number(a["sim-resolution"]) > 0 && Number(a["sim-resolution"]) <= 1)) fail("--sim-resolution: 1 (whole-% meter) or a decimal step such as 0.01");
   if (!PARITY_GUESS[opts.plan]) fail(`unknown plan ${opts.plan}`);
   if (!a["dry-run"]) checkEnv(opts);
   await runProbe(opts);
