@@ -92,16 +92,35 @@ function parseRate(rl) {
 }
 
 /**
- * One rollout file → { file, sessionId, cwd, cliVersion, originator, events[] }.
- * events: { ts (ms), ord, kind: "call" | "meter", usage?, includesReasoning?, model, effort, rate }.
- * A call is a token_count event whose total_token_usage grew; its usage is the growth.
+ * Within-turn cache miss of one call, in tokens: for a call that is not the first of its turn,
+ * max(0, min(input, previous call's input in the same turn) − cached). input includes cached
+ * (OpenAI convention); a call reporting cached > input misses nothing. The first call of a turn
+ * (prevInput null) misses nothing.
+ */
+export function missTokens(input, cached, prevInput) {
+  if (prevInput == null) return 0;
+  return Math.max(0, Math.min(input, prevInput) - cached);
+}
+
+/**
+ * One rollout file → { file, sessionId, cwd, cliVersion, originator, hasTurns, events[] }.
+ * events: { ts (ms), ord, kind: "call" | "meter", usage?, includesReasoning?, model, effort, rate,
+ * turnId?, turnCall?, miss? }.
+ * A call is a token_count event whose total_token_usage grew; its usage is the growth. Its turn is
+ * the turn_id of the token_usage_record before it (else of the last task_started); turnCall is its
+ * 0-based position in the turn and miss its within-turn miss tokens (missTokens). hasTurns: some
+ * call carries a turn id. Only session_meta, turn_context, token_usage_record and the event type,
+ * turn_id and token_count fields of event_msg lines are read.
  */
 export function parseRolloutText(text, file = "") {
-  const out = { file, sessionId: null, cwd: null, cliVersion: null, originator: null, events: [], badLines: 0 };
+  const out = { file, sessionId: null, cwd: null, cliVersion: null, originator: null, hasTurns: false, events: [], badLines: 0 };
   let model = null;
   let effort = null;
   let prevTotal = null;
   let ord = 0;
+  let recordTurn = null;
+  let startedTurn = null;
+  const turns = new Map(); // turn id → { n: calls so far, input: input tokens of the last call }
   for (const line of String(text).split("\n")) {
     if (!line.trim()) continue;
     let o;
@@ -127,6 +146,14 @@ export function parseRolloutText(text, file = "") {
       if (!out.cwd && p.cwd) out.cwd = p.cwd;
       continue;
     }
+    if (o.type === "token_usage_record") {
+      if (typeof p.turn_id === "string" && p.turn_id) recordTurn = p.turn_id;
+      continue;
+    }
+    if (o.type === "event_msg" && p.type === "task_started") {
+      if (typeof p.turn_id === "string" && p.turn_id) startedTurn = p.turn_id;
+      continue;
+    }
     if (o.type !== "event_msg" || p.type !== "token_count") continue;
     const rate = parseRate(p.rate_limits);
     const info = p.info || null;
@@ -144,7 +171,18 @@ export function parseRolloutText(text, file = "") {
       } else if (last && last.total > 0) usage = last;
     }
     if (usage) {
-      out.events.push({ ts, ord, kind: "call", usage, includesReasoning: info.last_usage_includes_reasoning !== false, model, effort, rate, contextWindow: info.model_context_window ?? null });
+      const ev = { ts, ord, kind: "call", usage, includesReasoning: info.last_usage_includes_reasoning !== false, model, effort, rate, contextWindow: info.model_context_window ?? null, turnId: null, turnCall: null, miss: 0 };
+      const turnId = recordTurn ?? startedTurn;
+      recordTurn = null;
+      if (turnId) {
+        const t = turns.get(turnId) || { n: 0, input: null };
+        ev.turnId = turnId;
+        ev.turnCall = t.n;
+        ev.miss = missTokens(usage.input, usage.cached, t.n > 0 ? t.input : null);
+        turns.set(turnId, { n: t.n + 1, input: usage.input });
+        out.hasTurns = true;
+      }
+      out.events.push(ev);
     } else if (rate) {
       out.events.push({ ts, ord, kind: "meter", model, effort, rate });
     }
@@ -876,8 +914,19 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
   let cachedExceeds = 0;
   let writeExceeds = 0;
   let longContext = 0;
+  const misses = { tokens: 0, usd: 0, share: null };
+  const turnCalls = new Map();
   for (const c of calls) {
     const t = c.priced.tokens;
+    if (c.miss > 0) {
+      const price = prices.models[c.model] || prices.models[model];
+      misses.tokens += c.miss;
+      misses.usd += (c.miss * price.input) / 1e6;
+    }
+    if (c.turnId) {
+      const k = `${c.sessionId ?? c.file}|${c.turnId}`;
+      turnCalls.set(k, (turnCalls.get(k) || 0) + 1);
+    }
     tokens.input += t.input;
     tokens.cachedInput += t.cached;
     tokens.uncachedInput += t.uncached;
@@ -900,6 +949,10 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
   }
 
   if (!calls.length) flag("no_calls", "error", "no model calls in the selected rollouts");
+  misses.share = usd.total > 0 ? misses.usd / usd.total : null;
+  misses.turns = turnCalls.size;
+  misses.turnsWithFollowUps = [...turnCalls.values()].filter((n) => n > 1).length;
+  misses.definition = "within-turn miss = max(0, min(input, previous call's input in the same turn) − cached) on every call after a turn's first, at the uncached input price; share = miss $ ÷ API $";
 
   // model / effort mismatch
   const wrongModel = calls.filter((c) => c.model !== model);
@@ -1014,6 +1067,7 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
     usd,
     usdShare: usd.total > 0 ? { uncachedInput: usd.uncachedInput / usd.total, cachedInput: usd.cachedInput / usd.total, output: usd.output / usd.total } : null,
     cacheShare: { tokens: tokens.input > 0 ? tokens.cachedInput / tokens.input : null, usd: usd.total > 0 ? usd.cachedInput / usd.total : null },
+    misses,
     reasoningShareOfOutput: tokens.output > 0 ? tokens.reasoning / tokens.output : null,
     effort: byEffort,
     models: byModel,

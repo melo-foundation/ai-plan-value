@@ -1,12 +1,14 @@
 /**
  * Token weights for the Codex kit: rollouts of several runs → one joint fit per meter window
  * (kits/lib/token-weights.mjs). Kinds: uncached input (reference, weight 1), cached input, visible
- * output (output_tokens − reasoning_output_tokens) and reasoning (reasoning_output_tokens), each
- * priced at the model's API list price (reasoning at the output price). Codex reports no billed
- * cache writes (cache_write_input_tokens counts as uncached input, as in rollout-fit.mjs).
+ * output (output_tokens − reasoning_output_tokens), reasoning (reasoning_output_tokens) and
+ * within-turn misses (uncached input a follow-up call of a turn reports on the prefix it resends;
+ * see RULES), each priced at the model's API list price (reasoning at the output price, misses at
+ * the input price). Codex reports no billed cache writes (cache_write_input_tokens counts as
+ * uncached input, as in rollout-fit.mjs).
  *
  * Runs of the weight arms (cache, input, output, reasoning) are fitted; every other run (arms A
- * and B, folders of rollouts) is a holdout unless listed as a fit run.
+ * and B, folders of rollouts) is a holdout unless listed as a fit run (weights --fit).
  *
  * Sets: a set is the four weight arms one account ran together (manifest `set`, run --set). Each
  * set is fitted on its own and the sets pooled with an arm-level random effect (token-weights.mjs
@@ -23,9 +25,17 @@ import { WEIGHT_ARMS, ARM_KIND } from "../workload/arms.mjs";
 import { DEFAULT_PRECISION, weightsPrecision } from "../../lib/stop.mjs";
 
 export const WEIGHTS_SCHEMA = "codex-quota.weights/1";
-export const KINDS = ["input", "cached", "output", "reasoning"];
+export const KINDS = ["input", "cached", "output", "reasoning", "miss"];
 export const REF = "input";
-export const KIND_LABEL = { input: "uncached input", cached: "cached input", output: "visible output", reasoning: "reasoning" };
+export const KIND_LABEL = { input: "uncached input", cached: "cached input", output: "visible output", reasoning: "reasoning", miss: "within-turn miss" };
+/**
+ * Within-turn misses (rollout-fit.mjs missTokens), split out of uncached input: held at 0 when no
+ * fit run has 5%+ of its API $ in them (2026-11 agentic analysis: 0.000, 95% 0–0.033); identified
+ * from API $ alone, as the fitted weight may be 0. Only agentic runs (arm A) carry misses: pass
+ * them with --fit to fit the weight.
+ */
+export const MISS_HELD = 0;
+export const RULES = { miss: { holdAt: MISS_HELD, identShare: TW.MINOR_SHARE } };
 /** Set id of fit runs whose manifest has none (made before run --set). */
 export const DEFAULT_SET = "1";
 
@@ -47,7 +57,7 @@ export function mixesFor(price, anchors) {
   const r = vis + rea > 0 ? rea / (vis + rea) : 0;
   if (price?.input > 0 && price?.output > 0) {
     const t = 3 * price.input + price.output;
-    out["3:1"] = { shares: [(3 * price.input) / t, 0, (price.output * (1 - r)) / t, (price.output * r) / t], definition: `3 uncached input : 1 output tokens; output ${Math.round(100 * r)}% reasoning (${b ? `run ${b.tag}` : src.length ? "the holdouts" : "none"})` };
+    out["3:1"] = { shares: [(3 * price.input) / t, 0, (price.output * (1 - r)) / t, (price.output * r) / t, 0], definition: `3 uncached input : 1 output tokens; output ${Math.round(100 * r)}% reasoning (${b ? `run ${b.tag}` : src.length ? "the holdouts" : "none"})` };
   }
   if (b) out.aa = { shares: b.mix, definition: `AA Intelligence: run ${b.tag}'s mix` };
   if (a) out.agentic = { shares: a.mix, definition: `agentic: run ${a.tag}'s mix` };
@@ -69,7 +79,7 @@ const singleSetFlag = () => ({ code: "single_set", severity: "info", detail: `on
  * Returns the pooled result (schema codex-quota.weights-pooled/1); throws on mixed plans or models.
  */
 export function poolWeightResults(results, { prices = null, kitVersion = null } = {}) {
-  const p = TW.poolResults(results, { kinds: KINDS });
+  const p = TW.poolResults(results, { kinds: KINDS, rules: RULES });
   const price = prices?.models?.[p.model] ?? results[0].prices ?? null;
   const subsidy = pooledSubsidy(p.pooled, p.anchors, price);
   const flags = [];
@@ -78,20 +88,21 @@ export function poolWeightResults(results, { prices = null, kitVersion = null } 
   return TW.roundDeep({ schema: POOLED_SCHEMA, kitVersion, plan: p.plan, planName: results[0].planName ?? null, model: p.model, kinds: KINDS, kindLabels: KIND_LABEL, reference: REF, setsIn: p.setsIn, pooled: p.pooled, anchors: p.anchors, subsidyByMix: subsidy, precision, flags });
 }
 
-/** API $ of one call split by kind. */
-export function kindUsd(usage, includesReasoning, price) {
+/** API $ of one call split by kind; miss: the call's within-turn miss tokens, taken out of uncached input. */
+export function kindUsd(usage, includesReasoning, price, miss = 0) {
   const cachedExceeds = usage.cached > usage.input;
   const uncached = cachedExceeds ? usage.input : usage.input - usage.cached;
+  const m = Math.max(0, Math.min(miss || 0, uncached));
   const out = includesReasoning ? usage.output : usage.output + usage.reasoning;
   const reasoning = Math.min(usage.reasoning, out);
   const visible = out - reasoning;
-  const tokens = [uncached, usage.cached, visible, reasoning];
-  const per = [price.input, price.cachedInput, price.output, price.output];
+  const tokens = [uncached - m, usage.cached, visible, reasoning, m];
+  const per = [price.input, price.cachedInput, price.output, price.output, price.input];
   return { tokens, usd: tokens.map((t, i) => (t * per[i]) / 1e6) };
 }
 
 /** Drop calls a resumed session's rollout may repeat (same session, time and usage). */
-function dedupe(events) {
+export function dedupe(events) {
   const seen = new Set();
   return events.filter((e) => {
     const k = `${e.sessionId}|${e.ts}|${e.kind}|${e.usage ? `${e.usage.input}/${e.usage.cached}/${e.usage.output}/${e.usage.reasoning}` : JSON.stringify(e.rate?.windows || {})}`;
@@ -119,7 +130,7 @@ export function runFromSessions({ tag, arm = null, role = null, sessions, prices
       const price = prices.models[e.model] || prices.models[model];
       if (!price) throw new Error(`no price for model ${e.model}`);
       if (e.model && e.model !== model) wrongModel++;
-      const k = kindUsd(e.usage, e.includesReasoning, price);
+      const k = kindUsd(e.usage, e.includesReasoning, price, e.miss);
       k.usd.forEach((x, i) => (cum[i] += x));
       k.tokens.forEach((x, i) => (tok[i] += x));
       calls++;
@@ -193,7 +204,7 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
       if (share < TW.IDENT_SHARE) flag("arm_impure", "warning", `${r.tag}: ${KIND_LABEL[ARM_KIND[r.arm]]} is ${Math.round(100 * share)}% of its API $`);
     }
     if (r.arm === "cache") {
-      const inTok = r.tokens[0] + r.tokens[1];
+      const inTok = r.tokens[0] + r.tokens[1] + r.tokens[4];
       const cs = inTok > 0 ? r.tokens[1] / inTok : 0;
       if (cs < 0.8) flag("cache_low", "warning", `${r.tag}: ${Math.round(100 * cs)}% of input tokens cached (want 80%+): rerun with --cache-mode fresh or check the rollouts`);
     }
@@ -203,13 +214,15 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
   const on5h = fit.length > 0 && fit.every((r) => r.stopRule?.stopWindow === "5h");
   const windows = {};
   for (const w of names) {
-    windows[w] = TW.fitWindow({ runs, kinds: KINDS, ref: REF, window: w, boot, seed, unit: "pp" });
+    windows[w] = TW.fitWindow({ runs, kinds: KINDS, ref: REF, window: w, boot, seed, unit: "pp", rules: RULES });
     const x = windows[w];
     if (!x.usable) flag("window_unusable", w === "weekly" ? (on5h ? "info" : "error") : "warning", `${w}: ${x.reason}`);
     else {
       for (const p of x.perRun) if (p.crossings < TW.MIN_STEPS) flag("run_short", "warning", `${w}: ${p.tag} made ${p.crossings} steps (want ${TW.MIN_STEPS}+)`);
       for (const h of x.holdout) if (h.usable && !h.inside) flag("holdout_miss", "warning", `${w}: ${h.tag} predicted ÷ measured ${h.ratio.est.toFixed(3)} (95% ${h.ratio.ci95.map((v) => v.toFixed(3)).join("–")})`);
       for (const [k, v] of Object.entries(x.weights)) if (!v.fixed && v.est != null && !v.identified) flag("weight_unidentified", "info", `${w}: ${k}: ${v.reason}`);
+      const m = x.weights.miss;
+      if (m && m.est == null) flag("miss_weight_held", "info", `${w}: ${KIND_LABEL.miss} held at ${m.held}: ${m.reason}; fit an agentic run (--fit <A tag>) to measure it`);
     }
   }
   const compared = windows["5h"] && windows.weekly ? TW.compareWindows(windows["5h"], windows.weekly, KINDS) : null;
@@ -218,10 +231,10 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
   const setIds = [...new Set(fit.map((r) => r.set ?? DEFAULT_SET))];
   const sets = setIds.map((id) => {
     const mine = runs.filter((r) => r.role !== "fit" || (r.set ?? DEFAULT_SET) === id);
-    const own = setIds.length === 1 ? windows : Object.fromEntries(names.map((w) => [w, TW.fitWindow({ runs: mine, kinds: KINDS, ref: REF, window: w, boot, seed, unit: "pp" })]));
+    const own = setIds.length === 1 ? windows : Object.fromEntries(names.map((w) => [w, TW.fitWindow({ runs: mine, kinds: KINDS, ref: REF, window: w, boot, seed, unit: "pp", rules: RULES })]));
     return { set: id, runs: mine.filter((r) => r.role === "fit").map((r) => r.tag), windows: TW.setSummary(own) };
   });
-  const pooled = TW.poolSets(sets, { kinds: KINDS });
+  const pooled = TW.poolSets(sets, { kinds: KINDS, rules: RULES });
   if (Object.values(pooled.windows).some((x) => x.usable && x.singleSet)) flags.push(singleSetFlag());
   const anchors = runs.filter((r) => r.role === "holdout" && r.subsidy?.est > 0).map((r) => {
     const total = r.usd.reduce((a, b) => a + b, 0);
@@ -247,7 +260,7 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
     verdict: sev.has("error") ? "contaminated" : sev.has("warning") ? "check" : "clean",
     runs: runs.map((r) => {
       const total = r.usd.reduce((a, b) => a + b, 0);
-      const inTok = r.tokens[0] + r.tokens[1];
+      const inTok = r.tokens[0] + r.tokens[1] + r.tokens[4];
       return {
         tag: r.tag,
         arm: r.arm,
@@ -259,6 +272,7 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
         apiShare: Object.fromEntries(KINDS.map((k, i) => [k, total > 0 ? r.usd[i] / total : null])),
         tokens: Object.fromEntries(KINDS.map((k, i) => [k, r.tokens[i]])),
         cachedShareOfInput: inTok > 0 ? r.tokens[1] / inTok : null,
+        misses: { tokens: r.tokens[4], usd: r.usd[4], share: total > 0 ? r.usd[4] / total : null },
         verdict: r.verdict ?? null,
         flags: (r.flags || []).map((f) => f.code),
       };

@@ -12,6 +12,8 @@
  *   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
  *   node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json>
  *   node kits/codex/scripts/codex-quota.mjs prices [--site <combined.json>] [--models a,b]
+ *   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> --to <date>]   (no calls)
+ *   node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N]   (OPENAI_API_KEY, temporary CODEX_HOME)
  *
  * Runs `codex exec` headless in a throwaway directory under ~/.cache/codex-quota-runs/<tag>/, one
  * subdirectory per task, with the workspace-write sandbox limited to that subdirectory (no /tmp,
@@ -33,6 +35,8 @@ import { PLANS, PLAN_IDS, DEFAULT_PLAN_ID, planById, planFee, resolvePlan } from
 import * as Smoke from "../../lib/smoke.mjs";
 import { ARM_CYCLE, WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPrompt, cacheFirst, cacheFresh } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
+import * as MS from "./misses.mjs";
+import * as AC from "./api-check.mjs";
 import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
@@ -453,9 +457,19 @@ export function resumeArgs({ sessionId, model, effort, lastFile }) {
 const activeChildren = new Set();
 let interrupted = 0;
 
-function runCodex(bin, args, prompt, { timeoutMs, logFile, cwd = undefined }) {
+function runCodex(bin, args, prompt, { timeoutMs, logFile, cwd = undefined, env = undefined, watch = null }) {
   return new Promise((resolve) => {
-    const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"], cwd });
+    const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"], cwd, env });
+    // watch(): true stops the own child (api-check's --max-usd)
+    let stopped = false;
+    const poll = watch
+      ? setInterval(() => {
+          if (!stopped && watch()) {
+            stopped = true;
+            child.kill("SIGTERM"); // own child only
+          }
+        }, 2000)
+      : null;
     activeChildren.add(child);
     const out = fs.createWriteStream(logFile);
     let stderr = "";
@@ -481,9 +495,10 @@ function runCodex(bin, args, prompt, { timeoutMs, logFile, cwd = undefined }) {
     }, timeoutMs);
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      if (poll) clearInterval(poll);
       out.end();
       activeChildren.delete(child);
-      resolve({ code, signal, stderr, threadId, timedOut: signal === "SIGTERM" && !interrupted });
+      resolve({ code, signal, stderr, threadId, timedOut: signal === "SIGTERM" && !interrupted && !stopped, stopped });
     });
     child.stdin.end(prompt);
   });
@@ -1009,6 +1024,218 @@ async function cmdSmoke(a) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// misses
+// ---------------------------------------------------------------------------------------------
+
+/** Task folders of the kit's own runs: the work folder and every run manifest's root. */
+function kitRoots() {
+  const roots = [WORK_BASE];
+  if (fs.existsSync(RUNS_DIR)) {
+    for (const d of fs.readdirSync(RUNS_DIR)) {
+      try {
+        const m = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, d, "manifest.json"), "utf8"));
+        if (typeof m.root === "string" && m.root) roots.push(m.root);
+      } catch {
+        // not a run folder
+      }
+    }
+  }
+  return [...new Set(roots)];
+}
+
+/**
+ * Within-turn miss share of the user's own Codex sessions in a period (misses.mjs). No calls.
+ * Writes kits/codex/results/misses-<date>.json and prints the issue link.
+ */
+function cmdMisses(a) {
+  const now = Date.now();
+  let fromMs;
+  let toMs;
+  if (a.from != null || a.to != null) {
+    fromMs = typeof a.from === "string" ? Date.parse(a.from) : NaN;
+    toMs = typeof a.to === "string" ? Date.parse(a.to) : now;
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) fail("--from <ISO date> [--to <ISO date>]");
+    if (typeof a.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.to)) toMs += 86400000 - 1;
+  } else {
+    const days = a.days == null ? MS.DEFAULT_DAYS : Number(a.days);
+    if (!(Number.isInteger(days) && days >= 1 && days <= 3660)) fail("--days N: a whole number of days, 1 or more");
+    toMs = now;
+    fromMs = now - days * 86400000;
+  }
+  const dir = typeof a["sessions-dir"] === "string" ? path.resolve(a["sessions-dir"]) : SESSIONS_DIR;
+  if (!fs.existsSync(dir)) fail(`no Codex sessions folder at ${dir}: run codex once, or pass --sessions-dir <folder>`);
+  const prices = loadPrices();
+  const files = RF.listRolloutFiles(dir, fromMs, toMs);
+  const sessions = files.map((f) => RF.parseRolloutFile(f));
+  const body = MS.scanMisses({ sessions, prices, fromMs, toMs, excludeRoots: kitRoots(), files: files.length });
+  const report = MS.scrubReport({ schema: MS.MISSES_SCHEMA, kit: "codex", kitVersion: KIT_VERSION, kitCommit: Smoke.kitCommit(KIT_DIR), date: Smoke.today(), os: Smoke.osFamily(), ...body });
+  fs.mkdirSync(RESULTS_DIR, { recursive: true });
+  const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `misses-${report.date}.json`);
+  fs.writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
+  MS.printMisses(report, log);
+  log(`\nwrote ${file}`);
+  if (!report.overall.turns) log("no Codex turns with turn ids in this period: nothing to send");
+  else {
+    const { url, attach } = MS.missesIssueUrl(report);
+    log(attach ? `\nOpen this link and attach ${path.basename(file)} (too long to fill in):` : "\nSend the report: open this link and press Create.");
+    log(url);
+  }
+  return report;
+}
+
+// ---------------------------------------------------------------------------------------------
+// api-check
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * API billing check (api-check.mjs): five arm-A tasks on the contributor's OPENAI_API_KEY in a
+ * temporary Codex home under the work folder (CODEX_HOME=<temp>, `codex login --with-api-key`
+ * with the key on stdin); the user's Codex home is never touched. Refuses a ChatGPT login and
+ * other Codex processes; stops past --max-usd of reported usage at list prices. Keys never reach
+ * the agent's environment, the console or the report. Writes kits/codex/results/api-check-<date>.json.
+ */
+async function cmdApiCheck(a) {
+  const key = process.env.OPENAI_API_KEY || "";
+  const adminKey = process.env.OPENAI_ADMIN_KEY || "";
+  if (!key) fail("set OPENAI_API_KEY to an OpenAI API key with credit (about $0.30 is spent)");
+  const bin = a.codex || "codex";
+  const model = typeof a.model === "string" ? a.model : DEFAULT_MODEL;
+  if (!MODEL_SLUG.test(model)) fail("--model <slug>, e.g. gpt-6.2-sol");
+  const effort = typeof a.effort === "string" ? a.effort : ARMS.A.effort;
+  const maxUsd = a["max-usd"] == null ? AC.DEFAULT_MAX_USD : Number(a["max-usd"]);
+  if (!(maxUsd > 0)) fail("--max-usd: dollars, above 0");
+  const prices = loadPrices();
+  let price;
+  try {
+    price = priceFor(prices, model);
+  } catch (err) {
+    fail(err.message);
+  }
+  const v = codexVersion(bin);
+  if (!v) fail("codex not found: install the Codex CLI or pass --codex <path>");
+  const procs = otherAgentProcesses();
+  if (procs.length && !a.force) fail(`close these first: ${procs.map((p) => `${p.kind} pid ${p.pid}`).join(", ")}`);
+  const secrets = [key, adminKey].filter(Boolean);
+  const scrub = (s) => secrets.reduce((t, k) => t.split(k).join("[key]"), String(s ?? ""));
+
+  fs.mkdirSync(WORK_BASE, { recursive: true });
+  const base = fs.mkdtempSync(path.join(WORK_BASE, "api-check-"));
+  const home = path.join(base, "codex-home");
+  fs.mkdirSync(home);
+  // children: the temporary home, and no key in the agent's environment
+  const env = { ...process.env, CODEX_HOME: home };
+  delete env.OPENAI_API_KEY;
+  delete env.OPENAI_ADMIN_KEY;
+  delete env.CODEX_API_KEY;
+  const cleanup = () => fs.rmSync(base, { recursive: true, force: true });
+  // the temporary home holds the key in its auth.json: removed on every way out
+  process.once("exit", cleanup);
+  process.once("SIGINT", () => {
+    for (const c of activeChildren) c.kill("SIGTERM"); // own children only
+    cleanup();
+    process.exit(130);
+  });
+  const refuse = (msg) => {
+    cleanup();
+    fail(msg);
+  };
+  const login = spawnSync(bin, ["login", "--with-api-key"], { input: key + "\n", env, encoding: "utf8", timeout: 60000 });
+  if (login.status !== 0) refuse(`codex login --with-api-key failed (exit ${login.status ?? login.signal})`);
+  const status = spawnSync(bin, ["login", "status"], { env, encoding: "utf8", timeout: 60000 });
+  if (!AC.isApiKeyLogin(`${status.stdout}\n${status.stderr}`)) refuse("the temporary Codex home is not logged in with an API key (codex login status names no API key, or ChatGPT): nothing run");
+
+  log(`api-check · codex-cli ${v} · ${model} · effort ${effort} · ${AC.API_TASKS.length} arm-A tasks · stop past $${maxUsd}`);
+  const sessionsDir = path.join(home, "sessions");
+  const startMs = Date.now();
+  const readAll = () => RF.listRolloutFiles(sessionsDir).map((f) => RF.parseRolloutFile(f));
+  let summary = AC.summarizeApiRun([], prices, model);
+  let stopReason = "done";
+  const tasks = [];
+  for (const t of AC.API_TASKS) {
+    if (summary.apiUsd > maxUsd) {
+      stopReason = "max_usd";
+      break;
+    }
+    const dir = path.join(base, t.id);
+    fs.mkdirSync(dir);
+    writeFiles(dir, t.files);
+    const watch = () => AC.summarizeApiRun(readAll(), prices, model).apiUsd > maxUsd;
+    const r = await runCodex(bin, codexArgs({ dir, sandbox: ARMS.A.sandbox, model, effort, lastFile: null }), t.prompt, { timeoutMs: 25 * 60000, logFile: path.join(base, `${t.id}.jsonl`), env, watch });
+    summary = AC.summarizeApiRun(readAll(), prices, model);
+    tasks.push({ id: t.id, exit: r.code ?? null, stopped: !!r.stopped });
+    log(`  ${t.id.padEnd(10)} exit ${String(r.code ?? r.signal).padEnd(7)} calls ${String(summary.calls).padStart(3)}  $${summary.apiUsd.toFixed(3)}  misses ${summary.misses.tokens}`);
+    if (summary.chatgptPlanTypes.length) {
+      stopReason = "chatgpt_login";
+      break;
+    }
+    if (r.stopped || summary.apiUsd > maxUsd) {
+      stopReason = "max_usd";
+      break;
+    }
+    if (r.code !== 0 && tasks.filter((x) => x.exit !== 0).length >= 2) {
+      stopReason = "codex_errors";
+      break;
+    }
+  }
+  const endMs = Date.now();
+  let org = null;
+  if (adminKey) {
+    // give the usage API a minute to record the last calls
+    if (!SCRATCH) await sleep(60000);
+    org = await AC.orgUsage({ adminKey, startS: Math.floor(startMs / 1000) - 60, endS: Math.ceil(endMs / 1000) + 60, model, price, reported: summary, base: process.env.CODEX_QUOTA_OPENAI_BASE || AC.OPENAI_BASE });
+  }
+  cleanup();
+  const report = MS.roundAll(MS.scrubReport(
+    {
+      schema: AC.API_CHECK_SCHEMA,
+      kit: "codex",
+      kitVersion: KIT_VERSION,
+      kitCommit: Smoke.kitCommit(KIT_DIR),
+      date: Smoke.today(),
+      os: Smoke.osFamily(),
+      codexVersion: v,
+      model,
+      effort,
+      maxUsd,
+      stopReason,
+      minutes: Math.round((endMs - startMs) / 6000) / 10,
+      tasks: tasks.map((x) => ({ id: x.id, exit: x.exit, stopped: x.stopped })),
+      missesReportedUncached: stopReason === "chatgpt_login" ? null : summary.missesReportedUncached,
+      missShare: summary.missShare,
+      calls: summary.calls,
+      turns: summary.turns,
+      turnsWithFollowUps: summary.turnsWithFollowUps,
+      followUpCalls: summary.followUpCalls,
+      followUpCallsWithMiss: summary.followUpCallsWithMiss,
+      tokens: summary.tokens,
+      apiUsd: summary.apiUsd,
+      misses: summary.misses,
+      prices: { source: "kits/codex/prices.json", asOf: price.asOf ?? prices.asOf ?? null, input: price.input, cachedInput: price.cachedInput, output: price.output },
+      org,
+      definition: "missesReportedUncached: true when a follow-up call of a turn reports 1024+ of its resent prefix tokens uncached; false when 5+ follow-up calls report none; within-turn miss as in misses",
+    },
+    { secrets },
+  ));
+  fs.mkdirSync(RESULTS_DIR, { recursive: true });
+  const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `api-check-${report.date}.json`);
+  fs.writeFileSync(file, scrub(JSON.stringify(report, null, 2)) + "\n");
+  const sh = report.missShare == null ? "—" : `${(100 * report.missShare).toFixed(1)}%`;
+  log(scrub(`\napi-check · ${stopReason} · ${report.calls} calls · ${report.turns} turns · API $${report.apiUsd.toFixed(3)} · miss share ${sh} · missesReportedUncached ${report.missesReportedUncached}`));
+  if (org?.usage) log(scrub(`organization usage: uncached input ${org.usage.uncached} · requests ${org.usage.requests} · at list prices $${org.billedUsdAtList?.toFixed(3) ?? "—"}${org.costsUsd != null ? ` · costs (whole days) $${org.costsUsd.toFixed(3)}` : ""}`));
+  if (org?.usageError || org?.costsError) log(scrub(`organization usage: ${org.usageError ?? ""} ${org.costsError ?? ""}`.trim()));
+  log(`\nwrote ${file}`);
+  if (stopReason === "chatgpt_login") {
+    log("the rollouts carry a ChatGPT plan_type: the run used a ChatGPT login and stopped; do not send this report");
+    process.exitCode = 1;
+    return report;
+  }
+  const { url, attach } = AC.apiCheckIssueUrl(report);
+  log(attach ? `\nOpen this link and attach ${path.basename(file)} (too long to fill in):` : "\nSend the report: open this link and press Create.");
+  log(scrub(url));
+  return report;
+}
+
+// ---------------------------------------------------------------------------------------------
 // analyse
 // ---------------------------------------------------------------------------------------------
 
@@ -1189,6 +1416,12 @@ function cmdWeights(a) {
   const entries = a.runs.split(",").map((x) => x.trim()).filter(Boolean);
   const holdout = new Set(typeof a.holdout === "string" ? a.holdout.split(",").map((x) => x.trim()) : []);
   for (const h of holdout) if (!entries.includes(h)) entries.push(h);
+  // --fit: runs fitted although not a weight arm (an agentic A run measures the within-turn miss weight)
+  const fitAlso = new Set(typeof a.fit === "string" ? a.fit.split(",").map((x) => x.trim()).filter(Boolean) : []);
+  for (const f of fitAlso) {
+    if (holdout.has(f)) fail(`${f} is in both --fit and --holdout`);
+    if (!entries.includes(f)) entries.push(f);
+  }
   const runsDirs = [RUNS_DIR, ...(typeof a["runs-dir"] === "string" ? a["runs-dir"].split(",").map((d) => path.resolve(d)) : [])];
   const sessionsDir = typeof a["sessions-dir"] === "string" ? path.resolve(a["sessions-dir"]) : SESSIONS_DIR;
   const prices = loadPrices();
@@ -1223,7 +1456,7 @@ function cmdWeights(a) {
     } catch (err) {
       fail(err.message);
     }
-    const run = WT.runFromSessions({ tag: loc.tag, arm, role: holdout.has(e) || holdout.has(loc.tag) ? "holdout" : null, sessions, prices, model, root: loc.root, fromMs: loc.fromMs, toMs: loc.toMs });
+    const run = WT.runFromSessions({ tag: loc.tag, arm, role: holdout.has(e) || holdout.has(loc.tag) ? "holdout" : fitAlso.has(e) || fitAlso.has(loc.tag) ? "fit" : null, sessions, prices, model, root: loc.root, fromMs: loc.fromMs, toMs: loc.toMs });
     const res = RF.analyse({ sessions, prices, manifest: m, expected: expectedFrom({}, m), root: loc.root, fromMs: loc.fromMs, toMs: loc.toMs, plan: planId ? planById(planId) : null });
     run.verdict = res.verdict;
     run.flags = res.flags;
@@ -1314,6 +1547,8 @@ const HELP = `codex-quota ${KIT_VERSION}
   node kits/codex/scripts/codex-quota.mjs weights --runs <tag>,<tag>,… [--runs-dir <folder>] [options]
   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
   node kits/codex/scripts/codex-quota.mjs prices [--site public/data/combined.json] [--models ${PRICED_MODELS.join(",")}]
+  node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> [--to <date>]] [--sessions-dir <folder>] [--out <file>]
+  node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N] [--model <slug>] [--codex <path>] [--out <file>]   (OPENAI_API_KEY; OPENAI_ADMIN_KEY optional)
 
 run options
   --arm               A (coding tasks) | B (low-cache prompts) | cache | input | output | reasoning (token weights)
@@ -1352,11 +1587,24 @@ weights options
   --set <id>          set id for every fit run (default from the manifests, else ${WT.DEFAULT_SET})
   --pool <files>      pool weights-*.json result files instead of fitting runs
   --holdout <list>    runs to predict, not fit (default: every run that is not cache, input, output or reasoning)
+  --fit <list>        runs to fit although not a weight arm (an A run: fits the within-turn miss weight)
   --sessions-dir      rollouts for runs without copies (default ~/.codex/sessions)
   --plan / --model    default from the manifests
   --boot N            bootstrap draws (default 400)
   --seed N            default 1
   --out <file>        default kits/codex/results/weights-<plan>-<model>.json
+
+misses options (no calls)
+  --days N            last N days (default ${MS.DEFAULT_DAYS})
+  --from / --to       dates instead of --days
+  --sessions-dir      default ~/.codex/sessions
+  --out <file>        default kits/codex/results/misses-<date>.json
+
+api-check options (spends API credit, about $0.30)
+  --max-usd N         stop past N dollars of reported usage at list prices (default ${AC.DEFAULT_MAX_USD})
+  --model / --effort  default ${DEFAULT_MODEL}, medium
+  --codex <path>      default codex
+  --out <file>        default kits/codex/results/api-check-<date>.json
 `;
 
 async function main() {
@@ -1370,6 +1618,8 @@ async function main() {
   if (cmd === "analyse" || cmd === "analyze") return analyseAndWrite(a);
   if (cmd === "compare") return cmdCompare(a);
   if (cmd === "weights") return cmdWeights(a);
+  if (cmd === "misses") return cmdMisses(a);
+  if (cmd === "api-check") return cmdApiCheck(a);
   fail(`unknown command ${cmd}\n${HELP}`);
 }
 

@@ -79,6 +79,7 @@ Model: <model id, or "default">
 2. Read kits/codex/README.md and follow it exactly. Do not edit the kit's files.
 3. Run the smoke check for my plan. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
+5. If I use Codex for coding, also run `misses` and show me its report link.
 Never print, log or store my keys.
 ```
 
@@ -221,9 +222,47 @@ The result is `kits/codex/results/weights-<plan>-<model>-pooled.json`.
 | `arm_impure`, `holdout_miss`, `windows_differ`, `weight_unidentified` | send the result as is |
 | `run_contaminated` | rerun that arm with a new `--tag` |
 
+`weights --fit plus-A1` fits the `within-turn miss` weight from run A. Without it the weight is held at 0 and flagged `miss_weight_held`; send the result as is. Every run in the result lists `misses` (tokens, API $, share of API $).
+
 To read rollouts straight from the sessions folder:
 
     node kits/codex/scripts/codex-quota.mjs analyse --dir ~/.codex/sessions --root ~/.cache/codex-quota-runs/plus-A1 --plan plus
+
+## Cache misses
+
+Uses no quota. Run:
+
+    node kits/codex/scripts/codex-quota.mjs misses
+
+It reads your Codex sessions from the last 30 days (`--days N`, or `--from 2026-11-01 --to 2026-11-30`), leaves out the kit's own runs, and prints the within-turn cache miss share overall, per model, per effort and per week. Open the link it prints and press Create.
+
+The report is `kits/codex/results/misses-<date>.json`. It holds counts, API $, shares, model and effort names and plan type only: no prompts, paths, session ids or account ids.
+
+| Message | Do |
+|---|---|
+| `no Codex sessions folder` | run `codex` once, or pass `--sessions-dir <folder>` |
+| `no Codex turns with turn ids in this period` | update the Codex CLI, use it, and run `misses` again |
+| `Open this link and attach …` | open the link and attach `misses-<date>.json` |
+
+## API billing check (needs API credit, about $0.30)
+
+Needs an OpenAI API key with credit. Close every other Codex session, then run:
+
+    OPENAI_API_KEY=sk-... node kits/codex/scripts/codex-quota.mjs api-check
+
+PowerShell: `$env:OPENAI_API_KEY="sk-..."; node kits/codex/scripts/codex-quota.mjs api-check`.
+
+It runs 5 arm-A tasks in a temporary Codex home logged in with the key (`CODEX_HOME=<temp>`, `codex login --with-api-key`); your own `~/.codex` login and sessions are not touched, and every other command keeps your ChatGPT login. It stops past `--max-usd` (default 1) and writes `kits/codex/results/api-check-<date>.json` (counts only). Open the link it prints and press Create.
+
+With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the organization's usage and costs for the run.
+
+| Message | Do |
+|---|---|
+| `set OPENAI_API_KEY` | set it to an API key with credit |
+| `not logged in with an API key` | update the Codex CLI and run `api-check` again |
+| `close these first` | close the listed Codex or pi processes |
+| `stopReason` `max_usd` | send the report as is |
+| `the rollouts carry a ChatGPT plan_type` | do not send the report; send the console output instead |
 
 ## When it fails
 
@@ -277,7 +316,7 @@ To read rollouts straight from the sessions folder:
 
 `analyse` also takes `--dir <folder of rollout-*.jsonl, searched recursively>` or `--from <ISO> --to <ISO>`, with `--root <dir>`, `--plan`, `--model`, `--effort`, `--out <file>`.
 
-`weights` takes `--runs <tags or folders>`, `--holdout <tags>` (default: every run that is not a token-weight arm), `--runs-dir <folders>`, `--sessions-dir <folder>` (default `~/.codex/sessions`), `--plan`, `--model`, `--boot` (400), `--seed` (1), `--out <file>`.
+`weights` takes `--runs <tags or folders>`, `--holdout <tags>` (default: every run that is not a token-weight arm), `--fit <tags>` (runs to fit that are not token-weight arms), `--runs-dir <folders>`, `--sessions-dir <folder>` (default `~/.codex/sessions`), `--plan`, `--model`, `--boot` (400), `--seed` (1), `--out <file>`.
 
 Refresh `kits/codex/prices.json` from the site data:
 
