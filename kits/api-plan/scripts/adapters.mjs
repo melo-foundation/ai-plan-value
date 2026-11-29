@@ -391,6 +391,7 @@ const UNIT = (window, unit, label) => ({ unit, capacity: null, monthFactor: mont
 export const ADAPTERS = {
   kimi: {
     id: "kimi",
+    defaultModel: "kimi-k3",
     provider: "Kimi",
     plans: ["Moderato", "Allegretto", "Allegro", "Plus", "Pro", "Max", "Ultra"],
     planTest: (p) => /^Kimi\b/.test(p),
@@ -408,6 +409,9 @@ export const ADAPTERS = {
   },
   glm: {
     id: "glm",
+    defaultModel: "glm-5.3",
+    // the site lists GLM models as glm-5-3; the API takes glm-5.3
+    apiModel: (m) => String(m).trim().toLowerCase().replace(/^glm-(\d+)[-.](\d+)(?=$|-)/, "glm-$1.$2"),
     provider: "GLM Coding (Z.ai)",
     plans: ["Lite", "Pro", "Max"],
     planTest: (p) => /^GLM Coding\b/.test(p),
@@ -433,6 +437,7 @@ export const ADAPTERS = {
   },
   minimax: {
     id: "minimax",
+    defaultModel: "MiniMax-M3",
     provider: "MiniMax",
     plans: ["M Plan Go / Explore / Build", "Token Plan Plus / Max / Ultra"],
     planTest: (p) => /^MiniMax\b/.test(p),
@@ -457,6 +462,7 @@ export const ADAPTERS = {
   },
   bailian: {
     id: "bailian",
+    defaultModel: "qwen4-max",
     provider: "阿里云百炼 / Qwen Token Plan",
     plans: ["Lite", "Essential", "Standard", "Pro", "Qwen Token Plan Standard (intl)"],
     planTest: (p) => /阿里云百炼|^Qwen Token Plan\b/.test(p),
@@ -480,6 +486,7 @@ export const ADAPTERS = {
   },
   deeprelay: {
     id: "deeprelay",
+    defaultModel: "deepseek-v4.1-flash-1017",
     provider: "DeepRelay",
     plans: ["Base", "Plus"],
     planTest: (p) => /^DeepRelay\b/.test(p),
@@ -504,6 +511,7 @@ export const ADAPTERS = {
   },
   ollama: {
     id: "ollama",
+    defaultModel: "glm-5.3",
     provider: "Ollama Cloud",
     plans: ["Pro", "Max"],
     planTest: (p) => /^Ollama\b/.test(p),
@@ -526,6 +534,7 @@ export const ADAPTERS = {
   },
   step: {
     id: "step",
+    defaultModel: "step-5-preview",
     provider: "StepFun Step Plan",
     plans: ["Mini", "Plus", "Pro", "Max"],
     planTest: (p) => /^Step Plan\b/.test(p),
@@ -546,6 +555,7 @@ export const ADAPTERS = {
   },
   mimo: {
     id: "mimo",
+    defaultModel: "mimo-v2.6-pro",
     provider: "Xiaomi MiMo Token Plan",
     plans: ["Lite", "Standard", "Pro", "Max"],
     planTest: (p) => /^MiMo\b/.test(p),
@@ -569,6 +579,7 @@ export const ADAPTERS = {
   },
   opencode: {
     id: "opencode",
+    defaultModel: "glm-5.3",
     provider: "OpenCode Go",
     plans: ["Go", "Go Plus", "Go Teams"],
     planTest: (p) => /^OpenCode Go\b/.test(p),
@@ -595,6 +606,7 @@ export const ADAPTERS = {
   },
   opendesign: {
     id: "opendesign",
+    defaultModel: "minimax-m3.1-flash",
     provider: "OpenDesign Go",
     plans: ["Go", "Go Plus", "Go Pro", "Go Max"],
     planTest: (p) => /^OpenDesign Go\b/.test(p),
@@ -623,6 +635,9 @@ export const ADAPTERS = {
 };
 
 export const adapterFor = (id) => ADAPTERS[String(id || "").toLowerCase()] || null;
+
+/** --model in the form the provider's API takes (GLM: glm-5-3 and glm-5.3 both → glm-5.3); other adapters keep it as typed. */
+export const apiModelOf = (adapter, model) => (model == null ? null : adapter?.apiModel ? adapter.apiModel(model) : String(model));
 
 /** Peak / mixed / Day variants share one plan record. */
 const planGroup = (plan) => String(plan || "").replace(/\s*\((peak|mixed|Day)\)$/, "");

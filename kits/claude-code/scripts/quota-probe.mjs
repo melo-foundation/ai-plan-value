@@ -86,6 +86,14 @@ const PARITY_GUESS = {
   team: { interactive: { "5h": 0.62, "7d": 4.8 }, sdk: { "5h": 0.28, "7d": 3.4 } },
 };
 const PLAN_PRICE = { pro: 20, max: 100, ultra: 200, team: null };
+/** Plans whose meter has no 5-hour bar (data/kit-checks/2026-11-28-claude-code-ultra.json: Ultra reports the 7-day bar only). */
+export const NO_5H_PLANS = new Set(["ultra"]);
+/** Requests with the other bar reported but not the bar under test before the run stops: the account has no such bar. */
+const MISSING_BAR_REQUESTS = 3;
+/** Refusal for a 5h run on a plan without a 5h bar, else null. */
+export function barRefusal(plan, bar) {
+  return bar === "5h" && NO_5H_PLANS.has(plan) ? `Claude ${plan[0].toUpperCase()}${plan.slice(1)} has no 5h bar: run --bar 7d (Full is not available on this plan)` : null;
+}
 // Current Claude plans are Pro, Max ($100) and Ultra ($200). Older names map onto them.
 const PLAN_ALIASES = { max_5x: "max", max_20x: "ultra" };
 const normPlan = (p) => PLAN_ALIASES[p] || p;
@@ -382,7 +390,11 @@ class DryRunBackend {
     const resolution = Number(opts["sim-resolution"] || 1);
     this.m5 = QW.simMeter({ rand: this.rand, parity: g["5h"], price, start: 20 + this.rand(), resolution });
     this.m7 = QW.simMeter({ rand: this.rand, parity: g["7d"], price, start: 30 + this.rand(), resolution });
-    this.t = Date.parse("2026-11-02T00:00:00Z");
+    this.t = Date.now();
+    this.resets5h = new Date(this.t + 3 * 3600e3).toISOString();
+    this.resets7d = new Date(this.t + 4 * 86400e3).toISOString();
+    const bars = String(opts["sim-bars"] || (NO_5H_PLANS.has(opts.plan) ? "7d" : "5h,7d")).split(",");
+    this.has5h = bars.includes("5h");
     this.mult = 1;
     this.kind = "simulated";
   }
@@ -398,7 +410,7 @@ class DryRunBackend {
   }
   readings() {
     const r = (m) => Math.round(m.read() * 1e4) / 1e4;
-    return { "5h": { used_pct: r(this.m5), resets_at: "2026-11-02T05:00:00.000Z" }, "7d": { used_pct: r(this.m7), resets_at: "2026-11-08T00:00:00.000Z" } };
+    return { "5h": this.has5h ? { used_pct: r(this.m5), resets_at: this.resets5h } : null, "7d": { used_pct: r(this.m7), resets_at: this.resets7d } };
   }
   async send(arm, prompt) {
     const tok = Math.round(prompt.text.length / 3.6);
@@ -685,7 +697,8 @@ class InteractiveBackend {
       log(`  wait ${minutes} min without using the account anywhere…`);
       await sleep(minutes * 60 * 1000);
       const b = await askReadings("now (after the wait)");
-      return { ticks: Math.max(0, b["5h"] - a["5h"]) + Math.max(0, b["7d"] - a["7d"]), method: "manual" };
+      const d = (bar) => (Number.isFinite(a[bar]) && Number.isFinite(b[bar]) ? Math.max(0, b[bar] - a[bar]) : 0);
+      return { ticks: d("5h") + d("7d"), method: "manual" };
     }
     log(`  idle baseline: ${minutes} min, meter from /api/oauth/usage…`);
     await sleep(minutes * 60 * 1000);
@@ -748,10 +761,12 @@ class InteractiveBackend {
 
 async function askReadings(when) {
   for (;;) {
-    const a = await ask(`  Run /usage in Claude Code and type the two bars ${when} as "<5h%> <weekly%>" (e.g. 37 12): `);
+    const a = await ask(`  Run /usage in Claude Code and type the bars ${when} as "<5h%> <weekly%>" (e.g. 37 12), or "<weekly%>" when there is no 5h bar: `);
     const m = /^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$/.exec(a);
     if (m) return { "5h": Number(m[1]), "7d": Number(m[2]) };
-    log("  format: two numbers separated by a space");
+    const w = /^(\d+(?:\.\d+)?)$/.exec(a);
+    if (w) return { "5h": NaN, "7d": Number(w[1]) };
+    log("  format: two numbers separated by a space, or one weekly number");
   }
 }
 
@@ -835,7 +850,7 @@ export async function runProbe(opts) {
   const dry = Boolean(opts["dry-run"]);
   const bar = opts.bar;
   const otherBar = bar === "5h" ? "7d" : "5h";
-  const date = (dry ? "2026-11-02" : nowIso()).slice(0, 10);
+  const date = nowIso().slice(0, 10);
   const submitter = String(opts.submitter || "anonymous").replace(/[^A-Za-z0-9_.-]/g, "-");
   const sessionN = opts["session-n"] != null ? Number(opts["session-n"]) : null;
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "quota-probe-"));
@@ -958,6 +973,7 @@ export async function runProbe(opts) {
     let corpusAt = null;
     let armRule = null;
     const ruleMode = !unanchored && !fixedPoints;
+    let missingBar = 0;
     while ((unanchored ? reqCount < targetReqs : fixedPoints ? tracker.anchors < opts.points + 1 : true) && reqCount < MAX_REQUESTS_PER_ARM) {
       // stop / wait conditions on the last readings
       const mb = lastMeters[bar];
@@ -996,6 +1012,13 @@ export async function runProbe(opts) {
       const usd = usdOf(req);
       armUsd += usd;
       const m = res.meters?.[bar];
+      if (!unanchored && !m && res.meters?.[otherBar]) {
+        if (++missingBar >= MISSING_BAR_REQUESTS) {
+          stopReason = `no ${bar} bar on this account: the meter reports only the ${otherBar} bar; run --bar ${otherBar}`;
+          log(`  ${stopReason}`);
+          break outer;
+        }
+      } else missingBar = 0;
       if (!unanchored && m) {
         if (armStartResets == null) armStartResets = m.resets_at;
         if (m.resets_at !== armStartResets) {
@@ -1227,6 +1250,7 @@ run options
   --dry-run      simulated meter and usage; no API calls, no credentials; writes to --out or the OS temp dir
   --out          output directory for --dry-run
   --sim-resolution  simulated meter step for --dry-run: 1 (default, whole %) or 0.01
+  --sim-bars     bars of the simulated meter for --dry-run: 5h,7d (default) | 7d (default on ultra)
 `;
 
 async function main() {
@@ -1257,7 +1281,7 @@ async function main() {
     if (a.oauth) {
       const o = await readOauthUsage();
       if (o.ok) {
-        for (const b of ["5h", "7d"]) log(`${b} bar ${o[b]?.used_pct ?? "—"}% · resets ${o[b]?.resets_at ?? "—"}`);
+        for (const b of ["5h", "7d"]) log(o[b] ? `${b} bar ${o[b].used_pct}% · resets ${o[b].resets_at ?? "—"}` : `${b} bar none`);
       } else log(`OAuth usage: ${o.error}`);
     }
     if (a.ping) {
@@ -1269,7 +1293,7 @@ async function main() {
       } finally {
         fs.rmSync(pingDir, { recursive: true, force: true });
       }
-      for (const b of ["5h", "7d"]) log(`${b} bar (rate_limit_event) ${r.meters[b]?.used_pct ?? "—"}% · resets ${r.meters[b]?.resets_at ?? "—"}`);
+      for (const b of ["5h", "7d"]) log(r.meters[b] ? `${b} bar (rate_limit_event) ${r.meters[b].used_pct}% · resets ${r.meters[b].resets_at ?? "—"}` : `${b} bar (rate_limit_event) none`);
       log(`entrypoint ${r.entrypoint || "—"}`);
     }
     log("Plan: read it from /usage or your account page; pass it as --plan.");
@@ -1305,6 +1329,9 @@ async function main() {
   if (a["sim-resolution"] != null && !a["dry-run"]) fail("--sim-resolution needs --dry-run");
   if (a["sim-resolution"] != null && !(Number(a["sim-resolution"]) > 0 && Number(a["sim-resolution"]) <= 1)) fail("--sim-resolution: 1 (whole-% meter) or a decimal step such as 0.01");
   if (!PARITY_GUESS[opts.plan]) fail(`unknown plan ${opts.plan}`);
+  if (barRefusal(opts.plan, bar)) fail(barRefusal(opts.plan, bar));
+  if (a["sim-bars"] != null && !a["dry-run"]) fail("--sim-bars needs --dry-run");
+  if (a["sim-bars"] != null && !["5h,7d", "7d"].includes(String(a["sim-bars"]))) fail("--sim-bars: 5h,7d or 7d");
   if (!a["dry-run"]) checkEnv(opts);
   await runProbe(opts);
 }

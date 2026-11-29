@@ -2540,6 +2540,46 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
     "Never print, log or store my keys.",
   ]) assert.ok(ref.includes(want), `prompt block lacks: ${want}`);
   assert.ok(!/a little longer/.test(ref), "prompt block says \"a little longer\" without saying than what");
+  // step 5 works on a page that gives no time ("Time unknown until the first real run")
+  assert.ok(!ref.includes("the page gives the times"), "step 5 still says every page gives the times");
+  assert.ok(ref.includes("It can take hours; if the page gives no time, plan for several hours."), "step 5 has no rule for a page without a time");
+  // the model rule: Most needed's model when the kit lists it, else the kit's default
+  assert.ok(ref.includes("If my model is \"default\", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model."), "prompt block has no model rule");
+  const idx = fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8");
+  assert.match(idx, /\[Most needed\]\(NEEDED\.md\): .* Measure that model if your kit's page lists it; otherwise measure the kit's default model\./);
+  assert.match(fs.readFileSync(path.join(ROOT, "kits/NEEDED.md"), "utf8"), /measure the model in \*\*Measure first\*\* if the kit's page lists it \(otherwise the kit's default model\)/);
+});
+
+test("Kit pages: Claude Code, API plan and Antigravity give the newcomer's missing commands, values and failures", () => {
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  // Claude Code
+  const cc = read("kits/claude-code/README.md");
+  const where = cc.slice(cc.indexOf("### Where to run"), cc.indexOf("### Set up"));
+  assert.match(where, /`probe` runs with `CLAUDE_CODE_ENTRYPOINT` set/);
+  assert.match(where, /`probe --oauth` reads both bars from `api\.anthropic\.com\/api\/oauth\/usage`: no model call, no quota\./);
+  assert.match(where, /`probe --ping` sends one one-word prompt to `claude-haiku-5-5` through `claude -p`: it uses a little quota\./);
+  assert.match(cc, /Before the weekly run, read the 7d reset time `probe --oauth` prints and start with at least a day left before it\./);
+  assert.match(cc, /On a plan with a 5h bar, a weekly run pauses when the 5h bar reaches 85%/);
+  assert.match(cc, /^Standard: .*at most 10% of the weekly bar, up to 12% when every arm runs on to its next tick\.$/m);
+  assert.match(cc, /^Full: .*Ultra has no 5h bar: on Ultra run Standard only\.$/m);
+  for (const l of cc.split("\n").filter((x) => /quota-probe\.mjs (run --model|record-holdout)/.test(x))) assert.match(l, /--submitter <your GitHub login>/, l);
+  assert.match(cc, /\| `Claude Ultra has no 5h bar` \| run `--bar 7d` \|/);
+  // API plan
+  const api = read("kits/api-plan/README.md");
+  const smokeCmd = 'api-plan.mjs smoke --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)"';
+  assert.ok(api.includes(smokeCmd) && read("kits/README.md").includes(smokeCmd), "smoke commands lack --plan");
+  assert.ok(!/at each `used:` prompt/.test(api) && api.includes("at each `% used:` prompt (two); an automatic meter asks for none."));
+  assert.match(api, /`Setup failed at key`/);
+  assert.match(api, /`\(peak\)` is the site's value for calls in GLM's peak hours, `\(mixed\)` the value between peak and off-peak\. Pick `\(peak\)` when the whole run falls in peak hours, else `\(mixed\)`\./);
+  assert.match(api, /Add up to 5 h to the estimate's time per pause when a 5-hour or session window fills\./);
+  assert.match(api, /^\| `--provider` \| Plans \| Key variable \| Default `--model` \|/m);
+  // Antigravity
+  const agy = read("kits/harness/antigravity.md");
+  assert.ok(agy.includes("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0") && agy.includes("| sudo tee /etc/sysctl.d/60-userns.conf"), "no user-namespace commands");
+  assert.match(agy, /asks Google's usage service: no model call, no quota/);
+  assert.match(agy, /Start with at least a day left before the weekly reset `check` prints/);
+  assert.ok(!agy.includes("refreshed every 5 hours up to it"));
+  assert.match(agy, /Time unknown until the first real run\./);
 });
 
 test("kits/README.md: every kit row states what Standard uses at most, in the column the stop line points to", () => {

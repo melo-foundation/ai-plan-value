@@ -310,3 +310,33 @@ test("workload is fixed: same tag, same prompts; unique prompts differ by tag; 2
 test("redact replaces registered keys only", () => {
   assert.equal(redact("nothing here"), "nothing here");
 });
+
+test("model ids: GLM takes glm-5-3, glm-5.3 and GLM-5.3 as glm-5.3; other adapters keep --model as typed; every adapter has a priced default", async () => {
+  const { apiModelOf } = await import("../scripts/adapters.mjs");
+  const { siteModelId, priceFromSite } = await import("../scripts/site.mjs");
+  const glm = ADAPTERS.glm;
+  for (const m of ["glm-5-3", "glm-5.3", "GLM-5.3"]) assert.equal(apiModelOf(glm, m), "glm-5.3", m);
+  assert.equal(apiModelOf(glm, "glm-5-3-flash"), "glm-5.3-flash");
+  assert.equal(apiModelOf(glm, "glm-5.3-flash"), "glm-5.3-flash");
+  assert.equal(apiModelOf(ADAPTERS.minimax, "MiniMax-M3"), "MiniMax-M3");
+  const site = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "..", "public", "data", "combined.json"), "utf8"));
+  for (const ad of Object.values(ADAPTERS)) {
+    assert.ok(ad.defaultModel, `${ad.id}: no defaultModel`);
+    assert.ok(priceFromSite(site, siteModelId(ad.defaultModel)), `${ad.id}: default ${ad.defaultModel} has no site price`);
+  }
+});
+
+test("plans prints the --model form and the peak / mixed line; estimate adds the 5-hour pause line", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const SCRIPT = path.join(here, "..", "scripts", "api-plan.mjs");
+  const p = spawnSync(process.execPath, [SCRIPT, "plans", "--provider", "glm"], { encoding: "utf8" });
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /--model: glm-5\.3, glm-5\.3-flash/);
+  assert.ok(!/models: glm-5-3/.test(p.stdout));
+  assert.match(p.stdout, /^default --model glm-5\.3$/m);
+  assert.match(p.stdout, /^\(peak\): the site's value for calls in GLM's peak hours; \(mixed\): the value between peak and off-peak\. Pick \(peak\) when the whole run falls in peak hours, else \(mixed\)\.$/m);
+  const k = spawnSync(process.execPath, [SCRIPT, "plans", "--provider", "kimi"], { encoding: "utf8" });
+  assert.ok(!/\(peak\):/.test(k.stdout), "no peak line without peak plans");
+  const e = spawnSync(process.execPath, [SCRIPT, "estimate"], { encoding: "utf8" });
+  assert.match(e.stdout, /^Time: plus up to 5 h per pause when a 5-hour or session window fills\.$/m);
+});

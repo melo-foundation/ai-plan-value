@@ -290,6 +290,7 @@ export function issueUrl(r, { limit = URL_LIMIT } = {}) {
 /** kits/status.json, or KIT_STATUS_PATH (tests). */
 const STATUS_FILE = () => process.env.KIT_STATUS_PATH || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "status.json");
 export const ALREADY_TESTED = "This plan is already tested; no need to send the report.";
+export const SETUP_FAILED = (id) => `Setup failed at ${id}: fix it as the line above says and run smoke again; no report to send.`;
 
 /** True when kits/status.json lists kit / id as tested; false when it lists it untested, has no such entry, or cannot be read. */
 export function isTestedAdapter(kit, id, file = STATUS_FILE()) {
@@ -303,9 +304,10 @@ export function isTestedAdapter(kit, id, file = STATUS_FILE()) {
 /**
  * Summary lines, the report file and the issue link. The link is printed only when
  * kits/status.json does not list the adapter (statusId: the Codex plan id, else the adapter) as
- * tested; a tested one gets ALREADY_TESTED instead and url null.
+ * tested; a tested one gets ALREADY_TESTED instead and url null. A failed step listed in `setup`
+ * (the API plan kit: key, endpoint) gets SETUP_FAILED and no link.
  */
-export function printReport(report, file, log = console.log, { statusId = report.adapter } = {}) {
+export function printReport(report, file, log = console.log, { statusId = report.adapter, setup = [] } = {}) {
   // the Codex kit's adapter is "codex": one name, not "codex · codex"
   const who = report.adapter && report.adapter !== report.kit ? `${report.kit} · ${report.adapter}` : report.kit;
   log(`\nsmoke · ${who}${report.plan ? ` · ${report.plan}` : ""}${report.model ? ` · ${report.model}` : ""} · ${report.result}`);
@@ -314,6 +316,12 @@ export function printReport(report, file, log = console.log, { statusId = report
   if (report.fields.meter.length) log(`  meter fields  ${report.fields.meter.join(", ")}`);
   if (report.flags?.length) log(`  flags         ${report.flags.join(", ")}`);
   log(`\nwrote ${file}`);
+  // a setup step (key, endpoint) that failed is fixed locally: a report of it tells the kit nothing
+  const setupFail = report.steps.find((s) => setup.includes(s.id) && s.status === "fail");
+  if (setupFail) {
+    log(`\n${SETUP_FAILED(setupFail.id)}`);
+    return { url: null, attach: false, setup: setupFail.id };
+  }
   if (statusId && isTestedAdapter(report.kit, statusId)) {
     log(`\n${ALREADY_TESTED}`);
     return { url: null, attach: false };

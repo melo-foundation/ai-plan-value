@@ -32,10 +32,10 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -49,10 +49,10 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -63,14 +63,14 @@ Run the smoke check first; it uses one short prompt and one tiny tool task (the 
 |---|---|---|
 | Codex | `node kits/codex/scripts/codex-quota.mjs smoke --plan plus` | `kits/codex/results/smoke-codex-<date>.json` |
 | Harness | `node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok"` | `kits/harness/results/smoke-<harness>-<date>.json` |
-| API plan | `node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3` | `kits/api-plan/results/smoke-<provider>-<date>.json` |
+| API plan | `node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)"` | `kits/api-plan/results/smoke-<provider>-<date>.json` |
 | Claude Code | `node kits/claude-code/scripts/quota-probe.mjs probe --ping` | none: it prints the meters it read |
 
 On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` If it says the link is too long, open a [Kit check](https://github.com/melo-foundation/ai-plan-value/issues/new?template=kit-check.yml) issue and attach the report file from the table.
 
 Claude Code: on a plan `kits/status.json` lists as untested, send the meters `probe --ping` prints in a [Kit check](https://github.com/melo-foundation/ai-plan-value/issues/new?template=kit-check.yml) issue.
 
-[Most needed](NEEDED.md): plans ranked by need for a measurement, with the model to measure first.
+[Most needed](NEEDED.md): plans ranked by need for a measurement, with the model to measure first. Measure that model if your kit's page lists it; otherwise measure the kit's default model.
 
 [Methods](METHODS.md): where each plan's usage meter is and how a kit reads it.
 
@@ -78,7 +78,7 @@ Every kit stops at ±10% precision over whole task [cycles](#glossary), or at th
 
 | Plans | Tool | Usage reading | Standard uses, at most | Status |
 |---|---|---|---|---|
-| Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | 10% of the weekly bar | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
+| Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | 10% of the weekly bar (12% when every arm runs on to its next tick) | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
 | ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | 10% of the weekly limit, and about 65% of one 5-hour limit | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
 | Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/antigravity.md) | automatic | 10% of the weekly limit | Untested |
 | SuperGrok, X Plus, X Ultra | [Grok Build](harness/grok.md) | typed in¹ | 10% of the weekly limit | Untested |

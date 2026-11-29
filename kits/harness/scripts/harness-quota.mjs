@@ -148,6 +148,9 @@ function harnessVersion(ad, bin, a) {
 // check, plans
 // ---------------------------------------------------------------------------------------------
 
+/** Seconds `check` waits for an automatic meter read (a run waits --meter-timeout-s, default 90). */
+const CHECK_METER_TIMEOUT_S = 30;
+
 async function cmdCheck(a) {
   const s = setup(a, { needPlan: false });
   const { ad, bin } = s;
@@ -167,12 +170,16 @@ async function cmdCheck(a) {
   if (auto) {
     if (!ad.meter.auto) warn.push(`${ad.name} has no automatic meter`);
     else if (v) {
+      // check waits less than a run for the meter (CHECK_METER_TIMEOUT_S; --meter-timeout-s overrides)
+      const timeoutS = Number(a["meter-timeout-s"] ?? CHECK_METER_TIMEOUT_S);
+      log(`reading the meter${ad.meter.auto.via ? ` via ${ad.meter.auto.via}` : ""} (up to ${timeoutS} s)…`);
       try {
-        const r = await ad.meter.auto.read({ bin, model: s.model, dir: os.tmpdir(), timeoutMs: 90000, window: s.window, a, inputs: s.inputs });
+        const r = await ad.meter.auto.read({ bin, model: s.model, dir: os.tmpdir(), timeoutMs: timeoutS * 1000, window: s.window, a, inputs: s.inputs });
         log(`meter reading ${r.pct}%${r.resetsAt ? ` · resets ${new Date(r.resetsAt * 1000).toLocaleString()}` : ""}${r.plan ? ` · plan ${r.plan}` : ""}`);
         if (s.plan && r.plan && r.plan !== s.plan) warn.push(`meter reports ${r.plan}, not ${s.plan}`);
       } catch (e) {
-        warn.push(`auto meter failed: ${redact(e.message)}; run with --manual`);
+        const msg = redact(e.message);
+        warn.push(/timed out/.test(msg) ? `meter unreachable: ${msg}; run with --manual` : `auto meter failed: ${msg}; run with --manual`);
       }
     }
   }

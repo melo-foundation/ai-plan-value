@@ -12,7 +12,8 @@
  *      100% left), FAKE_USAGE_FAIL=1 (/usage exits 1, with a token-like string on stderr),
  *      FAKE_TIER (plan_tier, default "Google AI Pro"), FAKE_LEAK (put in /usage JSON and task
  *      output as an account email would be), FAKE_NO_STEP_USAGE=1 (result usage only),
- *      FAKE_INCLUSIVE=1 (input_tokens includes cache_read_tokens).
+ *      FAKE_INCLUSIVE=1 (input_tokens includes cache_read_tokens), FAKE_USAGE_HANG=1 (/usage never
+ *      answers).
  */
 
 import fs from "node:fs";
@@ -35,6 +36,11 @@ if (prompt == null) process.exit(1);
 
 if (prompt === "/usage") {
   if (opt("--output-format") !== "json") process.exit(1);
+  if (process.env.FAKE_USAGE_HANG === "1") {
+    // the meter cannot be reached: hang until killed (the kit's timeout sends SIGTERM to this child)
+    setInterval(() => {}, 1000);
+    await new Promise(() => {});
+  }
   if (process.env.FAKE_USAGE_FAIL === "1") {
     process.stderr.write("quota refresh failed: token ya29.USAGESECRETabcdef0123456789 rejected\n");
     process.exit(1);

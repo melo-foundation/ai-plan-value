@@ -222,12 +222,13 @@ test("rejected key → fails; the echoed key appears nowhere", async () => {
   }
 });
 
-test("unknown meter shape and another model → partly; manual reading asked as a fallback", async () => {
+test("unknown meter shape and another model → partly; no typed reading asked: the automatic meter has no silent fallback", async () => {
   const fake = await startFake({ kind: "glm", shape: "bad", model: "glm-4.9-air", beta: { weekly: 0.06, "5h": 0.03 }, start: { weekly: 1, "5h": 1 } });
   const dir = scratch();
   try {
     const r = await smoke(["--provider", "glm", "--model", "glm-5.3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`], { env: { ZAI_API_KEY: KEY }, dir, answers: ["12%"] });
     assert.equal(r.code, 0, allOut(r));
+    assert.ok(!r.stdout.includes("used: "), "a typed reading was asked");
     const rep = reportOf(dir, "glm");
     assert.equal(rep.result, "partly");
     const s = byId(rep);
@@ -235,26 +236,94 @@ test("unknown meter shape and another model → partly; manual reading asked as 
     assert.match(s["meter-auto"].reason, /unexpected response/);
     assert.equal(s.model.status, "fail");
     assert.match(s.model.reason, /response says glm-4\.9-air/);
-    assert.equal(s["meter-manual"].status, "pass");
+    assert.equal(s["meter-manual"].status, "skipped");
+    assert.match(s["meter-manual"].reason, /rerun smoke with --manual/);
+    assert.equal(s["meter-moved"].status, "skipped");
     assertReport(rep, { secrets: [KEY, LEAK], root: dir });
+    // a failure after setup still prints the link
+    assertIssueUrl(r.stdout, rep);
   } finally {
     await fake.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("no key → fails at key; no call made; no reading typed is skipped", async () => {
+test("automatic meter unreachable → meter-auto fails, no typed reading; --manual asks for the two readings", async () => {
+  const fake = await startFake({ kind: "glm", beta: { weekly: 0.06, "5h": 0.03 }, start: { weekly: 20, "5h": 4 } });
+  const dir = scratch();
+  try {
+    const args = ["--provider", "glm", "--model", "glm-5.3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", "http://127.0.0.1:9/unreachable"];
+    const r = await smoke(args, { env: { ZAI_API_KEY: KEY }, dir, answers: ["12%", "12%"] });
+    assert.ok(!r.stdout.includes("used: "), "a typed reading was asked");
+    const s = byId(reportOf(dir, "glm"));
+    assert.equal(s["meter-auto"].status, "fail");
+    assert.equal(s["meter-manual"].status, "skipped");
+    const m = await smoke([...args, "--manual"], { env: { ZAI_API_KEY: KEY }, dir, answers: ["12%", "12%"] });
+    assert.equal(m.stdout.split("% used: ").length - 1, 2, "--manual: two typed readings");
+    const sm = byId(reportOf(dir, "glm"));
+    assert.equal(sm["meter-manual"].status, "pass");
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("no key → fails at key; no call made, no typed-reading prompt, no issue link", async () => {
   const fake = await startFake({ kind: "glm", beta: { weekly: 0.06 }, start: { weekly: 1 } });
   const dir = scratch();
   try {
-    const r = await smoke(["--provider", "glm", "--model", "glm-5.3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`], { env: { ZAI_API_KEY: "" }, dir });
+    const r = await smoke(["--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`], { env: { ZAI_API_KEY: "" }, dir, answers: ["12%", "12%"] });
     assert.equal(r.code, 1);
+    assert.ok(!r.stdout.includes("used: "), "a typed reading was asked");
+    assert.ok(!r.stdout.includes("/issues/new?"), "an issue link was printed");
+    assert.match(r.stdout, /Setup failed at key: fix it as the line above says and run smoke again; no report to send\./);
     const rep = reportOf(dir, "glm");
+    assert.equal(rep.result, "fails");
     const s = byId(rep);
     assert.equal(s.key.status, "fail");
+    assert.match(s.key.reason, /set ZAI_API_KEY/);
     assert.equal(s.prompt.status, "skipped");
-    assert.equal(s["meter-manual"].status, "skipped");
+    for (const id of ["meter-auto", "meter-manual", "meter-moved"]) assert.match(s[id].reason, /setup failed at key/, id);
     assert.equal((await fake.get("/__requests")).length, 0);
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("no network → fails at endpoint; no meter read, no typed-reading prompt, no issue link", async () => {
+  const dir = scratch();
+  try {
+    const r = await smoke(["--provider", "glm", "--model", "glm-5.3", "--base-url", "http://127.0.0.1:9/api/coding/paas/v4", "--meter-url", "http://127.0.0.1:9/meter"], { env: { ZAI_API_KEY: KEY }, dir, answers: ["12%"] });
+    assert.equal(r.code, 1);
+    assert.ok(!r.stdout.includes("used: "), "a typed reading was asked");
+    assert.ok(!r.stdout.includes("/issues/new?"), "an issue link was printed");
+    assert.match(r.stdout, /Setup failed at endpoint/);
+    const s = byId(reportOf(dir, "glm"));
+    assert.equal(s.endpoint.status, "fail");
+    assert.match(s.endpoint.reason, /no response from .*check the network/);
+    assert.equal(s["meter-auto"].status, "skipped");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("smoke takes --plan and --model in the site's form (glm-5-3 → glm-5.3); without --model it uses the provider's default", async () => {
+  const fake = await startFake({ kind: "glm", beta: { weekly: 0.06, "5h": 0.03 }, start: { weekly: 20, "5h": 4 } });
+  const dir = scratch();
+  try {
+    const base = ["--provider", "glm", "--plan", "GLM Coding Pro ¥538 (peak)", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`];
+    const r = await smoke([...base, "--model", "glm-5-3"], { env: { ZAI_API_KEY: KEY }, dir });
+    assert.equal(r.code, 0, allOut(r));
+    const rep = reportOf(dir, "glm");
+    assert.equal(rep.plan, "GLM Coding Pro ¥538 (peak)");
+    assert.equal(rep.model, "glm-5.3");
+    assert.equal(byId(rep).model.status, "pass", JSON.stringify(byId(rep).model));
+    const d = await smoke(base, { env: { ZAI_API_KEY: KEY }, dir });
+    assert.equal(d.code, 0, allOut(d));
+    assert.equal(reportOf(dir, "glm").model, "glm-5.3");
+    const models = (await fake.get("/__requests")).filter((x) => x.method === "POST").map((x) => x.model);
+    assert.ok(models.length === 4 && models.every((m) => m === "glm-5.3"), models.join(","));
   } finally {
     await fake.stop();
     fs.rmSync(dir, { recursive: true, force: true });

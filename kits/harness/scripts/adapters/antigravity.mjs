@@ -163,6 +163,18 @@ export function readingFromBuckets(buckets, { model, window, tier = null }) {
   return r;
 }
 
+/**
+ * The sysctl setting that turns unprivileged user namespaces back on, or null when they are on.
+ * rd(file) reads a file under /proc (null when missing). Ubuntu 23.10+: AppArmor restriction;
+ * Debian and older kernels: unprivileged_userns_clone; any kernel: max_user_namespaces 0.
+ */
+export function usernsFix(rd) {
+  if (rd("sys/kernel/apparmor_restrict_unprivileged_userns") === "1") return "kernel.apparmor_restrict_unprivileged_userns=0";
+  if (rd("sys/kernel/unprivileged_userns_clone") === "0") return "kernel.unprivileged_userns_clone=1";
+  if (rd("sys/user/max_user_namespaces") === "0") return "user.max_user_namespaces=10000";
+  return null;
+}
+
 /** `agy -p "/usage" --output-format json` → parsed JSON payload. Rejects with a one-line reason. */
 export function usageViaCli({ bin, dir = os.tmpdir(), timeoutMs = 90000 }) {
   return new Promise((resolve, reject) => {
@@ -276,7 +288,8 @@ export default {
           return null;
         }
       };
-      if (rd("sys/kernel/unprivileged_userns_clone") === "0" || rd("sys/kernel/apparmor_restrict_unprivileged_userns") === "1" || rd("sys/user/max_user_namespaces") === "0") w.push("unprivileged user namespaces are off: the Antigravity terminal sandbox cannot run (sysctl kernel.apparmor_restrict_unprivileged_userns=0 or kernel.unprivileged_userns_clone=1)");
+      const fix = usernsFix(rd);
+      if (fix) w.push(`unprivileged user namespaces are off: the Antigravity terminal sandbox cannot run; run: sudo sysctl -w ${fix}; to keep it after a reboot: echo '${fix}' | sudo tee /etc/sysctl.d/60-userns.conf`);
     }
     return w;
   },
@@ -325,6 +338,8 @@ export default {
     },
     auto: {
       route: "agy -p /usage --output-format json (undocumented fields); local language server RetrieveUserQuotaSummary as fallback (undocumented)",
+      // what check names before the read: agy asks Google's usage service (no model call, no quota)
+      via: "agy -p /usage",
       stuck: { hint: "the quota answer may be stuck at 100% left (google-antigravity/antigravity-cli issue 387)" },
       async read({ bin, model, dir, timeoutMs, window, a = {} }) {
         let cliErr;

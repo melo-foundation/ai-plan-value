@@ -8,8 +8,20 @@
 
 ## Install and log in
 
-1. `curl -fsSL https://antigravity.google/cli/install.sh | bash`. Linux: turn on unprivileged user namespaces.
-2. Run `agy` and sign in with the Google account that holds the plan.
+1. `curl -fsSL https://antigravity.google/cli/install.sh | bash`.
+2. Linux: turn on unprivileged user namespaces with the command `check` prints, e.g. on Ubuntu:
+
+       sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+   To keep it after a reboot:
+
+       echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-userns.conf
+
+   Debian and older kernels: `kernel.unprivileged_userns_clone=1` in both commands.
+3. Run `agy` and sign in with the Google account that holds the plan.
+4. Check the setup; `check` reads the meter through `agy -p /usage`, which asks Google's usage service: no model call, no quota.
+
+       node kits/harness/scripts/harness-quota.mjs check --harness antigravity --plan "Google AI Pro"
 
 ## Smoke check
 
@@ -19,7 +31,9 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro"
 
-Standard uses at most 10% of the weekly meter; Full, twice that.
+Standard uses at most 10% of the weekly meter; Full, twice that. Time unknown until the first real run.
+
+Start with at least a day left before the weekly reset `check` prints (`resets …`). The 5-hour limit refills every 5 hours on its own and does not end the run.
 
 Close the Antigravity app and every other `agy` session until the run ends.
 
@@ -41,7 +55,7 @@ None.
 
 ## Meter
 
-Unit: % of the weekly Gemini Models limit. One weekly limit per pool (Gemini Models; Claude and GPT models), refreshed every 5 hours up to it. The subsidy uses weekly × 4. The 5-hour limit is read and reported in the result.
+Unit: % of the weekly Gemini Models limit. Each pool (Gemini Models; Claude and GPT models) has a weekly limit and a 5-hour limit that refills every 5 hours. The subsidy uses weekly × 4. The 5-hour limit is read and reported in the result.
 
 Automatic (default):
 
@@ -68,4 +82,5 @@ Status: Untested
 |---|---|
 | `auto meter failed: agy -p /usage exited 2` | sign in to `agy` with Google, not a `GEMINI_API_KEY` |
 | `auto meter failed: the weekly meter stayed at …` | type the readings; send the result with `meter_stuck` |
-| `check`: `unprivileged user namespaces are off` | run the `sysctl` it prints, or pass `--force` (shell commands then ask and are denied) |
+| `check`: `unprivileged user namespaces are off` | run the `sudo sysctl -w …` it prints, and the `tee` line to keep it; or pass `--force` (shell commands then ask and are denied) |
+| `check`: `meter unreachable: agy -p /usage timed out after 30 s` | check the network and the `agy` login, or run with `--manual` |

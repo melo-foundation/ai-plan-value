@@ -31,7 +31,7 @@ import readline from "node:readline";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { ADAPTERS, adapterFor, allowancePrimary, baseUrlFor, planAllowance, windowDef, MeterShapeError } from "./adapters.mjs";
+import { ADAPTERS, adapterFor, allowancePrimary, apiModelOf, baseUrlFor, planAllowance, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
 import { analyseRun, apiStop, armBudget, finerWindow, RESULT_SCHEMA, RUN_SCHEMA, typedResolution, windowRatio } from "./fit.mjs";
 import { ARM_POINTS_5H, ARM_POINTS_WHOLE, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, armPlanPoints, capFor, capText, monthSharePct, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
@@ -130,7 +130,7 @@ function context(a, { needModel = true } = {}) {
   const mode = a.manual ? "manual" : adapter.meter.default;
   if (!adapter.meter.modes.includes(mode)) fail(`${adapter.id} meter modes: ${adapter.meter.modes.join(", ")}`);
   const site = loadSite(a);
-  const model = typeof a.model === "string" ? a.model : null;
+  const model = typeof a.model === "string" ? apiModelOf(adapter, a.model) : adapter.defaultModel ?? null;
   if (needModel && !model) fail("--model <model name as the provider's API takes it>, e.g. --model glm-5.3");
   const siteModel = typeof a["site-model"] === "string" ? a["site-model"] : siteModelId(model);
   let price = null;
@@ -402,6 +402,11 @@ function expectedUsdPerPp(ctx, w) {
 // Commands
 // ---------------------------------------------------------------------------------------------
 
+/** GLM plan rows: the site's peak figure (忙时) and the middle value between peak and off-peak (中间值). */
+export const PEAK_MIXED_NOTE = "(peak): the site's value for calls in GLM's peak hours; (mixed): the value between peak and off-peak. Pick (peak) when the whole run falls in peak hours, else (mixed).";
+/** The estimate's time leaves out the waits for a full 5-hour or session window (run: pause until its reset). */
+export const ESTIMATE_PAUSE_NOTE = "Time: plus up to 5 h per pause when a 5-hour or session window fills.";
+
 function cmdProviders() {
   log("provider   env var            meter    endpoint                                  plans");
   for (const ad of Object.values(ADAPTERS)) {
@@ -416,11 +421,13 @@ function cmdPlans(a) {
   for (const p of plansFor(site, ad)) {
     const fee = planFee(site, p, ad);
     const onSite = [...new Set(site.entries.filter((e) => e.plan === p && e.billing === "subscription").map((e) => e.baseModelId))].sort();
-    const models = onSite.length ? onSite : ad.models || [];
+    const models = (onSite.length ? onSite : ad.models || []).map((m) => apiModelOf(ad, m));
     const al = ad.planTable?.find((r) => r.plan === p);
     const alText = al?.allowanceText ? `  ·  allowance ${al.allowanceText}` : "";
-    log(`${p}  ·  ${fee.currency === "CNY" ? `¥${fee.feeLocal} = ` : ""}$${f(fee.feeUsd)}/month${fee.firstMonthUsd != null ? ` ($${f(fee.firstMonthUsd)} first month)` : ""}${fee.notOnSite ? " (not on the site)" : ""}${alText}  ·  models: ${models.join(", ")}`);
+    log(`${p}  ·  ${fee.currency === "CNY" ? `¥${fee.feeLocal} = ` : ""}$${f(fee.feeUsd)}/month${fee.firstMonthUsd != null ? ` ($${f(fee.firstMonthUsd)} first month)` : ""}${fee.notOnSite ? " (not on the site)" : ""}${alText}  ·  ${ad.apiModel ? "--model" : "models"}: ${models.join(", ")}`);
   }
+  if (ad.defaultModel) log(`default --model ${ad.defaultModel}`);
+  if (plansFor(site, ad).some((p) => /\((peak|mixed)\)$/.test(p))) log(PEAK_MIXED_NOTE);
 }
 
 async function cmdCheck(a) {
@@ -477,7 +484,7 @@ export function replyOf(api, body) {
 async function smokeManual(ctx, w, capacity) {
   const def = windowDef(ctx.adapter, w);
   for (let tries = 0; tries < 3; tries++) {
-    process.stdout.write(redact(`\nopen ${ctx.adapter.meter.dashboard} and type the ${def.label} usage (${def.unit === "%" ? "37.5% or 62.5% left" : `${def.unit}, or N left`}), ${def.unit} used: `));
+    process.stdout.write(redact(`\nopen ${ctx.adapter.meter.dashboard} and type the ${def.label} usage (${def.unit === "%" ? "37.5% or 62.5% left" : `${def.unit}, or N left`})\n${def.unit} used: `));
     const line = await nextLine();
     if (line == null) return null;
     try {
@@ -503,11 +510,15 @@ async function cmdSmoke(a) {
   const fields = { usage: [], meter: [] };
   let toolVersion = null;
 
-  S.add("endpoint", "pass", `${ctx.api} API, ${typeof a["base-url"] === "string" ? "custom --base-url" : `${ctx.region || "default"} region`}`);
+  const host = hostOf(ctx.baseUrl);
+  S.add("endpoint", host ? "pass" : "fail", host ? `${ctx.api} API, ${typeof a["base-url"] === "string" ? "custom --base-url" : `${ctx.region || "default"} region`}` : "the API base URL is not a URL: fix --base-url");
   S.add("key", ctx.key ? "pass" : "fail", ctx.key ? `$${ad.env} set (not printed)` : `set ${ad.env}`);
+  // setup steps (endpoint, key): on a failure nothing else runs, no reading is asked and no link is printed
+  let setupFailed = !host || !ctx.key;
 
   let json = null;
-  if (ctx.key) {
+  if (setupFailed) S.add("prompt", "skipped", `setup failed at ${host ? "key" : "endpoint"}`);
+  else {
     const req = requestOf(ctx, ctx.key, { system: "", user: Smoke.SMOKE_PROMPT }, 256);
     if (ctx.api === "anthropic") delete req.body.system;
     else req.body.messages = req.body.messages.filter((m) => m.role !== "system");
@@ -517,127 +528,141 @@ async function cmdSmoke(a) {
       json = r.json;
       S.add("prompt", "pass", "HTTP 200");
     } else if (r.status === 401 || r.status === 403) S.add("prompt", "fail", `key rejected (HTTP ${r.status}): use the plan's own key in $${ad.env}`);
-    else S.add("prompt", "fail", r.status == null ? `no response (${r.error})` : `HTTP ${r.status}${r.status === 200 ? ", body is not JSON" : ""}`);
-  } else S.add("prompt", "skipped", "no key");
+    else if (r.status == null) {
+      // no answer from the host at all: a network or --base-url problem, fixed locally
+      Object.assign(S.get("endpoint"), { status: "fail", reason: `no response from ${host} (${r.error}): check the network, --region or --base-url` });
+      S.add("prompt", "skipped", "setup failed at endpoint");
+      setupFailed = true;
+    } else S.add("prompt", "fail", `HTTP ${r.status}${r.status === 200 ? ", body is not JSON" : ""}`);
+  }
 
-  if (json) {
-    const u = usageFrom(ctx.api, json);
-    fields.usage = usageFieldNames(ctx.api, json);
-    if (!u) S.add("usage", "fail", "the response has no usage field");
-    else {
-      const found = ["uncached", "cached", "cacheWrite", "output", "reasoning"].filter((k) => u[k] > 0);
-      S.add("usage", u.output > 0 && u.uncached + u.cached + u.cacheWrite > 0 ? "pass" : "fail", `parsed: ${found.join(", ") || "nothing"}`);
-    }
-    const want = ctx.expectModel || ctx.model;
-    const got = typeof json.model === "string" ? json.model : null;
-    const same = got && got.toLowerCase() === want.toLowerCase();
-    if (!got) S.add("model", "skipped", "the response names no model");
-    else S.add("model", same ? "pass" : "fail", same ? `${got} as requested` : `requested ${want}, response says ${got}: pass --expect-model if it is an alias`);
-  } else for (const id of ["usage", "model"]) S.add(id, "skipped", "the prompt did not run");
+  checks: {
+    if (setupFailed) break checks;
+    if (json) {
+      const u = usageFrom(ctx.api, json);
+      fields.usage = usageFieldNames(ctx.api, json);
+      if (!u) S.add("usage", "fail", "the response has no usage field");
+      else {
+        const found = ["uncached", "cached", "cacheWrite", "output", "reasoning"].filter((k) => u[k] > 0);
+        S.add("usage", u.output > 0 && u.uncached + u.cached + u.cacheWrite > 0 ? "pass" : "fail", `parsed: ${found.join(", ") || "nothing"}`);
+      }
+      const want = ctx.expectModel || ctx.model;
+      const got = typeof json.model === "string" ? json.model : null;
+      const same = got && got.toLowerCase() === want.toLowerCase();
+      if (!got) S.add("model", "skipped", "the response names no model");
+      else S.add("model", same ? "pass" : "fail", same ? `${got} as requested` : `requested ${want}, response says ${got}: pass --expect-model if it is an alias`);
+    } else for (const id of ["usage", "model"]) S.add(id, "skipped", "the prompt did not run");
 
 
-  const capacity = a.capacity != null ? numOpt(a, "capacity", null) : null;
-  let autoOk = false;
-  let first = null; // { pct (native units used), resetsAt, mode, q? }
-  let firstWindow = null;
-  if (ctx.mode === "auto") {
-    if (ad.meter.cli) {
-      const vr = spawnSync(ctx.cliBin, ["--version"], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
-      if (vr.status === 0 && vr.stdout.trim()) toolVersion = `${ad.meter.cli.bin} ${vr.stdout.trim().split("\n")[0]}`;
-    }
-    if (!ctx.key && !ad.meter.cli) {
-      S.add("meter-auto", "skipped", "no key");
-      S.add("meter-fields", "skipped", "no key");
-    } else {
-      try {
-        const r = await readAuto(ctx);
-        const ws = Object.keys(r.windows);
-        autoOk = ws.length > 0;
-        if (autoOk) {
-          firstWindow = choosePrimary(ad, r, typeof a.window === "string" && ws.includes(a.window) ? a.window : ws.includes(defaultWindow(ctx)) ? defaultWindow(ctx) : null);
-          const x = r.windows[firstWindow];
-          first = { pct: x.used, resetsAt: x.resetsAt ?? null, mode: "auto" };
+    const capacity = a.capacity != null ? numOpt(a, "capacity", null) : null;
+    let autoOk = false;
+    let first = null; // { pct (native units used), resetsAt, mode, q? }
+    let firstWindow = null;
+    if (ctx.mode === "auto") {
+      if (ad.meter.cli) {
+        const vr = spawnSync(ctx.cliBin, ["--version"], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
+        if (vr.status === 0 && vr.stdout.trim()) toolVersion = `${ad.meter.cli.bin} ${vr.stdout.trim().split("\n")[0]}`;
+      }
+      if (!ctx.key && !ad.meter.cli) {
+        S.add("meter-auto", "skipped", "no key");
+        S.add("meter-fields", "skipped", "no key");
+      } else {
+        try {
+          const r = await readAuto(ctx);
+          const ws = Object.keys(r.windows);
+          autoOk = ws.length > 0;
+          if (autoOk) {
+            firstWindow = choosePrimary(ad, r, typeof a.window === "string" && ws.includes(a.window) ? a.window : ws.includes(defaultWindow(ctx)) ? defaultWindow(ctx) : null);
+            const x = r.windows[firstWindow];
+            first = { pct: x.used, resetsAt: x.resetsAt ?? null, mode: "auto" };
+          }
+          fields.meter = r.fields || [];
+          const units = [...new Set(Object.values(r.windows).map((x) => x.unit))];
+          S.add("meter-auto", autoOk ? "pass" : "fail", autoOk ? `automatic: parsed ${ws.join(", ")} (unit ${units.join(", ")})` : "automatic: no windows in the response");
+          S.add("meter-fields", fields.meter.length ? "pass" : "fail", fields.meter.length ? "response field names recorded" : "no field names");
+        } catch (err) {
+          S.add("meter-auto", "fail", `automatic: ${err.message}`);
+          S.add("meter-fields", "skipped", "no response");
         }
-        fields.meter = r.fields || [];
-        const units = [...new Set(Object.values(r.windows).map((x) => x.unit))];
-        S.add("meter-auto", autoOk ? "pass" : "fail", autoOk ? `automatic: parsed ${ws.join(", ")} (unit ${units.join(", ")})` : "automatic: no windows in the response");
-        S.add("meter-fields", fields.meter.length ? "pass" : "fail", fields.meter.length ? "response field names recorded" : "no field names");
-      } catch (err) {
-        S.add("meter-auto", "fail", `automatic: ${err.message}`);
-        S.add("meter-fields", "skipped", "no response");
-      }
-    }
-  } else {
-    S.add("meter-auto", "skipped", ad.meter.modes.includes("auto") ? "--manual" : "no automatic meter");
-    S.add("meter-fields", "skipped", "no automatic meter read");
-  }
-  if (autoOk) S.add("meter-manual", "skipped", "the automatic reading worked");
-  else {
-    const w = typeof a.window === "string" ? a.window : defaultWindow(ctx);
-    const m = await smokeManual(ctx, w, capacity);
-    if (!m) S.add("meter-manual", "skipped", "no reading typed");
-    else S.add("meter-manual", m.ok ? "pass" : "fail", m.ok ? `manual: ${m.label} reading parsed (unit ${m.unit})` : `manual: three readings did not parse (unit ${m.unit})`);
-    if (m?.ok && m.used >= 0) {
-      firstWindow = w;
-      first = { pct: m.used, resetsAt: null, mode: "manual", q: m.q };
-    }
-  }
-
-  // second call: the first exchange resent as context, no tools
-  let json2 = null;
-  if (json) {
-    const reply = replyOf(ctx.api, json);
-    const req = requestOf(ctx, ctx.key, { system: "", user: Smoke.SMOKE_PROMPT }, 256);
-    if (ctx.api === "anthropic") delete req.body.system;
-    req.body.messages = [{ role: "user", content: Smoke.SMOKE_PROMPT }, { role: "assistant", content: reply || "ok" }, { role: "user", content: Smoke.FOLLOW_UP_PROMPT }];
-    log(`smoke · second call with the first exchange as context: ${Smoke.FOLLOW_UP_PROMPT}`);
-    const r = await httpJson(req.url, { method: "POST", headers: req.headers, body: req.body, timeoutMs: 120000 });
-    if (r.status === 200 && r.json) json2 = r.json;
-    const u1 = usageFrom(ctx.api, json);
-    const u2 = json2 ? usageFrom(ctx.api, json2) : null;
-    const inTok = (u) => u.uncached + u.cached + u.cacheWrite;
-    if (!json2) S.add("turn-usage", "fail", r.status == null ? `second call: no response (${r.error})` : `second call: HTTP ${r.status}`);
-    else if (!u1 || !u2) S.add("turn-usage", "fail", "a call of the two has no usage field");
-    else if (!(inTok(u2) > inTok(u1))) S.add("turn-usage", "fail", "call 2's input is not larger than call 1's: the first exchange was not counted as context");
-    else S.add("turn-usage", "pass", "usage parsed on both calls; call 2's input holds call 1 as context");
-    if (json2) fields.usage = [...fields.usage, ...usageFieldNames(ctx.api, json2)];
-    const cachedField = json2 && (ctx.api === "anthropic" ? json2.usage?.cache_read_input_tokens != null : ctx.api === "openai" ? json2.usage?.prompt_tokens_details?.cached_tokens != null || json2.usage?.cached_tokens != null || json2.usage?.prompt_cache_hit_tokens != null : false);
-    if (!u2) S.add("cached", "skipped", "no usage on call 2");
-    else if (u2.cached > 0) S.add("cached", "pass", "call 2 reports cached input tokens");
-    else if (cachedField) S.add("cached", "skipped", "call 2 reports 0 cached tokens: the context is under the provider's cache minimum");
-    else S.add("cached", "skipped", "the response has no cached-token field");
-  } else for (const id of ["turn-usage", "cached"]) S.add(id, "skipped", "the prompt did not run");
-
-  // second meter reading, after the second call
-  if (!first) S.add("meter-moved", "skipped", "no first reading");
-  else if (!json) S.add("meter-moved", "skipped", "the prompt did not run");
-  else {
-    let second = null;
-    let err = null;
-    if (first.mode === "auto") {
-      try {
-        const x = (await readAuto(ctx)).windows[firstWindow];
-        if (x) second = { pct: x.used, resetsAt: x.resetsAt ?? null };
-        else err = `the second reading has no ${firstWindow} window`;
-      } catch (e) {
-        err = `second automatic reading: ${e.message}`;
       }
     } else {
-      const m = await smokeManual(ctx, firstWindow, capacity);
-      if (m?.ok && m.used >= 0) second = { pct: m.used, resetsAt: null, q: m.q };
+      S.add("meter-auto", "skipped", ad.meter.modes.includes("auto") ? "--manual" : "no automatic meter");
+      S.add("meter-fields", "skipped", "no automatic meter read");
     }
-    if (err) S.add("meter-moved", "fail", err);
+    if (autoOk) S.add("meter-manual", "skipped", "the automatic reading worked");
+    // typed readings only on a manual meter or with --manual, never as a silent fallback
+    else if (ctx.mode === "auto") S.add("meter-manual", "skipped", "the automatic meter failed: fix the meter-auto error, or rerun smoke with --manual to type the readings");
     else {
-      const q = Math.max(first.q ?? 0, second?.q ?? 0);
-      const mv = Smoke.meterMoved(first, second, { coarse: first.mode === "manual" ? !(q > 0 && q < 1) : null });
-      S.add("meter-moved", mv.status, mv.reason);
+      const w = typeof a.window === "string" ? a.window : defaultWindow(ctx);
+      const m = await smokeManual(ctx, w, capacity);
+      if (!m) S.add("meter-manual", "skipped", "no reading typed");
+      else S.add("meter-manual", m.ok ? "pass" : "fail", m.ok ? `manual: ${m.label} reading parsed (unit ${m.unit})` : `manual: three readings did not parse (unit ${m.unit})`);
+      if (m?.ok && m.used >= 0) {
+        firstWindow = w;
+        first = { pct: m.used, resetsAt: null, mode: "manual", q: m.q };
+      }
+    }
+
+    // second call: the first exchange resent as context, no tools
+    let json2 = null;
+    if (json) {
+      const reply = replyOf(ctx.api, json);
+      const req = requestOf(ctx, ctx.key, { system: "", user: Smoke.SMOKE_PROMPT }, 256);
+      if (ctx.api === "anthropic") delete req.body.system;
+      req.body.messages = [{ role: "user", content: Smoke.SMOKE_PROMPT }, { role: "assistant", content: reply || "ok" }, { role: "user", content: Smoke.FOLLOW_UP_PROMPT }];
+      log(`smoke · second call with the first exchange as context: ${Smoke.FOLLOW_UP_PROMPT}`);
+      const r = await httpJson(req.url, { method: "POST", headers: req.headers, body: req.body, timeoutMs: 120000 });
+      if (r.status === 200 && r.json) json2 = r.json;
+      const u1 = usageFrom(ctx.api, json);
+      const u2 = json2 ? usageFrom(ctx.api, json2) : null;
+      const inTok = (u) => u.uncached + u.cached + u.cacheWrite;
+      if (!json2) S.add("turn-usage", "fail", r.status == null ? `second call: no response (${r.error})` : `second call: HTTP ${r.status}`);
+      else if (!u1 || !u2) S.add("turn-usage", "fail", "a call of the two has no usage field");
+      else if (!(inTok(u2) > inTok(u1))) S.add("turn-usage", "fail", "call 2's input is not larger than call 1's: the first exchange was not counted as context");
+      else S.add("turn-usage", "pass", "usage parsed on both calls; call 2's input holds call 1 as context");
+      if (json2) fields.usage = [...fields.usage, ...usageFieldNames(ctx.api, json2)];
+      const cachedField = json2 && (ctx.api === "anthropic" ? json2.usage?.cache_read_input_tokens != null : ctx.api === "openai" ? json2.usage?.prompt_tokens_details?.cached_tokens != null || json2.usage?.cached_tokens != null || json2.usage?.prompt_cache_hit_tokens != null : false);
+      if (!u2) S.add("cached", "skipped", "no usage on call 2");
+      else if (u2.cached > 0) S.add("cached", "pass", "call 2 reports cached input tokens");
+      else if (cachedField) S.add("cached", "skipped", "call 2 reports 0 cached tokens: the context is under the provider's cache minimum");
+      else S.add("cached", "skipped", "the response has no cached-token field");
+    } else for (const id of ["turn-usage", "cached"]) S.add(id, "skipped", "the prompt did not run");
+
+    // second meter reading, after the second call
+    if (!first) S.add("meter-moved", "skipped", "no first reading");
+    else if (!json) S.add("meter-moved", "skipped", "the prompt did not run");
+    else {
+      let second = null;
+      let err = null;
+      if (first.mode === "auto") {
+        try {
+          const x = (await readAuto(ctx)).windows[firstWindow];
+          if (x) second = { pct: x.used, resetsAt: x.resetsAt ?? null };
+          else err = `the second reading has no ${firstWindow} window`;
+        } catch (e) {
+          err = `second automatic reading: ${e.message}`;
+        }
+      } else {
+        const m = await smokeManual(ctx, firstWindow, capacity);
+        if (m?.ok && m.used >= 0) second = { pct: m.used, resetsAt: null, q: m.q };
+      }
+      if (err) S.add("meter-moved", "fail", err);
+      else {
+        const q = Math.max(first.q ?? 0, second?.q ?? 0);
+        const mv = Smoke.meterMoved(first, second, { coarse: first.mode === "manual" ? !(q > 0 && q < 1) : null });
+        S.add("meter-moved", mv.status, mv.reason);
+      }
     }
   }
   if (lineReader) lineReader.close();
+  if (setupFailed) {
+    const why = `setup failed at ${S.steps.find((s) => s.status === "fail").id}`;
+    for (const id of ["usage", "model", "meter-auto", "meter-fields", "meter-manual", "turn-usage", "cached", "meter-moved"]) if (!S.get(id)) S.add(id, "skipped", why);
+  }
 
-  const report = Smoke.buildReport({ kit: "api-plan", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion, plan: typeof a.plan === "string" ? a.plan : null, model: ctx.model, steps: S.steps, fields, critical: ["key", "prompt"], clean, secrets: [...SECRETS] });
+  const report = Smoke.buildReport({ kit: "api-plan", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion, plan: typeof a.plan === "string" ? a.plan : null, model: ctx.model, steps: S.steps, fields, critical: ["endpoint", "key", "prompt"], clean, secrets: [...SECRETS] });
   const file = Smoke.writeReport(RESULTS_DIR, report);
-  Smoke.printReport(report, file, log);
+  Smoke.printReport(report, file, log, { setup: ["endpoint", "key"] });
   if (report.result === "fails") process.exitCode = 1;
   return report;
 }
@@ -1162,6 +1187,7 @@ function cmdEstimate(a) {
   log("| Plan | Model | Site multiple | Meter use | API $ | Calls | Time |");
   log("|---|---|---|---|---|---|---|");
   for (const r of rows) log(`| ${r.plan} | ${r.model} | ${r.subsidy == null ? "—" : `${f(r.subsidy, 1)}×`} | up to +${r.target}% of ${r.window} | $${f(r.usd)} | ${r.calls} | ${r.minutes < 90 ? `${r.minutes} min` : `${f(r.minutes / 60, 1)} h`} |`);
+  log(`\n${ESTIMATE_PAUSE_NOTE}`);
 }
 
 const HELP = `api-plan ${KIT_VERSION}

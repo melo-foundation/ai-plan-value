@@ -6,9 +6,9 @@ Smoke check: one short prompt; it prints the meters it read. On a plan `kits/sta
 
     node kits/claude-code/scripts/quota-probe.mjs probe --ping
 
-Standard: the weekly-bar interactive run (first row of step 3), then steps 4 and 5: at most 10% of the weekly bar.
+Standard: the weekly-bar interactive run (first row of step 3), then steps 4 and 5: at most 10% of the weekly bar, up to 12% when every arm runs on to its next tick.
 
-Full: the standard run, then the 5h-bar interactive run (second row of step 3) with steps 4 and 5 for its file: at most 10% of the weekly bar and 10% of the 5h bar.
+Full: the standard run, then the 5h-bar interactive run (second row of step 3) with steps 4 and 5 for its file: at most 10% of the weekly bar and 10% of the 5h bar, up to 15% of the 5h bar when every arm runs on to its next tick (Pro: up to 20%). Ultra has no 5h bar: on Ultra run Standard only.
 
 The `claude -p` rows of step 3 and the holdout (step 6) are optional.
 
@@ -26,6 +26,9 @@ Terms (pp, arm, cycle, tick, whole-% meter, holdout): [glossary](../README.md#gl
 ### Where to run
 
 - Run every command in a terminal outside Claude Code with `CLAUDE_CODE_ENTRYPOINT` unset; `run` and `record-holdout` stop while it is set, so Claude Code itself cannot run them.
+- `probe` runs with `CLAUDE_CODE_ENTRYPOINT` set and prints whether it is set.
+- `probe --oauth` reads both bars from `api.anthropic.com/api/oauth/usage`: no model call, no quota.
+- `probe --ping` sends one one-word prompt to `claude-haiku-5-5` through `claude -p`: it uses a little quota.
 - Until the run ends, keep the account idle on every other device and surface: web, desktop, phone, scheduled and cloud agents.
 - An AI tool on another subscription (e.g. Codex on a ChatGPT plan) may run every command from its own terminal.
 - `run --dry-run`, `set-raw` and the fitter use no quota and may run anywhere.
@@ -60,7 +63,7 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard (at most 10% of the weekly bar):
+Standard (at most 10% of the weekly bar, up to 12%):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -69,15 +72,15 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
-Full (at most 10% of the weekly bar and 10% of the 5h bar):
+Full (at most 10% of the weekly bar and 10% of the 5h bar, up to 15%; not on Ultra):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -86,10 +89,10 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -108,14 +111,14 @@ Never print, log or store my keys.
 
        node --test kits/claude-code/test/*.test.mjs
 
-3. Record. Pick the row for the bar and client class you measure, set `--plan` and `--submitter <your GitHub login>`:
+3. Record. Pick the row for the bar and client class you measure, and set `--plan` and `--submitter <your GitHub login>`:
 
    | Bar and class | Command |
    |---|---|
-   | weekly bar, interactive (the site's figure; required, run first) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 7d --class interactive --plan ultra` |
-   | 5h bar, interactive (full measurement) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 5h --class interactive --plan ultra` |
-   | 5h bar, `claude -p` (optional) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 5h --class sdk --plan ultra` |
-   | weekly bar, `claude -p` (optional) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 7d --class sdk --plan ultra` |
+   | weekly bar, interactive (the site's figure; required, run first) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 7d --class interactive --plan ultra --submitter <your GitHub login>` |
+   | 5h bar, interactive (full measurement; not on Ultra) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 5h --class interactive --plan max --submitter <your GitHub login>` |
+   | 5h bar, `claude -p` (optional; not on Ultra) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 5h --class sdk --plan max --submitter <your GitHub login>` |
+   | weekly bar, `claude -p` (optional) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 7d --class sdk --plan ultra --submitter <your GitHub login>` |
 
 4. Upload the `.raw.jsonl` file the run prints (gist or issue attachment), then:
 
@@ -125,15 +128,15 @@ Never print, log or store my keys.
 
 6. Optional: record a holdout (once per account): work normally in one of your own projects, one Claude Code session at a time, for at least 20 points of the bar:
 
-       node kits/claude-code/scripts/quota-probe.mjs record-holdout --dir <project> --model claude-opus-5-5 --plan ultra --bar 7d
+       node kits/claude-code/scripts/quota-probe.mjs record-holdout --dir <project> --model claude-opus-5-5 --plan ultra --bar 7d --submitter <your GitHub login>
 
    Then step 4 and 5 for the file it writes.
 
-Start with the bar under test below 60%. Before a 5h-bar run, check the 5h reset time `probe --oauth` prints and start right after a reset; an arm that crosses a reset starts again. The run stops at 85% (5h) or 95% (weekly). On a weekly run it pauses when the 5h bar reaches 85% and resumes after the 5h reset.
+Start with the bar under test below 60%. Before the weekly run, read the 7d reset time `probe --oauth` prints and start with at least a day left before it. Before a 5h-bar run, read the 5h reset time and start right after a reset. An arm that crosses a reset starts again. The run stops at 85% (5h) or 95% (weekly). On a plan with a 5h bar, a weekly run pauses when the 5h bar reaches 85% and resumes after the 5h reset; each pause adds up to 5 h.
 
 ### Values
 
-Each arm stops at a tick when its $ per point is within ±10% over whole cycles (1 request each, 2+), or at its share of 10% of the bar (5% when the readings show decimals), split evenly over the arms; it then runs on to the next tick at least 1 point after its first tick, up to +1% more. Time unknown until the first real run.
+Each arm stops at a tick when its $ per point is within ±10% over whole cycles (1 request each, 2+), or at its share of 10% of the bar (5% when the readings show decimals), split evenly over the arms; it then runs on to the next tick at least 1 point after its first tick, up to +1% more per arm. Worst case on a whole-% meter: 12% of the weekly bar (3 arms × 4%), 15% of the 5h bar (5 arms × 3%; Pro: up to 20%, as the `read` arm's first request takes about 4 points). Time unknown until the first real run.
 
 | Run | Arms | Cap per arm, whole-% meter | Cap per arm, decimal meter |
 |---|---|---|---|
@@ -145,7 +148,7 @@ Each arm stops at a tick when its $ per point is within ±10% over whole cycles 
 | `--model` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-2` | `claude-opus-5-5` |
 | `--bar` | `7d`, `5h` | `7d` |
 | `--class` | `interactive`, `sdk` | `interactive` |
-| `--plan` | `pro`, `max`, `ultra`, `team` (`max_5x` → `max`, `max_20x` → `ultra`) | `max` |
+| `--plan` | `pro`, `max`, `ultra` (`--bar 7d` only), `team` (`max_5x` → `max`, `max_20x` → `ultra`) | `max` |
 | `--drive` | `tmux`, `guided` | `tmux` when installed |
 | `--meter` | `statusline`, `manual`, `oauth` | `statusline` |
 | `--arms` | comma list of `input,output,read,write1h,write5m` | per bar, above |
@@ -153,9 +156,10 @@ Each arm stops at a tick when its $ per point is within ±10% over whole cycles 
 | `--max-pct` | cap in points of the bar, split evenly over the arms | 10 (whole-% meter), 5 (decimal meter) |
 | `--points` | fixed anchored points per arm, in place of the stopping rule; not with `--max-pct` | off; 10 with `--meter manual` or `oauth` |
 | `--sim-resolution` | simulated meter step with `--dry-run`: `1`, `0.01` | 1 |
+| `--sim-bars` | bars of the simulated meter with `--dry-run`: `5h,7d`, `7d` | `7d` on `ultra`, else `5h,7d` |
 | `--idle-min` | idle baseline before and after, minutes | 10 |
 | `--scale` | request size multiplier | 1 |
-| `--submitter` | GitHub login | `anonymous` |
+| `--submitter` | your GitHub login | `anonymous` |
 | `--account-label` | any stable private string | account UUID in `~/.claude.json` |
 | `--session-n` | arm rotation index | your earlier files today |
 | `--no-safe-mode` | run Claude Code without `--safe-mode` | off |
@@ -183,6 +187,8 @@ The submission stores no credentials, prompts, paths or email. `account_hash` = 
 | `request larger than 0.1 point` | rerun with `--scale 0.5` |
 | `status line not running after 60 s` | rerun with `--no-safe-mode` |
 | `tmux not found` | install tmux, or use `--drive guided` |
+| `Claude Ultra has no 5h bar` | run `--bar 7d` |
+| `no 5h bar on this account` | run `--bar 7d` |
 | `--points and --max-pct: pass one` | drop one of them |
 | `+N pp cap reached; no valid anchor 1 point after the first` | that arm gives no segment; rerun with `--scale 0.5` |
 | `no account id found` | pass `--account-label <string>`; reuse the same string on every run from this account |

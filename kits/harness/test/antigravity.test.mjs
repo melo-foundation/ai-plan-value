@@ -258,9 +258,46 @@ test("antigravity check: automatic meter by default, no model call; --manual ski
   const r = await drive(["check", "--harness", "antigravity", "--plan", "Google AI Pro", "--bin", s.bin], { env: s.env });
   assert.match(r.stdout, /meter auto \(agy -p \/usage/);
   assert.match(r.stdout, /meter reading 12\.5% · resets .* · plan Google AI Pro/);
+  assert.match(r.stdout, /^reading the meter via agy -p \/usage \(up to 30 s\)…$/m);
   const m = await drive(["check", "--harness", "antigravity", "--bin", s.bin, "--manual"], { env: s.env });
   assert.match(m.stdout, /meter manual/);
+  assert.ok(!/reading the meter/.test(m.stdout), "--manual read the meter");
   assert.ok(!fs.existsSync(path.join(s.scratch, "work")), "check ran a task");
+});
+
+test("antigravity check: agy -p /usage never answers → the wait is announced, then meter unreachable with --manual", async () => {
+  const s = setup("agy-check-hang");
+  const t0 = Date.now();
+  const r = await drive(["check", "--harness", "antigravity", "--plan", "Google AI Pro", "--bin", s.bin, "--meter-timeout-s", "1"], { env: { ...s.env, FAKE_USAGE_HANG: "1" } });
+  assert.ok(Date.now() - t0 < 20000, "check did not stop at its meter timeout");
+  assert.equal(r.code, 1);
+  const at = r.stdout.indexOf("reading the meter via agy -p /usage (up to 1 s)…");
+  assert.ok(at >= 0, r.stdout);
+  assert.match(r.stdout.slice(at), /meter unreachable: agy -p \/usage timed out after 1 s; run with --manual/);
+});
+
+test("antigravity preflight: the sysctl setting that turns user namespaces on, per kernel", async () => {
+  const { usernsFix } = await import("../scripts/adapters/antigravity.mjs");
+  const rd = (files) => (f) => files[f] ?? null;
+  assert.equal(usernsFix(rd({ "sys/kernel/apparmor_restrict_unprivileged_userns": "1" })), "kernel.apparmor_restrict_unprivileged_userns=0");
+  assert.equal(usernsFix(rd({ "sys/kernel/unprivileged_userns_clone": "0" })), "kernel.unprivileged_userns_clone=1");
+  assert.equal(usernsFix(rd({ "sys/user/max_user_namespaces": "0" })), "user.max_user_namespaces=10000");
+  assert.equal(usernsFix(rd({ "sys/kernel/apparmor_restrict_unprivileged_userns": "0", "sys/kernel/unprivileged_userns_clone": "1" })), null);
+  if (process.platform === "linux") {
+    const proc = tmpdir("agy-userns");
+    fs.mkdirSync(path.join(proc, "sys", "kernel"), { recursive: true });
+    fs.writeFileSync(path.join(proc, "sys", "kernel", "apparmor_restrict_unprivileged_userns"), "1\n");
+    const saved = process.env.HARNESS_QUOTA_PROC;
+    process.env.HARNESS_QUOTA_PROC = proc;
+    try {
+      const [w] = ADAPTERS.antigravity.preflight({});
+      assert.equal(w, "unprivileged user namespaces are off: the Antigravity terminal sandbox cannot run; run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; to keep it after a reboot: echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-userns.conf");
+    } finally {
+      if (saved == null) delete process.env.HARNESS_QUOTA_PROC;
+      else process.env.HARNESS_QUOTA_PROC = saved;
+      fs.rmSync(proc, { recursive: true, force: true });
+    }
+  }
 });
 
 test("smoke antigravity, automatic meter: /usage field names, plan from the meter, nothing private in the report", async () => {

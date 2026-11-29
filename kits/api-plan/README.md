@@ -5,9 +5,9 @@ Measures the API dollars behind each unit of a coding plan's quota meter when yo
 Run the smoke check first; it uses one short prompt and one follow-up call and gives a report to send:
 
     export ZAI_API_KEY=<your key>
-    node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3
+    node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)"
 
-Use your provider's `--provider`, key variable and `--model` from the table below. On a manual meter, type the dashboard value at each `used:` prompt (two). On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/api-plan/results/smoke-<provider>-<date>.json`. The smoke check makes API calls only and writes no work folder.
+Use your provider's `--provider`, key variable and `--model` from the table below, and a `--plan` name from `plans`. On a manual meter or with `--manual`, type the dashboard value at each `% used:` prompt (two); an automatic meter asks for none. If it stops with `Setup failed at key` or `Setup failed at endpoint`, fix the key variable or the network and run it again; there is no report to send. On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/api-plan/results/smoke-<provider>-<date>.json`. The smoke check makes API calls only and writes no work folder.
 
 Standard: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)): at most 10% of a weekly window, 4% of a monthly window (2.5% if it shows decimals).
 
@@ -32,22 +32,26 @@ Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glo
 
 ## Providers
 
-| `--provider` | Plans | Key variable | Meter | Meter source | Dashboard | Status |
-|---|---|---|---|---|---|---|
-| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | Untested |
-| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | Untested |
-| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | Untested |
-| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | Untested |
-| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | Untested |
-| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | Untested |
-| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | Untested |
-| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | Untested |
-| `opencode` | OpenCode Go, Go Plus, Go Teams | `OPENCODE_API_KEY` | automatic | `GET opencode.ai/inference/go/v1/usage` (documented) | https://opencode.ai/console/go | Untested |
-| `opendesign` | OpenDesign Go, Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
+| `--provider` | Plans | Key variable | Default `--model` | Meter | Meter source | Dashboard | Status |
+|---|---|---|---|---|---|---|---|
+| `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | `kimi-k3` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | Untested |
+| `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | `glm-5.3` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | Untested |
+| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | `MiniMax-M3` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | Untested |
+| `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | `qwen4-max` | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | Untested |
+| `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | `deepseek-v4.1-flash-1017` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | Untested |
+| `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | `glm-5.3` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | Untested |
+| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | `step-5-preview` | manual | dashboard | https://platform.stepfun.com/step-plan | Untested |
+| `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | `mimo-v2.6-pro` | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | Untested |
+| `opencode` | OpenCode Go, Go Plus, Go Teams | `OPENCODE_API_KEY` | `glm-5.3` | automatic | `GET opencode.ai/inference/go/v1/usage` (documented) | https://opencode.ai/console/go | Untested |
+| `opendesign` | OpenDesign Go, Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | `minimax-m3.1-flash` | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
+
+`--model` takes the provider's API name; GLM also takes the site's form (`glm-5-3` for `glm-5.3`).
 
 Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10 pp of a weekly window, +4 pp of a whole-% monthly window, +2.5 pp of a monthly window that shows decimals, plus up to 1 pp to finish a cycle. No real run yet; per-plan estimates at the cap (API $, calls, time):
 
     node kits/api-plan/scripts/api-plan.mjs estimate
+
+Add up to 5 h to the estimate's time per pause when a 5-hour or session window fills.
 
 Every automatic provider also runs with `--manual`.
 
@@ -104,10 +108,10 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -121,10 +125,10 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -136,6 +140,8 @@ Required: set the key variable for your provider:
 Required: list the plan names your provider takes:
 
     node kits/api-plan/scripts/api-plan.mjs plans --provider glm
+
+GLM plans come as `(peak)` and `(mixed)`: `(peak)` is the site's value for calls in GLM's peak hours, `(mixed)` the value between peak and off-peak. Pick `(peak)` when the whole run falls in peak hours, else `(mixed)`.
 
 Required: check the setup; it must end with `ok`:
 
@@ -153,7 +159,7 @@ Optional: print the request and the tag the run will use, without spending quota
 
 Close every other tool, IDE, agent and device that uses the same plan until the run ends.
 
-Before the run, read the plan window's reset time (automatic meters: the `meter reading … (resets …)` line of `check`; manual meters: the dashboard) and your plan's `Time` from `estimate`. Start only if the reset is further away than that time.
+Before the run, read the plan window's reset time (automatic meters: the `meter reading … (resets …)` line of `check`; manual meters: the dashboard) and your plan's `Time` from `estimate`, plus 5 h per 5-hour pause. Start only if the reset is further away than that time.
 
 Automatic meter:
 
@@ -275,6 +281,9 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | Message or flag | Do |
 |---|---|
 | `set <VAR>` | export the provider's key variable |
+| `smoke`: `Setup failed at key` | export the provider's key variable and run smoke again; no report to send |
+| `smoke`: `Setup failed at endpoint` | check the network, `--region` or `--base-url` and run smoke again; no report to send |
+| `smoke`: `meter-auto` fails | fix the error it names, or run smoke again with `--manual` |
 | `smoke`: `partly` or `fails` | send the report if it prints a link |
 | `rejected the key in $<VAR>` | use the plan's own key (Bailian `sk-sp-…`, MiMo `tp-…`, MiniMax Token Plan key) |
 | `no API price for <model>` | pass `--site-model <id>` from the list it prints, or `--price input,cached,output` |
@@ -299,7 +308,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | Option | Values | Default |
 |---|---|---|
 | `--provider` | `kimi`, `glm`, `minimax`, `bailian`, `deeprelay`, `ollama`, `step`, `mimo`, `opencode`, `opendesign` | none |
-| `--model` | the model name the provider's API takes | none |
+| `--model` | the model name the provider's API takes; GLM also `glm-5-3` | per provider, in the Providers table |
 | `--plan` | a name from `plans` | none |
 | `--tag` | letters, digits, `.` `_` `-` | first free `<provider>-<plan>-<arm or run>N`, e.g. `glm-coding-lite-118-mixed-run1` |
 | `--arm` | `cache`, `input`, `output`, `reasoning`, `write` | none (mixed workload) |
