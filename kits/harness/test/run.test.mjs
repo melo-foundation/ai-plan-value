@@ -258,8 +258,13 @@ test("run: a used tag is refused with the next free one, before the harness is s
   fs.mkdirSync(path.join(s.scratch, "results"), { recursive: true });
   fs.writeFileSync(path.join(s.scratch, "results", "gr1.json"), "{}");
   fs.mkdirSync(path.join(s.scratch, "work", "gr2"), { recursive: true });
-  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", path.join(s.root, "no-grok"), "--tag", "gr1"], { env: s.env, meter: s.meter });
-  assert.equal(r.code, 1);
-  assert.match(r.stderr, /run gr1 exists: pass --tag gr3, or --force to delete run gr1 and start it again/);
-  assert.ok(fs.existsSync(path.join(s.scratch, "results", "gr1.json")));
+  for (const extra of [[], ["--force"]]) {
+    const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", path.join(s.root, "no-grok"), "--tag", "gr1", ...extra], { env: s.env, meter: s.meter });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /run gr1 exists: pass --tag gr3, or --overwrite to delete run gr1 and start it again/);
+    assert.ok(fs.existsSync(path.join(s.scratch, "results", "gr1.json")));
+  }
+  const o = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", path.join(s.root, "no-grok"), "--tag", "gr1", "--overwrite"], { env: s.env, meter: s.meter });
+  assert.match(o.stdout, /run gr1 deleted \(--overwrite\): .*gr1\.json/);
+  assert.ok(!fs.existsSync(path.join(s.scratch, "results", "gr1.json")));
 });

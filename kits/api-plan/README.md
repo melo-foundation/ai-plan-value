@@ -157,7 +157,7 @@ Press `Ctrl-C` once to stop after the current call and analyse up to that point;
 
 Run file: `kits/api-plan/results/runs/<tag>/run.json`. Result: `kits/api-plan/results/<tag>.json`.
 
-If either exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--force` to delete both and run the tag again.
+If either exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--overwrite` to delete both and run the tag again.
 
 ## 3. Watch
 
@@ -251,7 +251,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `<window> at N%: +T pp would pass` | run after the window resets, or pass a smaller `--max-pct` |
 | `--target is gone`, `--usd-target is gone` | drop the option; use `--max-pct` or `--precision` |
 | `low_precision` | send the result as is; on a manual meter, for a tighter result rerun with `--every 1` if you passed a larger `--every` |
-| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--force` to delete that run and start it again |
+| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--overwrite` to delete that run and start it again |
 | `meter_moved_idle`, `meter_jump` | close everything else using the plan; rerun with a new `--tag` |
 | `window_reset` (error) | rerun inside one window |
 | `window_unusable` | rerun with a larger `--max-pct` |
@@ -291,7 +291,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `--poll-every` | calls between meter reads | 1 |
 | `--idle-min` | minutes | 3 (manual 2) |
 | `--settle-min` | minutes | 2 (manual 5) |
-| `--force` | delete a used tag's run and start it again | off |
+| `--overwrite` | delete the run folder and result of a used `--tag` and start it again | off |
 | `--dry-run` | print the request only | off |
 
 ## Send your result

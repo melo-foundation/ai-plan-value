@@ -131,7 +131,7 @@ Press `Ctrl-C` once to stop after the current tasks and analyse up to that point
 
 Task folders: `~/.cache/codex-quota-runs/<tag>/`. Logs and manifest: `kits/codex/results/runs/<tag>/`. Result: `kits/codex/results/<tag>.json`.
 
-If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names (e.g. `plus-A2`), or add `--force` to delete all three and run the tag again.
+If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names (e.g. `plus-A2`), or add `--overwrite` to delete all three and run the tag again.
 
 ## 3. Watch
 
@@ -303,7 +303,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--target-pp is gone` | drop `--target-pp`; use `--max-pct` or `--precision` |
 | `--window is gone` | drop `--window` |
 | `low_precision` | send the result as is |
-| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--force` to delete that run and start it again |
+| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--overwrite` to delete that run and start it again |
 | `no price for <model>` | run the `prices` command it prints |
 | `meter_jump`, `meter_moved_idle` | close everything else using the account; rerun with a new `--tag` |
 | `other_codex_session` | close that session; rerun with a new `--tag` |
@@ -333,7 +333,8 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--settle-min` | minutes | 2 |
 | `--task-timeout-min` | minutes | 25 |
 | `--codex` | path | `codex` |
-| `--force` | start with other Codex processes open, or delete a used tag's run and start it again | off |
+| `--force` | start with other Codex processes open | off |
+| `--overwrite` | delete the run, work folder and result of a used `--tag` and start it again | off |
 | `--dry-run` | print commands only | off |
 
 `analyse` also takes `--dir <folder of rollout-*.jsonl, searched recursively>` or `--from <ISO> --to <ISO>`, with `--root <dir>`, `--plan`, `--model`, `--effort`, `--out <file>`.

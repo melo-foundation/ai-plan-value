@@ -139,7 +139,7 @@ Press `Ctrl-C` once to stop after the current task, give the final reading and a
 
 Task folders: `~/.cache/harness-quota-runs/<tag>/`. Logs and manifest: `kits/harness/results/runs/<tag>/`. Result: `kits/harness/results/<tag>.json`.
 
-If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--force` to delete all three and run the tag again.
+If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--overwrite` to delete all three and run the tag again.
 
 ## 3. Result
 
@@ -176,7 +176,7 @@ Failures for one tool: that tool's page.
 | `<tool> has no automatic meter` (Factory Droid, Cursor CLI, Devin) | run without `--auto-meter` |
 | `meter at N%: +10 pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |
 | `auto meter failed: …` | type the readings by hand; send the message with your result |
-| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--force` to delete that run and start it again |
+| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--overwrite` to delete that run and start it again |
 | `no aaPricing for <model>` | pick a `--model` the site prices |
 | `first task made no calls`, `3 failed tasks in a row` | send the `stderr` lines with your result |
 | `meter_moved_idle`, `meter_jump` | close everything else on the account; rerun with a new `--tag` |
@@ -213,7 +213,8 @@ Options for one tool (`--effort`, `--window`, `--bin` defaults, sandbox and requ
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<harness>-<arm>` |
 | `--bin` | path | per harness |
 | `--site` | path to `combined.json` | `public/data/combined.json` |
-| `--force` | start with other harness processes or preflight warnings, or delete a used tag's run and start it again | off |
+| `--force` | start with other harness processes or preflight warnings | off |
+| `--overwrite` | delete the run, work folder and result of a used `--tag` and start it again | off |
 | `--dry-run` | print commands only | off |
 
 ## Send your result

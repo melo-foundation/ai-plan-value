@@ -1,8 +1,9 @@
 /**
  * Run tags shared by the quota kits (kits/codex, kits/harness, kits/api-plan). A tag names a run's
  * work folder, its run folder (manifest, logs, rollout copies) and its result file; `run` refuses a
- * tag any of them already uses, and names the next free one. With --force it deletes them first: a
- * reused folder would mix the old run's task files and rollout copies into the new run's analysis.
+ * tag any of them already uses, and names the next free one. With --overwrite it deletes them first:
+ * a reused folder would mix the old run's task files and rollout copies into the new run's analysis.
+ * --force (start despite other processes) does not reuse a tag.
  *
  * Zero dependencies (Node ≥ 20).
  */
@@ -23,12 +24,12 @@ export function nextTag(tag, pathsOf) {
 
 /**
  * Before a run: returns when the tag is free. A used tag fails with the next free tag, or with
- * force deletes the tag's paths and logs them.
+ * overwrite deletes the tag's paths and logs them.
  */
-export function claimTag({ tag, pathsOf, force = false, fail, log = console.log }) {
+export function claimTag({ tag, pathsOf, overwrite = false, fail, log = console.log }) {
   const used = usedPaths(tag, pathsOf);
   if (!used.length) return;
-  if (!force) fail(`run ${tag} exists: pass --tag ${nextTag(tag, pathsOf)}, or --force to delete run ${tag} and start it again`);
+  if (!overwrite) fail(`run ${tag} exists: pass --tag ${nextTag(tag, pathsOf)}, or --overwrite to delete run ${tag} and start it again`);
   for (const p of used) fs.rmSync(p, { recursive: true, force: true });
-  log(`run ${tag} deleted (--force): ${used.join(", ")}`);
+  log(`run ${tag} deleted (--overwrite): ${used.join(", ")}`);
 }

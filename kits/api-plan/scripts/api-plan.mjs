@@ -686,7 +686,7 @@ async function cmdRun(a) {
     return;
   }
 
-  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(RESULTS_DIR, `${t}.json`)], force: !!a.force, fail, log });
+  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(RESULTS_DIR, `${t}.json`)], overwrite: !!a.overwrite, fail, log });
   if (!ctx.key) fail(`set ${ad.env} to the plan's API key`);
   if (!ctx.fee) fail(`--plan <name>; run: node kits/api-plan/scripts/api-plan.mjs plans --provider ${ad.id}`);
   fs.mkdirSync(runDir, { recursive: true });
@@ -1135,7 +1135,7 @@ run options
   --poll-every N      calls between meter reads (default 1)
   --idle-min N        idle check length (default 3; manual 2)
   --settle-min N      wait after the run (default 2; manual 5)
-  --force             delete a used tag's run and start it again
+  --overwrite         delete the run folder and result of a used --tag and start it again
   --dry-run           print the request and plan; no calls
 `;
 

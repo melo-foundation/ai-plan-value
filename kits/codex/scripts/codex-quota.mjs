@@ -696,7 +696,7 @@ async function cmdRun(a) {
     return;
   }
 
-  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)], force: !!a.force, fail, log });
+  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)], overwrite: !!a.overwrite, fail, log });
   const v = codexVersion(bin);
   if (!v) fail(`codex not found (${bin})`);
   const procs = otherAgentProcesses();
@@ -1746,7 +1746,8 @@ run options
   --settle-min        wait before the idle check, minutes (default 2)
   --task-timeout-min  per task (default 25)
   --codex             codex binary (default codex)
-  --force             start with other codex / pi processes running, or delete a used tag's run and start it again
+  --force             start with other codex / pi processes running
+  --overwrite         delete the run, work folder and result of a used --tag and start it again
   --dry-run           print the commands; no calls
 
 analyse options

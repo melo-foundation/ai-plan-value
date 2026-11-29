@@ -476,10 +476,12 @@ test("run: a used tag is refused with the next free one, before any call", async
   const dir = scratch();
   try {
     fs.mkdirSync(path.join(dir, "results", "runs", "glm1"), { recursive: true });
-    const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "glm1", "--base-url", "http://127.0.0.1:9/api/coding/paas/v4", "--meter-url", "http://127.0.0.1:9/quota"], { env: { ZAI_API_KEY: KEY }, dir });
-    assert.equal(r.code, 1);
-    assert.match(r.stderr, /run glm1 exists: pass --tag glm2, or --force to delete run glm1 and start it again/);
-    assert.ok(fs.existsSync(path.join(dir, "results", "runs", "glm1")));
+    for (const extra of [[], ["--force"]]) {
+      const r = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--tag", "glm1", "--base-url", "http://127.0.0.1:9/api/coding/paas/v4", "--meter-url", "http://127.0.0.1:9/quota", ...extra], { env: { ZAI_API_KEY: KEY }, dir });
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /run glm1 exists: pass --tag glm2, or --overwrite to delete run glm1 and start it again/);
+      assert.ok(fs.existsSync(path.join(dir, "results", "runs", "glm1")));
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
