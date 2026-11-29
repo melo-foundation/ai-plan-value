@@ -946,9 +946,98 @@ function rolloutFieldNames(file) {
   return { usage: [...usage], meter: [...meter] };
 }
 
+function loadPricesOrNull() {
+  try {
+    return JSON.parse(fs.readFileSync(PRICES_PATH, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Per-call and per-task usage of a rollout: last_token_usage of each token_count whose
+ * total_token_usage grew, and the final total_token_usage (minus the first one's starting point).
+ */
+export function rolloutTurnUsage(text) {
+  const kinds = (u) => {
+    const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+    return { uncached: n(u.input_tokens) - n(u.cached_input_tokens), cached: n(u.cached_input_tokens), cacheWrite: n(u.cache_write_input_tokens), output: n(u.output_tokens), reasoning: n(u.reasoning_output_tokens) };
+  };
+  const perCall = [];
+  let prev = null;
+  let total = null;
+  for (const line of String(text).split("\n")) {
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const info = o?.type === "event_msg" && o.payload?.type === "token_count" ? o.payload.info : null;
+    if (!info?.total_token_usage) continue;
+    const t = info.total_token_usage;
+    if (prev && Number(t.total_tokens) <= Number(prev.total_tokens)) continue;
+    if (info.last_token_usage) perCall.push(kinds(info.last_token_usage));
+    prev = t;
+    total = kinds(t);
+  }
+  return { perCall: perCall.length ? perCall : null, perTask: total };
+}
+
+/** tool, sandbox, turn-calls, turn-usage and misses steps of the smoke check from the tool task run. */
+function smokeToolSteps(S, tool, { fields, prices }) {
+  const ids = ["tool", "sandbox", "turn-calls", "turn-usage", "misses"];
+  if (!tool) {
+    for (const id of ids) S.add(id, "skipped", "the prompt did not run");
+    return;
+  }
+  const { r } = tool;
+  const sandboxErr = /bwrap|bubblewrap|landlock|seccomp|sandbox/i.test(r.stderr || "");
+  const hint = process.platform === "linux" && sandboxErr ? "the workspace-write sandbox did not start: install bubblewrap (dnf install bubblewrap / apt install bubblewrap) and allow unprivileged user namespaces" : r.timedOut ? "timed out after 10 min" : "";
+  const t = Smoke.toolCheck({ reply: tool.reply, dir: tool.dir, exitOk: r.code === 0, hint });
+  S.add("tool", t.status, t.reason);
+  // the existing confinement checks: the rollout's cwd is the task folder, nothing outside changed
+  const outside = [...tool.outside];
+  if (!tool.sessions.length) outside.push("no rollout with the task folder as its cwd");
+  const sb = Smoke.sandboxCheck({ outside, warnings: process.platform === "linux" && sandboxErr && !fs.existsSync(path.join(tool.dir, Smoke.TOOL_FILE)) ? [hint] : [], what: `the ${ARMS.A.sandbox} sandbox` });
+  S.add("sandbox", sb.status, sb.reason);
+  for (const s of tool.sessions) {
+    const f = rolloutFieldNames(s.file);
+    fields.usage.push(...f.usage);
+    fields.meter.push(...f.meter);
+  }
+  const calls = tool.sessions.flatMap((s) => s.events.filter((e) => e.kind === "call"));
+  const tc = tool.sessions.length ? Smoke.turnCalls(calls.length) : { status: "fail", reason: "no rollout for the tool task in the Codex sessions folder" };
+  S.add("turn-calls", tc.status, tc.reason);
+  if (tool.sessions.length) {
+    const parts = tool.sessions.map((s) => rolloutTurnUsage(fs.readFileSync(s.file, "utf8")));
+    const perCall = parts.flatMap((p) => p.perCall || []);
+    const perTask = parts.every((p) => p.perTask) ? Smoke.sumUsage(parts.map((p) => p.perTask)) : null;
+    const tu = Smoke.turnUsage({ perCall: perCall.length ? perCall : null, perTask });
+    S.add("turn-usage", tu.status, tu.reason);
+  } else S.add("turn-usage", "fail", "no rollout for the tool task");
+  // within-turn miss split (misses.mjs) on the tool task's own calls: counts only
+  if (!tool.sessions.length) S.add("misses", "skipped", "no rollout for the tool task");
+  else if (!tool.sessions.some((s) => s.hasTurns)) S.add("misses", "skipped", "no turn ids in the rollout (token_usage_record): update the Codex CLI");
+  else if (!prices) S.add("misses", "fail", "prices.json missing: run `node kits/codex/scripts/codex-quota.mjs prices`");
+  else {
+    try {
+      const m = MS.scanMisses({ sessions: tool.sessions, prices, excludeRoots: [] });
+      const follow = calls.filter((e) => e.turnCall > 0);
+      const missed = follow.filter((e) => e.miss > 0).length;
+      if (m.overall.unpricedCalls) S.add("misses", "fail", `the model has no price in prices.json: run \`node kits/codex/scripts/codex-quota.mjs prices\``);
+      else S.add("misses", "pass", `split computed: ${missed} of ${follow.length} follow-up calls with a within-turn miss`);
+    } catch (e) {
+      S.add("misses", "fail", `split failed: ${e.message}`);
+    }
+  }
+}
+
 /**
  * One `codex exec` of a one-line prompt in a throwaway folder, with the idle-ping command shape
- * (read-only sandbox, the run's model and effort). Writes kits/codex/results/smoke-codex-<date>.json.
+ * (read-only sandbox, the run's model and effort), then the tool task (Smoke.TOOL_PROMPT) with arm A's
+ * workspace-write sandbox in a second folder; the second meter reading is the tool task's last
+ * rate_limits. Writes kits/codex/results/smoke-codex-<date>.json.
  */
 async function cmdSmoke(a) {
   const bin = a.codex || "codex";
@@ -1017,6 +1106,37 @@ async function cmdSmoke(a) {
       }
     } else S.add("plan", "skipped", "no plan_type in the rollout");
   } else for (const id of ["usage", "model", "meter", "meter-fields", "plan"]) S.add(id, "skipped", "the prompt did not run");
+
+  // tool task: arm A's workspace-write sandbox and flags, in its own folder next to the ping's
+  const firstRate = run ? lastRateEvent(run.sessions)?.rate : null;
+  let tool = null;
+  if (run && run.r.code === 0) {
+    const tdir = path.join(base, "tool");
+    fs.mkdirSync(tdir);
+    const lastFile = path.join(base, "tool.last.txt");
+    const watch = Smoke.outsideWatch({ base, extra: [os.homedir(), process.cwd()] });
+    const startMs = Date.now();
+    log(`smoke · tool task · codex exec -s ${ARMS.A.sandbox}: ${Smoke.TOOL_PROMPT}`);
+    const r = await runCodex(bin, codexArgs({ dir: tdir, sandbox: ARMS.A.sandbox, model, effort, lastFile }), Smoke.TOOL_PROMPT, { timeoutMs: 10 * 60000, logFile: path.join(base, "tool.jsonl") });
+    const outside = watch.check(["tool.last.txt", "tool.jsonl"]);
+    let reply = "";
+    try {
+      reply = fs.readFileSync(lastFile, "utf8");
+    } catch {}
+    tool = { r, dir: tdir, reply, outside, sessions: sessionsUnder(tdir, startMs) };
+  }
+  smokeToolSteps(S, tool, { fields, prices: tool ? loadPricesOrNull() : null });
+
+  // second meter reading: the tool task's last rate_limits
+  const secondRate = tool ? lastRateEvent(tool.sessions)?.rate : null;
+  const wk = (rate) => (rate?.windows?.weekly ? { pct: rate.windows.weekly.pct, resetsAt: rate.windows.weekly.resetsAt } : null);
+  if (!tool) S.add("meter-moved", "skipped", "the tool task did not run");
+  else if (!wk(firstRate)) S.add("meter-moved", "skipped", "no first weekly reading");
+  else if (!wk(secondRate)) S.add("meter-moved", "fail", "no rate_limits in the tool task's rollout");
+  else {
+    const m = Smoke.meterMoved(wk(firstRate), wk(secondRate));
+    S.add("meter-moved", m.status, m.reason);
+  }
   if (base) fs.rmSync(base, { recursive: true, force: true });
 
   const report = Smoke.buildReport({ kit: "codex", kitDir: KIT_DIR, adapter: "codex", toolVersion: v ? `codex-cli ${v}` : null, plan: planId, model, steps: S.steps, fields, critical: ["binary", "prompt"], clean });

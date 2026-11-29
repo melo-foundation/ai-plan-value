@@ -24,6 +24,8 @@
  *   noUsage    true: responses carry no usage field
  *   shape      "bad": meter responses have an unknown shape
  *   leak       a string added as account_email to every JSON response
+ *   turnCache  true: a request that carries an earlier assistant turn reads the first user
+ *              message from the cache (the smoke check's second call)
  * Prints {"port": N} on stdout once listening.
  *
  * Test-only routes: GET /__requests (recorded request summaries), GET /__state (true usage),
@@ -75,6 +77,8 @@ function usageFor(body, api) {
     else if (api === "anthropic") write = sysT;
     seenSystems.add(sys);
   }
+  const msgs = body.messages || [];
+  if (cfg.turnCache && api !== "ollama" && msgs.some((m) => m.role === "assistant")) cached += Math.ceil(String(msgs.find((m) => m.role === "user")?.content ?? "").length / 4) + 8;
   const lines = user.match(/Write exactly (\d+) numbered lines/);
   let visible = lines ? Number(lines[1]) * 14 : /single word|number only/.test(user) ? 3 : 700 + ((calls * 37) % 400);
   const effort = api === "openai" ? body.reasoning_effort ?? null : api === "anthropic" ? (body.thinking?.type === "enabled" ? "high" : null) : body.think === true ? "high" : null;

@@ -51,5 +51,11 @@ for (let c = 0; c < calls; c++) {
 if (process.env.QWEN_TELEMETRY_OUTFILE && process.env.FAKE_NO_TELEMETRY !== "1") fs.appendFileSync(process.env.QWEN_TELEMETRY_OUTFILE, records);
 if (meterPath) fs.writeFileSync(meterPath, JSON.stringify(st));
 fs.writeFileSync("done.txt", "ok\n");
+// smoke tool task (a prompt naming t.js): FAKE_TOOL ok (default: write t.js here, answer 42) |
+// no42 (write it, answer Done.) | nofile (write nothing) | outside (also write ../t.js)
+const toolMode = argv.some((x) => /\bt\.js\b/.test(x)) ? process.env.FAKE_TOOL || "ok" : null;
+if (toolMode && toolMode !== "nofile") fs.writeFileSync("t.js", "console.log(6*7)\n");
+if (toolMode === "outside") fs.writeFileSync("../t.js", "console.log(6*7)\n");
+const reply = toolMode === "ok" || toolMode === "outside" ? "42" : "Done.";
 const stats = { models: { [model]: { api: { totalRequests: calls, totalErrors: 0, totalLatencyMs: 900 * calls }, tokens: tot } }, tools: { totalCalls: 2 } };
-console.log(JSON.stringify([{ type: "system", subtype: "init", session_id: "00000000-0000-4000-8000-000000000001", model }, { type: "assistant", message: { content: [{ type: "text", text: "Done." }] } }, { type: "result", subtype: "success", result: "Done.", usage: { input_tokens: tot.prompt, output_tokens: tot.candidates, cache_read_input_tokens: tot.cached }, stats }], null, 2));
+console.log(JSON.stringify([{ type: "system", subtype: "init", session_id: "00000000-0000-4000-8000-000000000001", model }, { type: "assistant", message: { content: [{ type: "text", text: reply }] } }, { type: "result", subtype: "success", result: reply, usage: { input_tokens: tot.prompt, output_tokens: tot.candidates, cache_read_input_tokens: tot.cached }, stats }], null, 2));

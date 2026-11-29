@@ -52,6 +52,12 @@ for (const [agent, recs] of Object.entries(lines)) {
 st.used += usd / beta;
 if (meterPath) fs.writeFileSync(meterPath, JSON.stringify(st));
 fs.writeFileSync("done.txt", "ok\n");
+// smoke tool task (a prompt naming t.js): FAKE_TOOL ok (default: write t.js here, answer 42) |
+// no42 (write it, answer Done.) | nofile (write nothing) | outside (also write ../t.js)
+const toolMode = argv.some((x) => /\bt\.js\b/.test(x)) ? process.env.FAKE_TOOL || "ok" : null;
+if (toolMode && toolMode !== "nofile") fs.writeFileSync("t.js", "console.log(6*7)\n");
+if (toolMode === "outside") fs.writeFileSync("../t.js", "console.log(6*7)\n");
+const reply = toolMode === "ok" || toolMode === "outside" ? "42" : "Done.";
 console.log(JSON.stringify({ role: "meta", type: "system.version", version: "2.0.0-fake" }));
-console.log(JSON.stringify({ role: "assistant", content: "Done.", tool_calls: [] }));
+console.log(JSON.stringify({ role: "assistant", content: reply, tool_calls: [] }));
 console.log(JSON.stringify({ role: "meta", type: "session.resume_hint", session_id: sid, command: `kimi -S ${sid}`, content: "resume" }));

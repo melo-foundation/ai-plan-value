@@ -29,7 +29,9 @@
  *      when a ping starts, as another client on the account would), FAKE_CODEX_LOGIN=chatgpt
  *      (`login status` reports ChatGPT; exec ignores an API key), FAKE_CODEX_API_MISS (API-key
  *      mode: cached | uncached follow-ups), FAKE_CODEX_TURNS=1 (token_usage_record lines in
- *      ChatGPT mode too).
+ *      ChatGPT mode too), FAKE_TOOL (smoke tool task, a prompt naming t.js: "ok" default writes
+ *      t.js in the -C folder and answers 42; "no42" writes it and answers Done.; "nofile" writes
+ *      nothing; "outside" also writes ../t.js). `-o <file>` gets the last message.
  *
  * Every timestamp written is earlier than the moment the process exits, as with the real CLI.
  */
@@ -91,6 +93,7 @@ if (process.env.FAKE_CODEX_EXIT) {
   process.exit(Number(process.env.FAKE_CODEX_EXIT));
 }
 const isPing = prompt.startsWith("Reply with the single word ok.");
+const toolMode = /\bt\.js\b/.test(prompt) ? process.env.FAKE_TOOL || "ok" : null;
 const textMode = resume || /do not run commands, call tools or read files/.test(prompt);
 const calls = isPing || textMode ? 1 : Number(process.env.FAKE_CODEX_CALLS || 4);
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -234,4 +237,9 @@ fs.rmdirSync(lockPath);
 const tail = Number(process.env.FAKE_CODEX_TAIL_MS ?? (isPing ? 300 : 0));
 const lastLineTs = base + 2 * (k - 1);
 if (Date.now() < lastLineTs + tail) pause(lastLineTs + tail - Date.now() + 1);
+if (toolMode && toolMode !== "nofile") fs.writeFileSync(path.join(cwd, "t.js"), "console.log(6*7)\n");
+if (toolMode === "outside") fs.writeFileSync(path.join(cwd, "..", "t.js"), "console.log(6*7)\n");
+const reply = isPing ? "ok" : toolMode === "ok" || toolMode === "outside" ? "42" : "Done.";
+if (opt("-o")) fs.writeFileSync(opt("-o"), reply + "\n");
 console.log(JSON.stringify({ type: "thread.started", thread_id: sid }));
+console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: reply } }));

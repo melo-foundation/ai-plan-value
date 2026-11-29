@@ -48,18 +48,18 @@ const CASES = {
   qwen: { install: (r) => fakeBin(r, "qwen", "fake-qwen.mjs"), args: ["--qwen-sandbox", "sandbox-exec"] },
   mistral: { install: (r) => fakeBin(r, "vibe", "fake-vibe.mjs") },
   muse: { install: (r) => fakeBinInstall(r, "muse", "muse"), args: ["--contributor", "on"] },
-  cursor: { install: (r) => fakeBinInstall(r, "cursor", "agent"), args: ["--included-usd", "20"], answers: ["3.5", "0"] },
+  cursor: { install: (r) => fakeBinInstall(r, "cursor", "agent"), args: ["--included-usd", "20"], answers: ["3.5", "0", "3.6", "0"] },
   devin: { install: () => null, answers: ["2.5", "41"] },
 };
 
 test("every adapter has a smoke case", () => assert.deepEqual(Object.keys(CASES).sort(), Object.keys(ADAPTERS).sort()));
 
 for (const [id, c] of Object.entries(CASES)) {
-  test(`smoke ${id}, manual meter: works; one prompt; names only in the report; URL valid`, async () => {
+  test(`smoke ${id}, manual meter: works; one prompt, one tool task with a multi-call turn, two readings; names only in the report; URL valid`, async () => {
     const s = setup(id);
     try {
       const bin = c.install(s.root);
-      const answers = c.answers || ["41.37%"];
+      const answers = c.answers || ["41.37%", "41.37%"];
       const r = await drive(["smoke", "--harness", id, ...(bin ? ["--bin", bin] : []), "--manual", "--force", ...(c.args || [])], { env: s.env, answer: (_u, _l, n) => answers[n - 1] ?? "skip" });
       assert.equal(r.code, 0, r.stderr + r.stdout);
       const rep = s.report(id);
@@ -72,6 +72,23 @@ for (const [id, c] of Object.entries(CASES)) {
       assert.ok(["pass", "skipped"].includes(st.model.status), st.model.reason);
       assert.ok(["pass", "skipped"].includes(st.login.status), st.login.reason);
       if (ADAPTERS[id].meter.auto) assert.equal(st["meter-auto"].reason, "--manual");
+      assert.deepEqual(rep.steps.slice(-5).map((x) => x.id), ["tool", "sandbox", "turn-calls", "turn-usage", "meter-moved"]);
+      if (id === "devin") for (const k of ["tool", "sandbox", "turn-calls", "turn-usage", "meter-moved"]) assert.equal(st[k].status, "skipped", k);
+      else {
+        for (const k of ["tool", "sandbox", "turn-usage"]) assert.equal(st[k].status, "pass", `${k}: ${st[k].reason}`);
+        if (id === "cursor") assert.equal(st["turn-calls"].status, "skipped");
+        else {
+          assert.equal(st["turn-calls"].status, "pass", st["turn-calls"].reason);
+          assert.match(st["turn-calls"].reason, /^\d+ model calls in the turn$/);
+        }
+        // per-call records beside per-task totals: they must add up
+        if (["antigravity", "gemini", "qwen", "kimi"].includes(id)) assert.match(st["turn-usage"].reason, /equal the sum of per-call usage/);
+        if (id === "cursor") assert.equal(st["meter-moved"].status, "pass", st["meter-moved"].reason);
+        else {
+          assert.equal(st["meter-moved"].status, "skipped", st["meter-moved"].reason);
+          assert.match(st["meter-moved"].reason, /whole-% meter/);
+        }
+      }
       if (id === "devin") assert.match(r.stdout, /==== task smoke/);
       else assert.ok(rep.fields.usage.length > 0, "no usage field names");
       assert.equal(r.prompts.length, answers.length, r.prompts.join("\n"));
@@ -136,7 +153,7 @@ test("smoke grok: automatic meter fails → partly; the manual reading is asked;
     assert.equal(st["meter-auto"].status, "fail");
     assert.match(st["meter-auto"].reason, /grok login/);
     assert.equal(st["meter-manual"].status, "pass");
-    assert.equal(r.prompts.length, 1);
+    assert.equal(r.prompts.length, 2, "a manual reading before and after the tool task");
     assertReport(rep, { secrets: [LEAK, LOGIN_SECRET], numbers: ["58", "42"], root: s.root });
   } finally {
     fs.rmSync(s.root, { recursive: true, force: true });
@@ -198,6 +215,100 @@ test("smoke devin: a failed session typed as fail → fails; Devin with --devin-
     const rep2 = s.report("devin");
     assert.equal(byId(rep2).binary.status, "fail");
     assert.equal(byId(rep2).login.status, "fail");
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke tool task fails: no 42 → tool fails with what to install; t.js outside the work folder → sandbox fails", async () => {
+  const s = setup("tool-fail");
+  try {
+    const bin = fakeGrokInstall(s.root);
+    const args = ["smoke", "--harness", "grok", "--bin", bin, "--manual", "--force"];
+    await drive(args, { env: { ...s.env, FAKE_TOOL: "no42" }, answer: () => "41%" });
+    const a = byId(s.report("grok"));
+    assert.equal(a.tool.status, "fail");
+    assert.match(a.tool.reason, /lacks its output: node did not run in the sandbox; install Node\.js/);
+    assert.equal(s.report("grok").result, "partly");
+    const r = await drive(args, { env: { ...s.env, FAKE_TOOL: "outside" }, answer: () => "41%" });
+    const rep = s.report("grok");
+    const b = byId(rep);
+    assert.equal(b.tool.status, "pass");
+    assert.equal(b.sandbox.status, "fail");
+    assert.match(b.sandbox.reason, /t\.js written outside the work folder: Grok Build's sandbox does not confine writes; turn it on/);
+    assertReport(rep, { secrets: [LEAK, LOGIN_SECRET, SESSION_ID], root: s.root });
+    assertIssueUrl(r.stdout, rep);
+    assert.ok(!fs.readdirSync(path.join(s.scratch, "work")).length, "throwaway folder left behind");
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke: bubblewrap missing → sandbox fails with the install line; one-call turn → turn-calls fails", async () => {
+  const s = setup("nobwrap");
+  try {
+    fs.rmSync(path.join(s.root, "bin", "bwrap"));
+    const bin = fakeBin(s.root, "droid", "fake-droid.mjs");
+    fs.mkdirSync(path.join(s.root, "nodebin"));
+    fs.symlinkSync(process.execPath, path.join(s.root, "nodebin", "node"));
+    const noBwrapPath = `${path.join(s.root, "bin")}:${path.join(s.root, "nodebin")}`;
+    await drive(["smoke", "--harness", "factory", "--bin", bin, "--manual", "--force"], { env: { ...s.env, PATH: noBwrapPath, FAKE_CALLS: "1" }, answer: () => "41%" });
+    const st = byId(s.report("factory"));
+    if (process.platform === "linux") {
+      assert.equal(st.sandbox.status, "fail");
+      assert.match(st.sandbox.reason, /bubblewrap \(bwrap\) not found: install it/);
+    }
+    assert.equal(st["turn-calls"].status, "fail");
+    assert.match(st["turn-calls"].reason, /^1 model call in the turn/);
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke muse with per-call records: turn-usage compares them with run.usage", async () => {
+  const s = setup("muse-percall");
+  try {
+    const bin = fakeBinInstall(s.root, "muse", "muse");
+    await drive(["smoke", "--harness", "muse", "--bin", bin, "--manual", "--force", "--contributor", "on"], { env: { ...s.env, FAKE_PER_CALL: "1" }, answer: () => "41%" });
+    const st = byId(s.report("muse"));
+    assert.equal(st["turn-usage"].status, "pass");
+    assert.match(st["turn-usage"].reason, /equal the sum of per-call usage/);
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke manual meter: second reading below the first, no reset → meter-moved fails", async () => {
+  const s = setup("backwards");
+  try {
+    const bin = fakeGrokInstall(s.root);
+    await drive(["smoke", "--harness", "grok", "--bin", bin, "--manual", "--force"], { env: s.env, answer: (_u, _l, n) => (n === 1 ? "41%" : "40%") });
+    const st = byId(s.report("grok"));
+    assert.equal(st["meter-moved"].status, "fail");
+    assert.match(st["meter-moved"].reason, /moved backwards without a reset/);
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke antigravity, automatic meter: moved → pass; stuck at 100% left → meter_stuck flag", async () => {
+  const s = setup("agy-auto");
+  try {
+    const bin = fakeBinInstall(s.root, "agy", "agy");
+    const r = await drive(["smoke", "--harness", "antigravity", "--bin", bin, "--force"], { env: s.env });
+    assert.equal(r.prompts.length, 0);
+    const rep = s.report("antigravity");
+    assert.equal(byId(rep)["meter-moved"].status, "pass", byId(rep)["meter-moved"].reason);
+    assert.equal(rep.flags, undefined);
+    const r2 = await drive(["smoke", "--harness", "antigravity", "--bin", bin, "--force"], { env: { ...s.env, FAKE_STUCK: "1" } });
+    const rep2 = s.report("antigravity");
+    const mv = byId(rep2)["meter-moved"];
+    assert.equal(mv.status, "fail");
+    assert.match(mv.reason, /^meter_stuck: pass --manual and type the readings; the weekly meter did not move/);
+    assert.deepEqual(rep2.flags, ["meter_stuck"]);
+    assert.equal(rep2.result, "partly");
+    assertReport(rep2, { secrets: [LEAK, LOGIN_SECRET, SESSION_ID], root: s.root });
+    assertIssueUrl(r2.stdout, rep2);
   } finally {
     fs.rmSync(s.root, { recursive: true, force: true });
   }

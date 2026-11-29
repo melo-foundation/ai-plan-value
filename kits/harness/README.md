@@ -2,11 +2,11 @@
 
 Measures the API dollars behind each percentage point of a subscription's usage meter by running the vendor's coding CLI on the Codex kit's fixed workload. It also gives the plan's monthly API value and subsidy multiple.
 
-Run the smoke check first; it uses one short prompt and gives a report to send:
+Run the smoke check first; it uses one short prompt and one tiny tool task and gives a report to send:
 
     node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok"
 
-Use the `--harness`, `--plan` and required inputs from your tool's page. When asked, type one meter reading as in [Manual readings](#manual-readings). Open the link it prints and press Create. The report is `kits/harness/results/smoke-<harness>-<date>.json`.
+Use the `--harness`, `--plan` and required inputs from your tool's page. When asked, type the meter reading as in [Manual readings](#manual-readings); it asks again after the tool task. Open the link it prints and press Create. The report is `kits/harness/results/smoke-<harness>-<date>.json`.
 
 | `smoke` option | Values | Default |
 |---|---|---|
@@ -69,7 +69,7 @@ Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
 2. Read kits/harness/README.md and the page for my tool linked from its Tools table, and follow them exactly. Do not edit the kit's files.
-3. Run the smoke check for my plan. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+3. Run the smoke check for my plan: one short prompt, one tiny tool task and a second meter reading; it takes a little longer and uses a few cents of quota. When it asks for a meter reading, ask me; it may ask twice. If a step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and do not start a full run until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
 Never print, log or store my keys.
 ```
@@ -155,6 +155,7 @@ Failures for one tool: that tool's page.
 | `check`: `<bin> not found` | install the harness or pass `--bin <path>` |
 | `check`: `close the processes listed above` | close them and run `check` again |
 | `smoke`: `close these first (or pass --force)` | close the other sessions of the harness and run `smoke` again |
+| `smoke`: `tool`, `sandbox` or `turn-calls` fails | install or change what the step's reason names, then run `smoke` again |
 | `smoke`: `partly` or `fails` | send the report as is |
 | `<tool> has no automatic meter` (Factory Droid, Cursor CLI, Devin) | run without `--auto-meter` |
 | `meter at N%: +10 pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |

@@ -623,9 +623,54 @@ function jsonValues(stdout, logDir, extra = []) {
   return vals;
 }
 
+const REPLY_KEYS = new Set(["response", "result", "text", "content", "message"]);
+/**
+ * Reply text of a headless run: string values under reply-like keys (response, result, text,
+ * content, message) in the JSON on stdout; plain stdout when it holds no JSON.
+ */
+export function replyText(stdout) {
+  const { values } = splitJsonStream(stdout);
+  if (!values.length) return String(stdout || "");
+  const out = [];
+  const walk = (v, depth) => {
+    if (depth > 10 || !v || typeof v !== "object") return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x === "string" && REPLY_KEYS.has(k)) out.push(x);
+      else walk(x, depth + 1);
+    }
+  };
+  values.forEach((v) => walk(v, 0));
+  return out.join("\n");
+}
+
+/**
+ * Stuck automatic meter in the smoke check (lib/stuck.mjs): both readings flat (plan window and
+ * fine window) while the tool task's API $ passed one stepPp of the site's $ per point; or every
+ * bucket 100% left on both readings (the reading's warning) while the task used tokens.
+ */
+export function smokeStuck({ ad, first, second, usage, model, plan, window, stuckOpts, site = null }) {
+  const readings = [
+    { pct: first.pct, fine: first.fine || undefined, mode: "auto", tasksDone: 0 },
+    { pct: second.pct, fine: second.fine || undefined, mode: "auto", tasksDone: 1 },
+  ];
+  let usd = 0;
+  let usdPerPp = null;
+  try {
+    const s = site || loadSite(DEFAULT_SITE);
+    const id = ad.siteModelId(model);
+    usd = priceTasks([{ usage }], priceFor(s, id), model).cum[1] ?? 0;
+    if (plan) usdPerPp = siteUsdPerPp({ siteMultiple: siteMultiple(s, plan, id, null)?.value, feeUsd: planFee(ad, plan, s)?.usd, windowsPerMonth: ad.meter.windows[window].perMonth });
+  } catch {}
+  if (usdPerPp && stuckMeter({ readings, cum: [0, usd], usdPerPp, opts: { ...stuckOpts, minReadings: 2, minUsd: 0, factor: 1 } })) return true;
+  const used = Object.values(Smoke.sumUsage(usage)).some((x) => x > 0);
+  return !!(first.warning && second.warning && used && Math.abs(first.pct - second.pct) < 1e-9);
+}
+
 /**
  * One headless run of a one-line prompt with the same command shape as a real task, in a throwaway
- * folder, then one meter reading. Writes kits/harness/results/smoke-<harness>-<date>.json.
+ * folder, one meter reading, the tool task (Smoke.TOOL_PROMPT) with the same command shape in a
+ * second folder, and a second meter reading. Writes kits/harness/results/smoke-<harness>-<date>.json.
  */
 async function cmdSmoke(a) {
   let ad;
@@ -705,6 +750,19 @@ async function cmdSmoke(a) {
   } else for (const id of ["usage", "model"]) S.add(id, "skipped", "the prompt did not run");
 
   let autoOk = false;
+  let first = null; // { pct, resetsAt, mode, fine?, warning? }
+  const stuckOpts = ad.meter.auto?.stuck || null;
+  const readAuto = async () => {
+    const m = await ad.meter.auto.read({ bin, model, dir: base, timeoutMs: meterTimeoutMs, window, a, inputs });
+    let fine = null;
+    if (stuckOpts && ad.meter.fineWindow && Number.isFinite(m.pct)) {
+      try {
+        const f = await ad.meter.auto.read({ bin, model, dir: base, timeoutMs: meterTimeoutMs, window: ad.meter.fineWindow, a, inputs });
+        if (Number.isFinite(f.pct)) fine = { pct: f.pct };
+      } catch {}
+    }
+    return { ...m, fine };
+  };
   if (!ad.meter.auto) {
     S.add("meter-auto", "skipped", "no automatic meter");
     S.add("meter-fields", "skipped", "no automatic meter");
@@ -716,8 +774,9 @@ async function cmdSmoke(a) {
     S.add("meter-fields", "skipped", "no harness binary");
   } else {
     try {
-      const m = await ad.meter.auto.read({ bin, model, dir: base, timeoutMs: meterTimeoutMs, window, a, inputs });
+      const m = await readAuto();
       autoOk = Number.isFinite(m.pct);
+      if (autoOk) first = { pct: m.pct, resetsAt: m.resetsAt ?? null, mode: "auto", fine: m.fine, warning: m.warning ?? null };
       fields.meter = m.fields || [];
       S.add("meter-auto", autoOk ? "pass" : "fail", autoOk ? `automatic: ${window} % parsed (unit ${ad.meter.unit})${m.warning ? `; ${m.warning}` : ""}` : "automatic: no percentage in the response");
       S.add("meter-fields", fields.meter.length ? "pass" : "fail", fields.meter.length ? "response field names recorded" : "no field names");
@@ -727,18 +786,83 @@ async function cmdSmoke(a) {
       S.add("meter-fields", "skipped", "no response");
     }
   }
+  const askManual = (label) => (ad.meter.manual.ask ? ad.meter.manual.ask(io, label, { plan, inputs }) : askReading(io, `${label} · ${ad.meter.manual.where}, % used: `, { allowLeft: ad.meter.manual.allowLeft }));
   if (autoOk) S.add("meter-manual", "skipped", "the automatic reading worked");
   else {
-    const label = "smoke reading";
-    const res = ad.meter.manual.ask ? await ad.meter.manual.ask(io, label, { plan, inputs }) : await askReading(io, `${label} · ${ad.meter.manual.where}, % used: `, { allowLeft: ad.meter.manual.allowLeft });
+    const res = await askManual("smoke reading");
     if (res.stop || res.skip) S.add("meter-manual", "skipped", res.skip ? "skipped at the prompt" : "no reading typed");
     else S.add("meter-manual", Number.isFinite(res.pct) ? "pass" : "fail", Number.isFinite(res.pct) ? `manual: reading parsed (unit ${ad.meter.unit})` : "manual: the reading did not parse");
+    if (Number.isFinite(res.pct)) first = { pct: res.pct, resetsAt: null, mode: "manual" };
+  }
+
+  // tool task: the real run's command (sandbox and permission flags) in a second work folder
+  const flags = [];
+  let tool = null;
+  const toolIds = ["tool", "sandbox", "turn-calls", "turn-usage"];
+  if (!r || r.stop || !(r.exit === 0 || r.code === 0)) for (const id of toolIds) S.add(id, "skipped", "the prompt did not run");
+  else if (ad.runTask) for (const id of toolIds) S.add(id, "skipped", `${ad.name} sessions cost ACUs: no tool task`);
+  else {
+    const tdir = path.join(base, "tool");
+    const tlog = path.join(base, "tool-logs");
+    fs.mkdirSync(tdir);
+    fs.mkdirSync(tlog);
+    const watch = Smoke.outsideWatch({ base, extra: [os.homedir(), process.cwd()] });
+    log(`smoke · tool task: ${Smoke.TOOL_PROMPT}`);
+    const cmd = ad.command({ dir: tdir, prompt: Smoke.TOOL_PROMPT, model, effort, logDir: tlog, taskId: "tool", a, inputs });
+    const tr = await runChild(bin, { ...cmd, cwd: cmd.cwd || tdir }, { timeoutMs, logFile: path.join(base, "tool.out") });
+    const outside = watch.check(["tool.out"]);
+    const tu = ad.parseUsage({ stdout: tr.stdout, logDir: tlog, taskId: "tool", model: null });
+    tool = { usage: tu };
+    fields.usage = [...fields.usage, ...usageFieldScan(jsonValues(tr.stdout, tlog, ad.usageSources ? ad.usageSources({ stdout: tr.stdout }) : []))];
+    const t = Smoke.toolCheck({ reply: replyText(tr.stdout), dir: tdir, exitOk: tr.code === 0 && !tr.timedOut, hint: [tr.timedOut ? `timed out after ${timeoutMs / 60000} min` : "", ...pre].filter(Boolean).join("; ") });
+    S.add("tool", t.status, t.reason);
+    // the preflight confinement checks (sandbox, bubblewrap, user namespaces, Docker / Podman)
+    const sb = Smoke.sandboxCheck({ outside, warnings: pre.filter((w) => /sandbox|bwrap|bubblewrap|namespace|docker|podman/i.test(w)), what: `${ad.name}'s sandbox` });
+    S.add("sandbox", sb.status, sb.reason);
+    const calls = tu.usage.length ? tu.usage.reduce((s, x) => s + (x.calls || 1), 0) : 0;
+    const tc = ad.callCount === false ? Smoke.turnCalls(null, { source: `${ad.name}'s output` }) : tu.usage.length ? Smoke.turnCalls(calls) : { status: "fail", reason: "no token usage for the tool task, so no call count" };
+    S.add("turn-calls", tc.status, tc.reason);
+    const perTask = ad.taskTotals ? ad.taskTotals({ stdout: tr.stdout, logDir: tlog, taskId: "tool", model: null }) : tu.tokenSource === "per-task" ? tu.usage : null;
+    const tus = Smoke.turnUsage({ perCall: tu.tokenSource === "per-call" ? tu.usage : null, perTask: perTask ? Smoke.sumUsage(perTask) : null });
+    S.add("turn-usage", tus.status, tus.reason);
+  }
+
+  // second meter reading
+  let second = null;
+  if (!first) S.add("meter-moved", "skipped", "no first reading");
+  else if (!tool) S.add("meter-moved", "skipped", "the tool task did not run");
+  else {
+    if (first.mode === "auto") {
+      try {
+        const m = await readAuto();
+        if (Number.isFinite(m.pct)) second = { pct: m.pct, resetsAt: m.resetsAt ?? null, fine: m.fine, warning: m.warning ?? null };
+        fields.meter = [...fields.meter, ...(m.fields || [])];
+      } catch (e) {
+        S.add("meter-moved", "fail", `second automatic reading: ${e.message}`);
+      }
+    } else {
+      const res = await askManual("smoke reading 2, after the tool task");
+      if (Number.isFinite(res.pct)) second = { pct: res.pct, resetsAt: null };
+    }
+    if (!S.get("meter-moved")) {
+      const res = ad.meter.manual.resolution;
+      const coarse = first.mode === "manual" ? !(res > 0 && res < 1) : null;
+      let mv = Smoke.meterMoved(first, second, { coarse });
+      if (second && stuckOpts && first.mode === "auto" && tool) {
+        const stuck = smokeStuck({ ad, first, second, usage: tool.usage.usage, model, plan, window, stuckOpts });
+        if (stuck) {
+          flags.push("meter_stuck");
+          mv = { status: "fail", reason: `meter_stuck: pass --manual and type the readings; the ${window} meter did not move during the tool task${stuckOpts.hint ? `; ${stuckOpts.hint}` : ""}` };
+        }
+      }
+      S.add("meter-moved", mv.status, mv.reason);
+    }
   }
   io.close();
   if (base) fs.rmSync(base, { recursive: true, force: true });
 
   const secrets = ["DEVIN_API_KEY", "KIMI_CODE_API_KEY", "MISTRAL_API_KEY", "DEVIN_ORG_ID"].map((k) => process.env[k]).filter(Boolean);
-  const report = Smoke.buildReport({ kit: "harness", kitDir: KIT_DIR, adapter: ad.id, toolVersion: version, plan, model, steps: S.steps, fields, critical: ["binary", "prompt"], clean, secrets });
+  const report = Smoke.buildReport({ kit: "harness", kitDir: KIT_DIR, adapter: ad.id, toolVersion: version, plan, model, steps: S.steps, fields, flags, critical: ["binary", "prompt"], clean, secrets });
   const hits = secretHits(report);
   if (hits.length) fail(`report not written: ${hits.map((h) => `${h.path} (${h.kind})`).join(", ")}`);
   const file = Smoke.writeReport(RESULTS_DIR, report);

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
-import { ISSUE_TEMPLATE, REPO_URL, RESULTS, SMOKE_PROMPT, SMOKE_SCHEMA, STATUSES, URL_LIMIT, issueUrl } from "./smoke.mjs";
+import { FOLLOW_UP_PROMPT, ISSUE_TEMPLATE, REPO_URL, RESULTS, SMOKE_PROMPT, SMOKE_SCHEMA, STATUSES, TOOL_PROMPT, URL_LIMIT, issueUrl } from "./smoke.mjs";
 
 /**
  * report: parsed smoke report. secrets: strings that must not appear (keys, leaked emails, ids).
@@ -20,7 +20,7 @@ export function assertReport(report, { secrets = [], numbers = [], root = null }
     assert.equal(typeof s.reason, "string");
     assert.ok(!s.reason.includes("\n"));
   }
-  for (const k of [...report.fields.usage, ...report.fields.meter]) assert.match(k, /^[A-Za-z_][A-Za-z0-9_.]*$/);
+  for (const k of [...report.fields.usage, ...report.fields.meter, ...(report.flags || [])]) assert.match(k, /^[A-Za-z_][A-Za-z0-9_.]*$/);
   const text = JSON.stringify(report);
   const walk = (v) => {
     assert.notEqual(typeof v, "number", `number in report: ${v}`);
@@ -30,7 +30,7 @@ export function assertReport(report, { secrets = [], numbers = [], root = null }
   walk(report);
   for (const s of secrets) assert.ok(!text.includes(s), `secret in report: ${s.slice(0, 6)}…`);
   for (const n of numbers) assert.ok(!new RegExp(`(^|\\D)${n}(\\D|$)`).test(text), `value ${n} in report`);
-  assert.ok(!text.includes(SMOKE_PROMPT), "prompt in report");
+  for (const p of [SMOKE_PROMPT, TOOL_PROMPT, FOLLOW_UP_PROMPT, "console.log(6*7)"]) assert.ok(!text.includes(p), "prompt in report");
   if (root) assert.ok(!text.includes(root), "test folder path in report");
   assert.ok(!text.includes(os.homedir()), "home path in report");
   assert.ok(!/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text), "email in report");

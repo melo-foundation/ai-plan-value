@@ -72,5 +72,11 @@ if (argv[0] === "agent" && argv[1] === "stdio") {
   st.used += usd / beta;
   if (meterPath) fs.writeFileSync(meterPath, JSON.stringify(st));
   fs.writeFileSync("done.txt", "ok\n");
-  console.log(JSON.stringify({ ...(process.env.FAKE_LEAK ? { user: process.env.FAKE_LEAK } : {}), text: "Done.", stopReason: "end_turn", sessionId: "00000000-0000-4000-8000-000000000001", requestId: "req", num_turns: calls, usage: u, modelUsage: { [model]: { inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheReadInputTokens: u.cache_read_input_tokens, modelCalls: calls, costUSD: usd } }, total_cost_usd: usd, usage_is_incomplete: false, cost_is_partial: false }));
+  // smoke tool task (a prompt naming t.js): FAKE_TOOL ok (default: write t.js here, answer 42) |
+  // no42 (write it, answer Done.) | nofile (write nothing) | outside (also write ../t.js)
+  const toolMode = argv.some((x) => /\bt\.js\b/.test(x)) ? process.env.FAKE_TOOL || "ok" : null;
+  if (toolMode && toolMode !== "nofile") fs.writeFileSync("t.js", "console.log(6*7)\n");
+  if (toolMode === "outside") fs.writeFileSync("../t.js", "console.log(6*7)\n");
+  const reply = toolMode === "ok" || toolMode === "outside" ? "42" : "Done.";
+  console.log(JSON.stringify({ ...(process.env.FAKE_LEAK ? { user: process.env.FAKE_LEAK } : {}), text: reply, stopReason: "end_turn", sessionId: "00000000-0000-4000-8000-000000000001", requestId: "req", num_turns: calls, usage: u, modelUsage: { [model]: { inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheReadInputTokens: u.cache_read_input_tokens, modelCalls: calls, costUSD: usd } }, total_cost_usd: usd, usage_is_incomplete: false, cost_is_partial: false }));
 }

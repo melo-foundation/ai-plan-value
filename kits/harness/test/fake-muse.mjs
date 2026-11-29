@@ -67,6 +67,13 @@ for (let c = 0; c < calls; c++) {
 st.used += usd / beta;
 if (meterPath) fs.writeFileSync(meterPath, JSON.stringify(st));
 fs.writeFileSync("done.txt", "ok\n");
+// smoke tool task (a prompt naming t.js): FAKE_TOOL ok (default: write t.js here, answer 42) |
+// no42 (write it, answer Done.) | nofile (write nothing) | outside (also write ../t.js)
+const toolMode = argv.some((x) => /\bt\.js\b/.test(x)) ? process.env.FAKE_TOOL || "ok" : null;
+if (toolMode && toolMode !== "nofile") fs.writeFileSync("t.js", "console.log(6*7)\n");
+if (toolMode === "outside") fs.writeFileSync("../t.js", "console.log(6*7)\n");
+const reply = toolMode === "ok" || toolMode === "outside" ? "42" : "Done.";
 const now = Date.now();
+rec("run.output", { text: reply });
 rec("run.usage", { model, model_calls: calls, usage: tot, allowance: { window: { used_percent: 3, resets_at_ms: now + 3 * 3600e3 }, weekly: { used_percent: st.used, resets_at_ms: now + 4 * 86400e3 } } });
 for (const l of lines) console.log(JSON.stringify(l));

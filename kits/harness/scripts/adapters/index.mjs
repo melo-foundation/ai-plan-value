@@ -68,6 +68,10 @@
  *   loginCheck({ a }) → { status: "pass" | "fail" | "skipped", reason }
  *                                                  smoke check: the stored login exists (never opened)
  *   usageSources({ stdout }) → [files]            smoke check: usage logs outside logDir (field names only)
+ *   taskTotals({ stdout, logDir, taskId, model }) → [usage records] | null
+ *                                                  smoke check: per-task totals beside the per-call
+ *                                                  records, for turn-usage (they must add up)
+ *   callCount     false                            the output has no model-call count (turn-calls skipped)
  *   meter.auto.read() may add fields: [names]      top-level field names of the raw response (smoke report)
  *                 and warning: string               a doubt about the reading, shown in the smoke report
  *   meter.autoDefault true                         automatic meter without --auto-meter (--manual or

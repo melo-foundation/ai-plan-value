@@ -40,4 +40,10 @@ const usd = ((u.inputTokens + u.cacheWriteTokens) * price.input + u.cacheReadTok
 st.used += usd / beta;
 if (meterPath) fs.writeFileSync(meterPath, JSON.stringify(st));
 fs.writeFileSync("done.txt", "ok\n");
-console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, duration_ms: 1234, duration_api_ms: 1234, result: "Done.", session_id: "00000000-0000-4000-8000-000000000001", request_id: "req", usage: u }));
+// smoke tool task (a prompt naming t.js): FAKE_TOOL ok (default: write t.js here, answer 42) |
+// no42 (write it, answer Done.) | nofile (write nothing) | outside (also write ../t.js)
+const toolMode = argv.some((x) => /\bt\.js\b/.test(x)) ? process.env.FAKE_TOOL || "ok" : null;
+if (toolMode && toolMode !== "nofile") fs.writeFileSync("t.js", "console.log(6*7)\n");
+if (toolMode === "outside") fs.writeFileSync("../t.js", "console.log(6*7)\n");
+const reply = toolMode === "ok" || toolMode === "outside" ? "42" : "Done.";
+console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, duration_ms: 1234, duration_api_ms: 1234, result: reply, session_id: "00000000-0000-4000-8000-000000000001", request_id: "req", usage: u }));

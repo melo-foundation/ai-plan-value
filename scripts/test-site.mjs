@@ -2481,6 +2481,20 @@ test("Every kit README has a copy-this-prompt block that stops before a full run
   }
 });
 
+test("Every kit README's copy-this-prompt block has the same step 3 (extended smoke check)", () => {
+  const steps = {};
+  for (const rel of ["kits/README.md", "kits/codex/README.md", "kits/api-plan/README.md", "kits/harness/README.md", "kits/claude-code/README.md"]) {
+    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    const lines = md.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("3. Run the smoke check for my plan"));
+    assert.equal(lines.length, 1, `${rel}: ${lines.length} step-3 lines`);
+    steps[rel] = lines[0];
+  }
+  const texts = [...new Set(Object.values(steps))];
+  assert.equal(texts.length, 1, `step 3 differs across kit READMEs:\n${Object.entries(steps).map(([r, t]) => `${r}: ${t}`).join("\n")}`);
+  const t = texts[0];
+  for (const want of ["one tiny tool task", "a second meter reading", "a few cents of quota", "it may ask twice", "`tool`", "`sandbox`", "`turn-calls`", "what it says to install or change", "do not start a full run until the smoke check passes", "A skipped `meter-moved` on a whole-% meter is not a failure", "If kits/status.json lists my plan as untested, show me the result and the issue link"]) assert.ok(t.includes(want), `step 3 lacks: ${want}`);
+});
+
 test("No committed file contains merge conflict markers", () => {
   const files = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => /\.(md|mjs|js|json|yml|html|css)$/.test(f));
   const bad = files.filter((f) => /^(<{7}|>{7}) /m.test(fs.readFileSync(path.join(ROOT, f), "utf8")));
@@ -3538,8 +3552,9 @@ test("smoke: Kit check issue form has the fields the prefilled URL fills, label 
 });
 
 test("smoke: every kit README starts with the smoke check and states its cost", () => {
-  const LINE = "Run the smoke check first; it uses one short prompt and gives a report to send";
-  for (const [rel, cmd] of [["kits/README.md", null], ["kits/codex/README.md", "codex-quota.mjs smoke"], ["kits/api-plan/README.md", "api-plan.mjs smoke"], ["kits/harness/README.md", "harness-quota.mjs smoke"]]) {
+  const TOOL = "Run the smoke check first; it uses one short prompt and one tiny tool task";
+  const API = "Run the smoke check first; it uses one short prompt and one follow-up call";
+  for (const [rel, cmd, LINE] of [["kits/README.md", null, TOOL], ["kits/codex/README.md", "codex-quota.mjs smoke", TOOL], ["kits/api-plan/README.md", "api-plan.mjs smoke", API], ["kits/harness/README.md", "harness-quota.mjs smoke", TOOL]]) {
     const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
     const at = md.indexOf(LINE);
     assert.ok(at > 0, `${rel}: no smoke line`);

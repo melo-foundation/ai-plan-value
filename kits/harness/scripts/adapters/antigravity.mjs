@@ -300,6 +300,12 @@ export default {
     if (effort) args.push("--effort", effort);
     return { args, env: {}, cwd: dir };
   },
+  /** smoke check: the per-task totals the tool reports beside its per-call records. */
+  taskTotals({ stdout }) {
+    const vals = splitJsonStream(stdout).values.filter((v) => v && typeof v === "object" && !Array.isArray(v));
+    const result = [...vals].reverse().find((v) => v.event === "result" && v.usage);
+    return result ? [usageRecord(result.usage)] : null;
+  },
   parseUsage({ stdout }) {
     const { usage, tokenSource } = usageFromOutput(stdout);
     return { usage, tokenSource };

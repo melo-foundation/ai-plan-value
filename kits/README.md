@@ -29,12 +29,12 @@ Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
 2. Read kits/README.md, pick the kit for my plan from its table, then read the page it links (a harness tool page: also kits/harness/README.md) and follow it exactly. Do not edit the kit's files.
-3. Run the smoke check for my plan. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+3. Run the smoke check for my plan: one short prompt, one tiny tool task and a second meter reading; it takes a little longer and uses a few cents of quota. When it asks for a meter reading, ask me; it may ask twice. If a step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and do not start a full run until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
 Never print, log or store my keys.
 ```
 
-Run the smoke check first; it uses one short prompt and gives a report to send:
+Run the smoke check first; it uses one short prompt and one tiny tool task (the API plan kit: one follow-up call) and gives a report to send:
 
     node kits/codex/scripts/codex-quota.mjs smoke --plan plus
     node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok"

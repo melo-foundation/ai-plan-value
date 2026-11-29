@@ -97,6 +97,8 @@ export default {
   command({ dir, prompt, model }) {
     return { args: ["-p", "--output-format", "json", "--model", model, "--force", "--sandbox", "enabled", "--trust", "--workspace", dir, prompt], env: {}, cwd: dir };
   },
+  // the json result carries token totals but no model-call count
+  callCount: false,
   parseUsage({ stdout, model }) {
     const usage = usageFromJson(stdout, model);
     return { usage, tokenSource: usage.length ? "per-task" : "none" };

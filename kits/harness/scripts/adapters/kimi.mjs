@@ -95,7 +95,7 @@ export function usageFromWire(text, model = null) {
   }
   const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
   const rec = ({ u, model: m }) => ({ model: m ?? seenModel ?? model ?? null, uncached: n(u.inputOther), cached: n(u.inputCacheRead), cacheWrite: n(u.inputCacheCreation), output: n(u.output), reasoning: 0, calls: 1 });
-  return { usage: (steps.length ? steps : turns).map(rec), perCall: steps.length > 0 };
+  return { usage: (steps.length ? steps : turns).map(rec), perCall: steps.length > 0, turns: turns.map(rec) };
 }
 
 /** /usages response → reading for `window` (monthly = limit_month_total, weekly = limit_7d, 5h = limit_5h). */
@@ -167,6 +167,12 @@ export default {
 
   command({ dir, prompt, model }) {
     return { args: ["-p", prompt, "--output-format", "stream-json", "-m", `kimi-code/${model}`], env: {}, cwd: dir };
+  },
+  /** smoke check: the per-task totals the tool reports beside its per-call records. */
+  taskTotals({ stdout, model }) {
+    const out = [];
+    for (const f of wireFiles(sessionIdFrom(stdout))) out.push(...usageFromWire(fs.readFileSync(f, "utf8"), model).turns);
+    return out.length ? out : null;
   },
   parseUsage({ stdout, model }) {
     const sid = sessionIdFrom(stdout);

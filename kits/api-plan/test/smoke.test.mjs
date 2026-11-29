@@ -72,7 +72,7 @@ const reportOf = (dir, id) => readJson(path.join(dir, "results", `smoke-${id}-${
 const byId = (rep) => Object.fromEntries(rep.steps.map((s) => [s.id, s]));
 const allOut = (r) => r.stdout + r.stderr;
 
-test("GLM, automatic meter: one call, no system prompt; report has field names only; URL valid", async () => {
+test("GLM, automatic meter: two calls (the second with the first as context), no system prompt; report has field names only; URL valid", async () => {
   const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.06, "5h": 0.03 }, start: { weekly: 20.3, "5h": 4.1 } });
   const dir = scratch();
   try {
@@ -83,14 +83,21 @@ test("GLM, automatic meter: one call, no system prompt; report has field names o
     assert.equal(rep.plan, "GLM Coding Lite ¥118 (mixed)");
     assert.equal(rep.result, "works", JSON.stringify(rep.steps));
     const s = byId(rep);
-    for (const id of ["endpoint", "key", "prompt", "usage", "model", "meter-auto", "meter-fields"]) assert.equal(s[id].status, "pass", JSON.stringify(s[id]));
+    assert.deepEqual(rep.steps.map((x) => x.id), ["endpoint", "key", "prompt", "usage", "model", "meter-auto", "meter-fields", "meter-manual", "turn-usage", "cached", "meter-moved"]);
+    for (const id of ["endpoint", "key", "prompt", "usage", "model", "meter-auto", "meter-fields", "turn-usage"]) assert.equal(s[id].status, "pass", JSON.stringify(s[id]));
+    assert.equal(s.cached.status, "skipped");
+    assert.match(s.cached.reason, /0 cached tokens/);
+    assert.equal(s["meter-moved"].status, "skipped");
+    assert.match(s["meter-moved"].reason, /whole-% meter/);
     assert.equal(s["meter-manual"].status, "skipped");
     assert.match(s["meter-auto"].reason, /weekly, 5h|5h, weekly/);
     assert.ok(rep.fields.usage.includes("prompt_tokens") && rep.fields.usage.includes("prompt_tokens_details.cached_tokens"), rep.fields.usage.join(","));
     assert.deepEqual(rep.fields.meter, ["account_email", "code", "data", "msg", "success"]);
     const reqs = (await fake.get("/__requests")).filter((x) => x.method === "POST");
-    assert.equal(reqs.length, 1, "exactly one model call");
+    assert.equal(reqs.length, 2, "exactly two model calls");
     assert.deepEqual(reqs[0].roles, ["user"]);
+    assert.deepEqual(reqs[1].roles, ["user", "assistant", "user"]);
+    assert.equal(reqs[1].maxTokens, 256);
     assert.equal(reqs[0].maxTokens, 256);
     // the fake's first call: 700 output tokens; meter at 20.3 % weekly, 4.1 % 5h
     assertReport(rep, { secrets: [KEY, LEAK, String(fake.port)], numbers: ["700", "20.3", "4.1"], root: dir });
@@ -107,7 +114,7 @@ test("Kimi, manual meter: one typed reading parsed, unit recorded, value not sto
   const fake = await startFake({ kind: "kimi", price: { input: 3, cachedInput: 0.3, output: 15 }, beta: { monthly: 0.6 }, start: { monthly: 12.345 } });
   const dir = scratch();
   try {
-    const r = await smoke(["--provider", "kimi", "--model", "kimi-k3", "--base-url", `${fake.url}/coding/v1`], { env: { KIMI_API_KEY: KEY }, dir, answers: ["about a third", "37.25%"] });
+    const r = await smoke(["--provider", "kimi", "--model", "kimi-k3", "--base-url", `${fake.url}/coding/v1`], { env: { KIMI_API_KEY: KEY }, dir, answers: ["about a third", "37.25%", "37.3%"] });
     assert.equal(r.code, 0, allOut(r));
     const rep = reportOf(dir, "kimi");
     assert.equal(rep.result, "works", JSON.stringify(rep.steps));
@@ -115,8 +122,9 @@ test("Kimi, manual meter: one typed reading parsed, unit recorded, value not sto
     assert.equal(s["meter-auto"].status, "skipped");
     assert.equal(s["meter-manual"].status, "pass");
     assert.match(s["meter-manual"].reason, /unit %/);
+    assert.equal(s["meter-moved"].status, "pass", s["meter-moved"].reason);
     assert.match(r.stdout, /kimi\.com\/membership/);
-    assertReport(rep, { secrets: [KEY, LEAK], numbers: ["37.25", "12.345"], root: dir });
+    assertReport(rep, { secrets: [KEY, LEAK], numbers: ["37.25", "37.3", "12.345"], root: dir });
     assertIssueUrl(r.stdout, rep);
   } finally {
     await fake.stop();
@@ -194,6 +202,61 @@ test("no key → fails at key; no call made; no reading typed is skipped", async
     assert.equal(s.prompt.status, "skipped");
     assert.equal(s["meter-manual"].status, "skipped");
     assert.equal((await fake.get("/__requests")).length, 0);
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const glmArgs = (fake) => ["--provider", "glm", "--model", "glm-5.3", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`];
+
+test("two-call exchange: call 2 reads call 1 from the cache → cached passes; a fine meter that moved → meter-moved passes", async () => {
+  const fake = await startFake({ kind: "glm", turnCache: true, price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.000001, "5h": 0.000001 }, resolution: { weekly: 0.001, "5h": 0.001 }, start: { weekly: 20.3, "5h": 4.1 } });
+  const dir = scratch();
+  try {
+    const r = await smoke(glmArgs(fake), { env: { ZAI_API_KEY: KEY }, dir });
+    assert.equal(r.code, 0, allOut(r));
+    const rep = reportOf(dir, "glm");
+    const s = byId(rep);
+    assert.equal(s["turn-usage"].status, "pass", s["turn-usage"].reason);
+    assert.equal(s.cached.status, "pass", s.cached.reason);
+    assert.equal(s["meter-moved"].status, "pass", s["meter-moved"].reason);
+    assert.equal(rep.result, "works");
+    assertReport(rep, { secrets: [KEY, LEAK], numbers: ["20.3", "4.1"], root: dir });
+    assertIssueUrl(r.stdout, rep);
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("meter-moved: the window reset between the readings → skipped; a typed reading below the first → fails", async () => {
+  const fake = await startFake({ kind: "glm", resetAtCall: { n: 1, window: "weekly" }, beta: { weekly: 0.06, "5h": 0.03 }, start: { weekly: 20.3, "5h": 4.1 } });
+  const dir = scratch();
+  try {
+    await smoke(glmArgs(fake), { env: { ZAI_API_KEY: KEY }, dir });
+    const s = byId(reportOf(dir, "glm"));
+    assert.equal(s["meter-moved"].status, "skipped");
+    assert.match(s["meter-moved"].reason, /reset between the readings/);
+    await smoke([...glmArgs(fake), "--manual"], { env: { ZAI_API_KEY: KEY }, dir, answers: ["37%", "30%"] });
+    const m = byId(reportOf(dir, "glm"));
+    assert.equal(m["meter-moved"].status, "fail");
+    assert.match(m["meter-moved"].reason, /moved backwards without a reset/);
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("second call fails → turn-usage fails; the first call's steps still pass", async () => {
+  const fake = await startFake({ kind: "glm", noUsage: true, beta: { weekly: 0.06 }, start: { weekly: 1 } });
+  const dir = scratch();
+  try {
+    await smoke(glmArgs(fake), { env: { ZAI_API_KEY: KEY }, dir });
+    const s = byId(reportOf(dir, "glm"));
+    assert.equal(s["turn-usage"].status, "fail");
+    assert.match(s["turn-usage"].reason, /no usage field/);
+    assert.equal(s.cached.status, "skipped");
   } finally {
     await fake.stop();
     fs.rmSync(dir, { recursive: true, force: true });

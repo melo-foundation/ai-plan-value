@@ -191,6 +191,11 @@ export default {
       cwd: dir,
     };
   },
+  /** smoke check: the per-task totals the tool reports beside its per-call records. */
+  taskTotals({ stdout }) {
+    const j = usageFromJson(stdout);
+    return j.length ? j : null;
+  },
   parseUsage({ stdout, logDir, taskId }) {
     const f = path.join(logDir, `${taskId}.telemetry.log`);
     if (fs.existsSync(f)) {

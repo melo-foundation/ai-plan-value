@@ -89,18 +89,30 @@ export function usageFromJsonl(stdout) {
     } else if (v.payload_type === "run.usage") runUsage = p;
   }
   if (perCall.length) return { usage: perCall, tokenSource: "per-call" };
+  const usage = taskRecords(runUsage);
+  return usage ? { usage, tokenSource: "per-task" } : { usage: [], tokenSource: "none" };
+}
+
+/** Per-task records from the last run.usage line of `muse exec --json` stdout, or null. */
+export function taskUsageFromJsonl(stdout) {
+  const runs = splitJsonStream(stdout).values.filter((v) => v && v.payload_type === "run.usage" && v.payload && typeof v.payload === "object");
+  return runs.length ? taskRecords(runs[runs.length - 1].payload) : null;
+}
+
+/** Per-task records from a run.usage payload (by model when it splits them), or null. */
+function taskRecords(runUsage) {
   if (runUsage) {
     const tok = runUsage.usage ?? runUsage.tokens ?? runUsage.total ?? runUsage;
     const models = runUsage.by_model ?? runUsage.models ?? null;
     if (models && typeof models === "object" && !Array.isArray(models) && Object.keys(models).length) {
       const usage = Object.entries(models).map(([m, t]) => usageRecord(t, m, t?.model_calls ?? t?.calls)).filter(Boolean);
-      if (usage.length) return { usage, tokenSource: "per-task" };
+      if (usage.length) return usage;
     }
     const model = typeof runUsage.model === "string" ? runUsage.model : runUsage.model?.model_id ?? runUsage.model_id ?? null;
     const r = usageRecord(tok, model, runUsage.model_calls ?? runUsage.calls ?? tok?.model_calls);
-    if (r) return { usage: [r], tokenSource: "per-task" };
+    if (r) return [r];
   }
-  return { usage: [], tokenSource: "none" };
+  return null;
 }
 
 export function planFromMeter(tier) {
@@ -182,6 +194,10 @@ export default {
     if (effort) args.push("--reasoning-effort", effort);
     args.push("--contributor-mode", inputs?.contributor ?? "on", prompt);
     return { args, env: {}, cwd: dir };
+  },
+  /** smoke check: the per-task totals the tool reports beside its per-call records. */
+  taskTotals({ stdout }) {
+    return taskUsageFromJsonl(stdout);
   },
   parseUsage({ stdout }) {
     return usageFromJsonl(stdout);

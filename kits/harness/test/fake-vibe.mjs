@@ -45,10 +45,16 @@ for (let c = 0; c < calls; c++) {
 }
 if (meterPath) fs.writeFileSync(meterPath, JSON.stringify(st));
 fs.writeFileSync("done.txt", "ok\n");
+// smoke tool task (a prompt naming t.js): FAKE_TOOL ok (default: write t.js here, answer 42) |
+// no42 (write it, answer Done.) | nofile (write nothing) | outside (also write ../t.js)
+const toolMode = argv.some((x) => /\bt\.js\b/.test(x)) ? process.env.FAKE_TOOL || "ok" : null;
+if (toolMode && toolMode !== "nofile") fs.writeFileSync("t.js", "console.log(6*7)\n");
+if (toolMode === "outside") fs.writeFileSync("../t.js", "console.log(6*7)\n");
+const reply = toolMode === "ok" || toolMode === "outside" ? "42" : "Done.";
 const out = opt("--output-dir");
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(
   path.join(out, "export.json"),
   JSON.stringify({ schema_version: 1, vibe_version: "3.1.5-fake", outcome: "finished", stop_reason: "end_turn", exit_code: 0, session_id: "00000000-0000-4000-8000-000000000001", usage: root, cost_usd: 0.01, steps: calls - 1, subagents: [{ model, usage: sub, steps: 1, status: "closed" }] }, null, 2) + "\n",
 );
-console.log("Done.");
+console.log(reply);

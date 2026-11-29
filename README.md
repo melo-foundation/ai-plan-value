@@ -8,7 +8,7 @@ AI coding subscriptions ranked by real cost per task: the API price of the work 
 
 Have some spare inference this week? Run a kit on your subscription and send the result: [kits/README.md](kits/README.md).
 
-- Start with the smoke check: one short prompt, and a prefilled "Kit check" issue to send.
+- Start with the smoke check: one short prompt and one tiny tool task, and a prefilled "Kit check" issue to send.
 - A full run stops at ±10% precision or 5% of the plan's limit, whichever comes first.
 - Plans that most need a measurement: [kits/NEEDED.md](kits/NEEDED.md).
 

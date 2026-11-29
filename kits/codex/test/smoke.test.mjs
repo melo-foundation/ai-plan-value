@@ -18,6 +18,12 @@ const AUTH_SECRET = "sk-codexAUTHSECRET0123456789abcdef";
 // token counts the fake writes for a ping (input 16000, cached 14000, output 5, total 16005)
 const NUMBERS = ["16000", "14000", "16005", "2000"];
 
+/** Fake meter state: weekly % used at the start (the fake floors readings to whole %). */
+function meterAt(home, weekly) {
+  const nowS = Math.floor(Date.now() / 1000);
+  fs.writeFileSync(path.join(home, "fake-meter.json"), JSON.stringify({ u: { "5h": 0.3, weekly }, resets: { "5h": nowS + 4 * 3600, weekly: nowS + 4 * 86400 }, n: 0 }));
+}
+
 function setup({ auth = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-smoke-"));
   const home = path.join(root, "codex-home");
@@ -32,10 +38,14 @@ function setup({ auth = true } = {}) {
 const smoke = (s, args, env = {}) =>
   spawnSync(process.execPath, [SCRIPT, "smoke", "--force", ...args], { encoding: "utf8", timeout: 60000, env: { ...process.env, CODEX_HOME: s.home, CODEX_QUOTA_SCRATCH: s.scratch, FAKE_CODEX_LEAK: LEAK, ...env } });
 
-test("smoke, Plus: every step passes; report has names only; issue URL carries it", () => {
+const STEPS = ["binary", "login", "prompt", "usage", "model", "meter", "meter-fields", "plan", "tool", "sandbox", "turn-calls", "turn-usage", "misses", "meter-moved"];
+const byId = (rep) => Object.fromEntries(rep.steps.map((x) => [x.id, x]));
+
+test("smoke, Plus: every step passes (tool task, sandbox, multi-call turn, misses, meter moved); report has names only; issue URL carries it", () => {
   const s = setup();
   try {
-    const r = smoke(s, ["--codex", FAKE, "--plan", "plus"]);
+    meterAt(s.home, 20.95); // the tool task's calls carry the weekly meter past 21 %
+    const r = smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_CODEX_TURNS: "1" });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const rep = s.report();
     assert.equal(rep.kit, "codex");
@@ -44,8 +54,12 @@ test("smoke, Plus: every step passes; report has names only; issue URL carries i
     assert.equal(rep.model, "gpt-6.2-sol");
     assert.equal(rep.toolVersion, "codex-cli 0.172.0");
     assert.equal(rep.result, "works", JSON.stringify(rep.steps));
-    assert.deepEqual(rep.steps.map((x) => x.id), ["binary", "login", "prompt", "usage", "model", "meter", "meter-fields", "plan"]);
+    assert.deepEqual(rep.steps.map((x) => x.id), STEPS);
     for (const st of rep.steps) assert.equal(st.status, "pass", JSON.stringify(st));
+    const by = byId(rep);
+    assert.match(by["turn-calls"].reason, /^4 model calls/);
+    assert.match(by["turn-usage"].reason, /equal the sum of per-call usage/);
+    assert.match(by.misses.reason, /of 3 follow-up calls/);
     assert.ok(rep.fields.usage.includes("cached_input_tokens"), rep.fields.usage.join(","));
     assert.ok(rep.fields.meter.includes("primary") && rep.fields.meter.includes("plan_type"), rep.fields.meter.join(","));
     assertReport(rep, { secrets: [LEAK, "acct-7f3e9c21", AUTH_SECRET, s.home], numbers: NUMBERS, root: s.root });
@@ -85,7 +99,7 @@ test("smoke: no codex binary, no login → fails at binary, rest skipped", () =>
     const by = Object.fromEntries(rep.steps.map((x) => [x.id, x]));
     assert.equal(by.binary.status, "fail");
     assert.equal(by.login.status, "fail");
-    for (const id of ["prompt", "usage", "model", "meter", "plan"]) assert.equal(by[id].status, "skipped", id);
+    for (const id of ["prompt", "usage", "model", "meter", "plan", "tool", "sandbox", "turn-calls", "turn-usage", "misses", "meter-moved"]) assert.equal(by[id].status, "skipped", id);
     assertReport(rep, { root: s.root });
   } finally {
     fs.rmSync(s.root, { recursive: true, force: true });
@@ -124,4 +138,56 @@ test("smoke: unknown --plan stops before any call", () => {
   } finally {
     fs.rmSync(s.root, { recursive: true, force: true });
   }
+});
+
+test("smoke tool task: no 42 → tool fails with what to change; t.js outside the work folder → sandbox fails", () => {
+  const s = setup();
+  try {
+    smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_TOOL: "no42" });
+    const a = byId(s.report());
+    assert.equal(a.tool.status, "fail");
+    assert.match(a.tool.reason, /lacks its output: node did not run in the sandbox; install Node\.js/);
+    assert.equal(a.sandbox.status, "pass");
+    assert.equal(s.report().result, "partly");
+    smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_TOOL: "nofile" });
+    assert.match(byId(s.report()).tool.reason, /no t\.js and no output: the agent ran no tools; check the permission and sandbox flags/);
+    const r = smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_TOOL: "outside" });
+    const rep = s.report();
+    const b = byId(rep);
+    assert.equal(b.tool.status, "pass");
+    assert.equal(b.sandbox.status, "fail");
+    assert.match(b.sandbox.reason, /t\.js written outside the work folder: the workspace-write sandbox does not confine writes/);
+    assertReport(rep, { secrets: [LEAK, AUTH_SECRET], root: s.root });
+    assertIssueUrl(r.stdout, rep);
+    assert.ok(!fs.readdirSync(path.join(s.scratch, "work")).length, "throwaway folder left behind");
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke: one-call turn → turn-calls fails; no turn ids → misses skipped; whole-% meter that did not move → skipped", () => {
+  const s = setup();
+  try {
+    smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_CODEX_CALLS: "1" });
+    const by = byId(s.report());
+    assert.equal(by["turn-calls"].status, "fail");
+    assert.match(by["turn-calls"].reason, /^1 model call in the turn/);
+    assert.equal(by["turn-usage"].status, "pass");
+    assert.equal(by.misses.status, "skipped");
+    assert.match(by.misses.reason, /update the Codex CLI/);
+    assert.equal(by["meter-moved"].status, "skipped");
+    assert.match(by["meter-moved"].reason, /whole-% meter/);
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke rolloutTurnUsage: per-call last_token_usage sums to the final total; repeated token_count lines count once", async () => {
+  const { rolloutTurnUsage } = await import("../scripts/codex-quota.mjs");
+  const tc = (total, last) => JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: total, last_token_usage: last } } });
+  const u = (i, c, o, r) => ({ input_tokens: i, cached_input_tokens: c, output_tokens: o, reasoning_output_tokens: r, total_tokens: i + o });
+  const text = [tc(u(100, 50, 10, 2), u(100, 50, 10, 2)), tc(u(100, 50, 10, 2), u(100, 50, 10, 2)), tc(u(300, 200, 25, 6), u(200, 150, 15, 4))].join("\n");
+  const x = rolloutTurnUsage(text);
+  assert.equal(x.perCall.length, 2);
+  assert.deepEqual(x.perTask, { uncached: 100, cached: 200, cacheWrite: 0, output: 25, reasoning: 6 });
 });
