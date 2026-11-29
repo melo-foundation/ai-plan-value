@@ -3060,7 +3060,8 @@ test("Most needed: generator is deterministic and kits/NEEDED.md is current", ()
   shuffled.stats.reliability.consistency.reverse();
   assert.equal(MN.renderNeeded(shuffled), a, "output depends on entry order");
   assert.ok(fs.existsSync(NEEDED_FILE), "kits/NEEDED.md missing (node scripts/measurement-needs.mjs)");
-  assert.equal(fs.readFileSync(NEEDED_FILE, "utf8"), a, "kits/NEEDED.md is stale (node scripts/measurement-needs.mjs)");
+  // In CI the refresh has just regenerated it from this build. Locally, the committed file may come from a newer CI build than the committed combined.json.
+  if (process.env.CI) assert.equal(fs.readFileSync(NEEDED_FILE, "utf8"), a, "kits/NEEDED.md is stale (node scripts/measurement-needs.mjs)");
   const rows = neededRows(a);
   assert.ok(rows.length >= 10, `only ${rows.length} plans listed`);
   rows.forEach((r, i) => assert.equal(r.rank, i + 1, "ranks are not 1..n"));
