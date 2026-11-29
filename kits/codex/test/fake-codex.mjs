@@ -26,7 +26,10 @@
  *      prompt cache never hits), FAKE_CODEX_TAIL_MS (ms between the last token_count timestamp and
  *      exit, default 300 for pings and 0 for tasks; the real codex-cli 0.172.0 returns about 2.7 s after a ping's last
  *      token_count), FAKE_CODEX_IDLE_PP (JSON {"5h", weekly}: pp of outside use added to the meter
- *      when a ping starts, as another client on the account would).
+ *      when a ping starts, as another client on the account would), FAKE_CODEX_LOGIN=chatgpt
+ *      (`login status` reports ChatGPT; exec ignores an API key), FAKE_CODEX_API_MISS (API-key
+ *      mode: cached | uncached follow-ups), FAKE_CODEX_TURNS=1 (token_usage_record lines in
+ *      ChatGPT mode too).
  *
  * Every timestamp written is earlier than the moment the process exits, as with the real CLI.
  */
@@ -39,6 +42,31 @@ const argv = process.argv.slice(2);
 if (argv[0] === "--version") {
   console.log("codex-cli 0.172.0");
   process.exit(0);
+}
+// `codex login --with-api-key` (key on stdin → $CODEX_HOME/auth.json, auth_mode apikey) and
+// `codex login status` (FAKE_CODEX_LOGIN=chatgpt: always a ChatGPT login), as codex-cli 0.172.0
+if (argv[0] === "login") {
+  const authPath = path.join(process.env.CODEX_HOME || "/nonexistent", "auth.json");
+  if (argv.includes("--with-api-key")) {
+    const k = fs.readFileSync(0, "utf8").trim();
+    fs.writeFileSync(authPath, JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: k }), { mode: 0o600 });
+    console.log("API key saved. Authentication is checked when you send a request.");
+    process.exit(0);
+  }
+  if (argv[1] === "status") {
+    if (process.env.FAKE_CODEX_LOGIN === "chatgpt") {
+      console.log("Logged in using ChatGPT");
+      process.exit(0);
+    }
+    const auth = fs.existsSync(authPath) ? JSON.parse(fs.readFileSync(authPath, "utf8")) : null;
+    if (auth?.auth_mode === "apikey") {
+      console.log(`API key configured - ${auth.OPENAI_API_KEY.slice(0, 8)}***${auth.OPENAI_API_KEY.slice(-4)}`);
+      process.exit(0);
+    }
+    console.log("Not logged in");
+    process.exit(1);
+  }
+  process.exit(2);
 }
 if (argv[0] !== "exec") process.exit(2);
 const resume = argv[1] === "resume";
@@ -69,6 +97,18 @@ const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 if (!isPing && process.env.FAKE_CODEX_SLEEP_MS) pause(Number(process.env.FAKE_CODEX_SLEEP_MS));
 
 const home = process.env.CODEX_HOME;
+// API-key mode ($CODEX_HOME/auth.json auth_mode apikey): no rate_limits, one turn per exec with
+// token_usage_record lines; a follow-up call resends the previous call's input, reported cached
+// (FAKE_CODEX_API_MISS=cached, default) or 60% uncached (=uncached). A key in the environment
+// exits 7: the agent must not see it.
+const authFile = path.join(home, "auth.json");
+const apiMode = process.env.FAKE_CODEX_LOGIN !== "chatgpt" && fs.existsSync(authFile) && JSON.parse(fs.readFileSync(authFile, "utf8")).auth_mode === "apikey";
+if (apiMode && (process.env.OPENAI_API_KEY || process.env.OPENAI_ADMIN_KEY || process.env.CODEX_API_KEY)) {
+  process.stderr.write("error: key in the agent environment\n");
+  process.exit(7);
+}
+const turnRecords = apiMode || process.env.FAKE_CODEX_TURNS === "1";
+const turnId = crypto.randomUUID();
 const statePath = path.join(home, "fake-meter.json");
 const lockPath = path.join(home, "fake-meter.lock");
 const cachePath = path.join(home, "fake-cache.json");
@@ -160,6 +200,14 @@ for (let c = 0; c < calls; c++) {
     output = isPing ? 5 : 900 + ((st.n * 131) % 600);
     reasoning = Math.round(output * 0.4);
   }
+  if (apiMode && !isPing) {
+    // the turn's context grows 3000 tokens a call; follow-ups resend the previous input
+    const input = 20000 + 3000 * c;
+    const prev = c > 0 ? 20000 + 3000 * (c - 1) : 0;
+    cached = c === 0 ? 0 : process.env.FAKE_CODEX_API_MISS === "uncached" ? Math.floor(prev * 0.4) : prev;
+    uncached = input - cached;
+  }
+  if (turnRecords) push("token_usage_record", { thread_id: sid, turn_id: turnId, session_id: sid, usage: {} });
   const last = { input_tokens: uncached + cached, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: reasoning, total_tokens: uncached + cached + output };
   for (const key of Object.keys(total)) total[key] += last[key];
   const usd = (uncached * price.input * weight.input + cached * price.cachedInput * weight.cached + (output - reasoning) * price.output * weight.output + reasoning * price.output * weight.reasoning) / 1e6;
@@ -175,7 +223,7 @@ for (let c = 0; c < calls; c++) {
     ...(leak ? { account_id: leak } : {}),
   };
   for (const w of ["5h", "weekly"]) st.u[w] += usd / beta[w];
-  push("event_msg", { type: "token_count", info: { total_token_usage: { ...total }, last_token_usage: last, last_usage_includes_reasoning: true, model_context_window: 475000 }, ...(process.env.FAKE_CODEX_NO_RATE === "1" ? {} : { rate_limits: rate }) });
+  push("event_msg", { type: "token_count", info: { total_token_usage: { ...total }, last_token_usage: last, last_usage_includes_reasoning: true, model_context_window: 475000 }, ...(process.env.FAKE_CODEX_NO_RATE === "1" || apiMode ? {} : { rate_limits: rate }) });
 }
 fs.appendFileSync(file, lines.join("\n") + "\n");
 fs.writeFileSync(path.join(sessDir, `${sid}.json`), JSON.stringify(sess));

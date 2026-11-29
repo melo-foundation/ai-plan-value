@@ -122,7 +122,7 @@ test("poolSets, poolResults: set ids kept across files (#2 on a repeat), plans a
   assert.ok(Math.abs(s.mixes.half.byAnchor[0].est - (10 * w.weights.cached.est) / use) < 1e-9);
   assert.ok(s.mixes.half.byAnchor[0].ci95[0] < 9 * w.weights.cached.est && s.mixes.half.byAnchor[0].ci95[1] > 11 * w.weights.cached.est, "the anchor's interval and the weights' both carried");
   const m = WT.mixesFor({ input: 2, output: 10 }, [{ tag: "B", arm: "B", mix: [0.5, 0, 0.25, 0.25] }]);
-  assert.deepEqual(m["3:1"].shares.map((x) => Math.round(x * 1000) / 1000), [0.375, 0, 0.313, 0.313]);
+  assert.deepEqual(m["3:1"].shares.map((x) => Math.round(x * 1000) / 1000), [0.375, 0, 0.313, 0.313, 0]);
   assert.deepEqual(m.aa.shares, [0.5, 0, 0.25, 0.25]);
 });
 
@@ -154,13 +154,18 @@ test("an arm missing, or a kind below 5% of every fit run: held at 1, not identi
   assert.ok(r.flags.some((f) => f.code === "arm_missing" && /reasoning/.test(f.detail)));
 });
 
-test("kindUsd splits a call into uncached, cached, visible output and reasoning at API prices", () => {
+test("kindUsd splits a call into uncached, cached, visible output, reasoning and within-turn miss at API prices", () => {
   const p = { input: 2, cachedInput: 0.1, output: 10 };
   const k = WT.kindUsd({ input: 10000, cached: 8000, output: 3000, reasoning: 1000 }, true, p);
-  assert.deepEqual(k.tokens, [2000, 8000, 2000, 1000]);
-  assert.deepEqual(k.usd.map((x) => Math.round(x * 1e6) / 1e6), [0.004, 0.0008, 0.02, 0.01]);
+  assert.deepEqual(k.tokens, [2000, 8000, 2000, 1000, 0]);
+  assert.deepEqual(k.usd.map((x) => Math.round(x * 1e6) / 1e6), [0.004, 0.0008, 0.02, 0.01, 0]);
   // output_tokens without reasoning
-  assert.deepEqual(WT.kindUsd({ input: 100, cached: 0, output: 50, reasoning: 30 }, false, p).tokens, [100, 0, 50, 30]);
+  assert.deepEqual(WT.kindUsd({ input: 100, cached: 0, output: 50, reasoning: 30 }, false, p).tokens, [100, 0, 50, 30, 0]);
+  // misses come out of uncached input, priced at the input rate, never above it
+  const m = WT.kindUsd({ input: 10000, cached: 8000, output: 3000, reasoning: 1000 }, true, p, 1500);
+  assert.deepEqual(m.tokens, [500, 8000, 2000, 1000, 1500]);
+  assert.equal(Math.round(m.usd[4] * 1e6) / 1e6, 0.003);
+  assert.deepEqual(WT.kindUsd({ input: 100, cached: 50, output: 1, reasoning: 0 }, true, p, 900).tokens, [0, 50, 1, 0, 50]);
 });
 
 test("runFromSessions: readings carry the $ vector through the call (lag 0) and before it (lag 1); repeated calls dropped", () => {

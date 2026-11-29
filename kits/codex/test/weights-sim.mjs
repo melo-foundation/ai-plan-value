@@ -21,7 +21,7 @@ const KINDS = ["input", "cached", "output", "reasoning"];
 const iso = (ms) => new Date(ms).toISOString();
 
 /**
- * opts: { seed, arms: [{ arm, tag, targetPp (weekly) }], weight: { weekly: {kind: w}, "5h": {kind: w} } or one
+ * opts: { seed, arms: [{ arm, tag, targetPp (weekly), turnCalls?, missProb?, missFrac: [lo, hi] share of cached moved to uncached on a miss }], weight: { weekly: {kind: w}, "5h": {kind: w} } or one
  * { kind: w } for both, beta: { "5h", weekly }, price, callsPerSession, armNoise }
  * armNoise: SD of an arm-level ln factor on the meter's rate (one draw per arm, both windows), the
  * account × day effect replicate sets average out.
@@ -46,7 +46,7 @@ export function simulateArms(opts = {}) {
     startMs: Date.parse("2026-11-28T09:00:00Z"),
     ...opts,
   };
-  const wOf = (win) => (o.weight[win] ? { input: 1, cached: 1, output: 1, reasoning: 1, ...o.weight[win] } : { input: 1, cached: 1, output: 1, reasoning: 1, ...o.weight });
+  const wOf = (win) => (o.weight[win] ? { input: 1, cached: 1, output: 1, reasoning: 1, miss: 1, ...o.weight[win] } : { input: 1, cached: 1, output: 1, reasoning: 1, miss: 1, ...o.weight });
   const rnd = mulberry32(o.seed);
   const U = { weekly: 20.3 + rnd(), "5h": 1 + rnd() };
   const resets = { "5h": Math.floor(o.startMs / 1000) + 5 * 3600, weekly: Math.floor(o.startMs / 1000) + 6 * 86400 };
@@ -66,6 +66,7 @@ export function simulateArms(opts = {}) {
       push("session_meta", { session_id: sid, id: sid, cwd, originator: "codex_exec", cli_version: "0.172.0", source: "exec" });
       push("turn_context", { model: "gpt-6.2-sol", effort: spec.arm === "reasoning" ? "high" : "low", cwd });
       const total = { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 };
+      let turn = null;
       for (let c = 0; c < o.callsPerSession && U.weekly - startWeekly < spec.targetPp + 0.15; c++) {
         t += 9000;
         // a 5h window resets when it would pass 90%
@@ -74,11 +75,27 @@ export function simulateArms(opts = {}) {
           resets["5h"] = Math.floor(t / 1000) + 5 * 3600;
         }
         const tok = Object.fromEntries(KINDS.map((k) => [k, Math.round(mix[k][0] + rnd() * (mix[k][1] - mix[k][0]))]));
-        const usd = { input: (tok.input * o.price.input) / 1e6, cached: (tok.cached * o.price.cachedInput) / 1e6, output: (tok.output * o.price.output) / 1e6, reasoning: (tok.reasoning * o.price.output) / 1e6 };
+        // turns (spec.turnCalls calls each, token_usage_record lines): a follow-up call misses
+        // the cache on part of its prefix with probability spec.missProb
+        let missTok = 0;
+        if (spec.turnCalls) {
+          const pos = c % spec.turnCalls;
+          if (pos === 0) turn = { id: `${sid.slice(0, 24)}${String(c).padStart(12, "0")}`, prevInput: null };
+          if (pos > 0 && rnd() < (spec.missProb ?? 0)) {
+            const [lo, hi] = spec.missFrac ?? [0.3, 1];
+            const moved = Math.round(tok.cached * (lo + (hi - lo) * rnd()));
+            tok.cached -= moved;
+            tok.input += moved;
+          }
+          missTok = RF.missTokens(tok.input + tok.cached, tok.cached, turn.prevInput);
+          turn.prevInput = tok.input + tok.cached;
+          push("token_usage_record", { turn_id: turn.id, usage: {} });
+        }
+        const usd = { input: ((tok.input - missTok) * o.price.input) / 1e6, cached: (tok.cached * o.price.cachedInput) / 1e6, output: (tok.output * o.price.output) / 1e6, reasoning: (tok.reasoning * o.price.output) / 1e6, miss: (missTok * o.price.input) / 1e6 };
         const read = { "5h": Math.floor(U["5h"]), weekly: Math.floor(U.weekly) };
         for (const w of ["5h", "weekly"]) {
           const wt = wOf(w);
-          U[w] += (mult * KINDS.reduce((a, k) => a + usd[k] * wt[k], 0)) / o.beta[w];
+          U[w] += (mult * [...KINDS, "miss"].reduce((a, k) => a + usd[k] * wt[k], 0)) / o.beta[w];
         }
         const last = { input_tokens: tok.input + tok.cached, cached_input_tokens: tok.cached, cache_write_input_tokens: 0, output_tokens: tok.output + tok.reasoning, reasoning_output_tokens: tok.reasoning, total_tokens: tok.input + tok.cached + tok.output + tok.reasoning };
         for (const k of Object.keys(total)) total[k] += last[k];

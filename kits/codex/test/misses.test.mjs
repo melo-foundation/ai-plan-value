@@ -1,0 +1,311 @@
+// Within-turn cache misses: parsing turn ids, the miss per call, the misses command, the miss
+// weight in the weights fit, and api-check on the fake codex.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import * as RF from "../scripts/rollout-fit.mjs";
+import * as WT from "../scripts/weights.mjs";
+import * as MS from "../scripts/misses.mjs";
+import * as AC from "../scripts/api-check.mjs";
+import { URL_LIMIT } from "../../lib/smoke.mjs";
+import { planById } from "../scripts/plans.mjs";
+import { simulateArms } from "./weights-sim.mjs";
+import { PRICES } from "./sim.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
+const FAKE = path.join(here, "fake-codex.mjs");
+const REAL_PRICES = JSON.parse(fs.readFileSync(path.join(here, "..", "prices.json"), "utf8"));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "codex-misses-"));
+
+const SID = "019a0000-1111-7222-8333-444455556666";
+const USER_CWD = "/home/someone/secret-project";
+
+/**
+ * A rollout in the codex-cli 0.172.0 line shapes: calls [{ turn, input, cached, output }], each a
+ * token_usage_record (turn != null) and a token_count. task: turn ids also on task_started.
+ */
+function rollout({ sid = SID, cwd = USER_CWD, calls, startMs = Date.now() - 3600000, records = true, task = false, model = "gpt-6.2-sol", effort = "medium" }) {
+  let t = startMs;
+  const lines = [];
+  const push = (type, payload) => lines.push(JSON.stringify({ timestamp: new Date((t += 1000)).toISOString(), type, payload }));
+  push("session_meta", { session_id: sid, id: sid, cwd, originator: "codex_exec", cli_version: "0.172.0", source: "exec", account_email: "someone@example.com" });
+  push("turn_context", { model, effort, cwd });
+  const total = { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 };
+  let lastTurn = null;
+  for (const c of calls) {
+    if (task && c.turn !== lastTurn) push("event_msg", { type: "task_started", turn_id: c.turn });
+    lastTurn = c.turn;
+    if (records && c.turn) push("token_usage_record", { thread_id: sid, turn_id: c.turn, session_id: sid, response_id: "resp_x", usage: {} });
+    const last = { input_tokens: c.input, cached_input_tokens: c.cached, cache_write_input_tokens: 0, output_tokens: c.output ?? 100, reasoning_output_tokens: 0, total_tokens: c.input + (c.output ?? 100) };
+    for (const k of Object.keys(total)) total[k] += last[k];
+    push("event_msg", { type: "token_count", info: { total_token_usage: { ...total }, last_token_usage: last, last_usage_includes_reasoning: true, model_context_window: 475000 }, rate_limits: { limit_id: "codex", primary: { used_percent: 10, window_minutes: 300, resets_at: 1 }, secondary: { used_percent: 20, window_minutes: 10080, resets_at: 2 }, plan_type: "plus", account_id: "acct-SECRET" } });
+  }
+  return lines.join("\n") + "\n";
+}
+
+// turn A: a first call with nothing cached (session-first: not a miss), a follow-up missing 6000
+// of its resent 10000, a follow-up reporting cached > input; turn B: a first call (no miss), a
+// fully cached follow-up
+const CALLS = [
+  { turn: "turn-A", input: 10000, cached: 0 },
+  { turn: "turn-A", input: 12000, cached: 4000 },
+  { turn: "turn-A", input: 15000, cached: 15500 },
+  { turn: "turn-B", input: 16000, cached: 0 },
+  { turn: "turn-B", input: 17000, cached: 16000 },
+];
+const EXPECT_MISS = [0, 6000, 0, 0, 0];
+
+test("parseRolloutText: token_usage_record turn ids on every call, position in the turn; task_started when no record; none without either", () => {
+  const s = RF.parseRolloutText(rollout({ calls: CALLS }));
+  const calls = s.events.filter((e) => e.kind === "call");
+  assert.equal(s.hasTurns, true);
+  assert.deepEqual(calls.map((e) => e.turnId), ["turn-A", "turn-A", "turn-A", "turn-B", "turn-B"]);
+  assert.deepEqual(calls.map((e) => e.turnCall), [0, 1, 2, 0, 1]);
+  const viaTask = RF.parseRolloutText(rollout({ calls: CALLS, records: false, task: true })).events.filter((e) => e.kind === "call");
+  assert.deepEqual(viaTask.map((e) => e.turnId), ["turn-A", "turn-A", "turn-A", "turn-B", "turn-B"]);
+  const none = RF.parseRolloutText(rollout({ calls: CALLS, records: false }));
+  assert.equal(none.hasTurns, false);
+  assert.ok(none.events.filter((e) => e.kind === "call").every((e) => e.turnId === null && e.miss === 0));
+});
+
+test("missTokens on real-shaped turns: follow-ups only; the session's first call never counts; cached > input misses nothing", () => {
+  const calls = RF.parseRolloutText(rollout({ calls: CALLS })).events.filter((e) => e.kind === "call");
+  assert.deepEqual(calls.map((e) => e.miss), EXPECT_MISS);
+  assert.equal(RF.missTokens(10000, 0, null), 0, "first call of a turn");
+  assert.equal(RF.missTokens(12000, 4000, 10000), 6000, "resent prefix is the smaller of the two inputs");
+  assert.equal(RF.missTokens(9000, 1000, 10000), 8000, "a shorter follow-up resends at most its own input");
+  assert.equal(RF.missTokens(15000, 15500, 12000), 0, "cached > input");
+  assert.equal(RF.missTokens(12000, 11000, 10000), 0, "prefix fully cached");
+  // analyse reports the run's misses
+  const r = RF.analyse({ sessions: [RF.parseRolloutText(rollout({ calls: CALLS }))], prices: REAL_PRICES, expected: { model: "gpt-6.2-sol" } });
+  assert.equal(r.misses.tokens, 6000);
+  assert.equal(r.misses.turns, 2);
+  assert.equal(r.misses.turnsWithFollowUps, 2);
+  assert.ok(Math.abs(r.misses.usd - 0.012) < 1e-9 && r.misses.share > 0 && r.misses.share < 1);
+});
+
+test("misses: scans a sessions folder without calls; kit runs and sessions without turn ids left out; no ids, paths or emails in the output", () => {
+  const dir = tmp();
+  try {
+    const scratch = path.join(dir, "scratch");
+    const sessions = path.join(dir, "sessions", "2026", "11", "29");
+    fs.mkdirSync(sessions, { recursive: true });
+    const kitCwd = path.join(scratch, "work", "plus-A1", "r1-lru");
+    fs.writeFileSync(path.join(sessions, `rollout-2026-11-29T10-00-00-${SID}.jsonl`), rollout({ calls: CALLS }));
+    fs.writeFileSync(path.join(sessions, "rollout-2026-11-29T10-10-00-019a0000-aaaa-7222-8333-444455556666.jsonl"), rollout({ sid: "019a0000-aaaa-7222-8333-444455556666", cwd: kitCwd, calls: CALLS.map((c) => ({ ...c, cached: 0 })) }));
+    fs.writeFileSync(path.join(sessions, "rollout-2026-11-29T10-20-00-019a0000-bbbb-7222-8333-444455556666.jsonl"), rollout({ sid: "019a0000-bbbb-7222-8333-444455556666", calls: CALLS, records: false }));
+    const r = spawnSync(process.execPath, [SCRIPT, "misses", "--sessions-dir", path.join(dir, "sessions")], { encoding: "utf8", env: { ...process.env, CODEX_QUOTA_SCRATCH: scratch, CODEX_HOME: path.join(dir, "nohome") }, timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    const files = fs.readdirSync(path.join(scratch, "results")).filter((f) => /^misses-\d{4}-\d{2}-\d{2}\.json$/.test(f));
+    assert.equal(files.length, 1);
+    const text = fs.readFileSync(path.join(scratch, "results", files[0]), "utf8");
+    const rep = JSON.parse(text);
+    assert.equal(rep.schema, MS.MISSES_SCHEMA);
+    assert.deepEqual(rep.scanned, { files: 3, sessionsInPeriod: 3, kitSessionsExcluded: 1, sessionsWithoutTurnIds: 1, sessionsCounted: 1 });
+    assert.equal(rep.overall.calls, 5);
+    assert.equal(rep.overall.turns, 2);
+    assert.equal(rep.overall.turnsWithFollowUps, 2);
+    assert.equal(rep.overall.misses.tokens, 6000);
+    assert.ok(Math.abs(rep.overall.misses.usd - 0.012) < 1e-9);
+    assert.ok(rep.byModel["gpt-6.2-sol"] && rep.byEffort.medium && Object.keys(rep.byWeek).length === 1);
+    for (const bad of [SID, "019a0000", "turn-A", "someone", "secret-project", "acct-SECRET", "example.com", dir, os.homedir(), "resp_x"]) {
+      assert.ok(!text.includes(bad), `report contains ${bad}`);
+      if (![dir, os.homedir()].includes(bad)) assert.ok(!r.stdout.includes(bad), `output contains ${bad}`);
+    }
+    assert.match(r.stdout, /template=cache-miss-share\.yml/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("misses issue link: under 7,000 characters with a year of weeks and many models; weeks dropped first", () => {
+  const b = () => ({ calls: 123456, turns: 12345, turnsWithFollowUps: 6789, followUpShare: 0.549951, apiUsd: 1234.56789, misses: { tokens: 123456789, usd: 123.456789, share: 0.123456 }, unpricedCalls: 0 });
+  const rep = { schema: MS.MISSES_SCHEMA, kit: "codex", planTypes: ["plus"], overall: b(), byModel: Object.fromEntries(["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6-astra", "other"].map((m) => [m, b()])), byEffort: Object.fromEntries(["low", "medium", "high", "xhigh", "max", "unrecorded"].map((m) => [m, b()])), byWeek: Object.fromEntries(Array.from({ length: 52 }, (_, i) => [new Date(Date.UTC(2026, 0, 5 + 7 * i)).toISOString().slice(0, 10), b()])) };
+  const u = MS.missesIssueUrl(rep);
+  assert.ok(u.url.length <= URL_LIMIT, `${u.url.length}`);
+  assert.equal(u.attach, false);
+  assert.equal(u.trimmed, "byWeek");
+  const small = MS.missesIssueUrl({ ...rep, byWeek: { "2026-11-23": b() } });
+  assert.equal(small.trimmed, null);
+  assert.ok(new URL(small.url).searchParams.get("report").includes("byWeek"));
+  const api = AC.apiCheckIssueUrl({ schema: AC.API_CHECK_SCHEMA, missShare: 0.2, missesReportedUncached: true, tokens: {}, tasks: [] });
+  assert.ok(api.url.length <= URL_LIMIT && !api.attach);
+});
+
+test("weights: a zero miss weight recovered when an agentic run is fitted; held at 0 and flagged when A is a holdout; every run reports its misses", () => {
+  const arms = [
+    { arm: "A", tag: "sim-A1", targetPp: 12, turnCalls: 6, missProb: 0.4, missFrac: [0.05, 0.3] },
+    { arm: "cache", tag: "sim-cache1", targetPp: 3 },
+    { arm: "input", tag: "sim-input1", targetPp: 3 },
+    { arm: "output", tag: "sim-output1", targetPp: 3 },
+    { arm: "reasoning", tag: "sim-reasoning1", targetPp: 3 },
+  ];
+  for (const seed of [1, 3]) {
+    const sim = simulateArms({ seed, arms, weight: { input: 1, cached: 3, output: 1, reasoning: 1.5, miss: 0 } });
+    const runsOf = (aRole) => sim.map((r) => WT.runFromSessions({ tag: r.tag, arm: r.arm, role: r.arm === "A" ? aRole : null, sessions: r.sessions, prices: PRICES, model: "gpt-6.2-sol", root: r.root }));
+    const fit = WT.fitRuns({ runs: runsOf("fit"), model: "gpt-6.2-sol", plan: planById("plus"), prices: PRICES, boot: 150, seed });
+    const a = fit.runs.find((r) => r.tag === "sim-A1");
+    assert.ok(a.misses.share > 0.05 && a.misses.tokens > 0, `A miss share ${a.misses.share}`);
+    for (const r of fit.runs.filter((x) => x.arm !== "A")) assert.deepEqual(r.misses, { tokens: 0, usd: 0, share: 0 });
+    for (const w of ["5h", "weekly"]) {
+      const m = fit.windows[w].weights.miss;
+      assert.ok(m.identified, `${seed} ${w}: ${m.reason}`);
+      assert.ok(m.est < 0.05 && m.ci95[0] === 0 && m.ci95[1] < 0.2, `${seed} ${w} miss ${m.est} ${m.ci95}`);
+      assert.ok(Math.abs(fit.windows[w].weights.cached.est / 3 - 1) < 0.12);
+    }
+    assert.ok(!fit.flags.some((f) => f.code === "miss_weight_held"));
+    const held = WT.fitRuns({ runs: runsOf(null), model: "gpt-6.2-sol", plan: planById("plus"), prices: PRICES, boot: 60, seed });
+    assert.equal(held.windows["5h"].weights.miss.est, null);
+    assert.equal(held.windows["5h"].weights.miss.held, 0);
+    assert.ok(held.flags.some((f) => f.code === "miss_weight_held"));
+    const h = held.windows["5h"].holdout.find((x) => x.tag === "sim-A1");
+    assert.ok(h.usable && h.inside, `A predicted ÷ measured ${h.ratio?.est}`);
+    assert.ok(held.runs.find((r) => r.tag === "sim-A1").misses.share > 0.05);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// api-check
+// ---------------------------------------------------------------------------------------------
+
+const KEY = "sk-test-NOT-A-REAL-KEY-7f3a9c";
+const ADMIN = "sk-admin-NOT-A-REAL-KEY-2b8d";
+const hashOf = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+
+/** A fake user Codex home (ChatGPT login, one session) and a scratch dir; snapshot of the home. */
+function setup() {
+  const dir = tmp();
+  const home = path.join(dir, "user-codex-home");
+  fs.mkdirSync(path.join(home, "sessions", "2026", "11", "29"), { recursive: true });
+  fs.writeFileSync(path.join(home, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { account_id: "acct-SECRET" } }));
+  fs.writeFileSync(path.join(home, "sessions", "2026", "11", "29", `rollout-2026-11-29T09-00-00-${SID}.jsonl`), rollout({ calls: CALLS }));
+  const snap = () => {
+    const files = [];
+    const walk = (d) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else files.push(`${path.relative(home, p)} ${fs.statSync(p).mtimeMs} ${hashOf(p)}`);
+      }
+    };
+    walk(home);
+    return files.sort();
+  };
+  return { dir, home, scratch: path.join(dir, "scratch"), snap };
+}
+const apiCheck = (s, args = [], env = {}) => spawnSync(process.execPath, [SCRIPT, "api-check", "--codex", FAKE, "--force", ...args], { encoding: "utf8", timeout: 120000, env: { ...process.env, CODEX_HOME: s.home, CODEX_QUOTA_SCRATCH: s.scratch, OPENAI_API_KEY: KEY, OPENAI_ADMIN_KEY: "", ...env } });
+const reportOf = (s) => {
+  const f = fs.readdirSync(path.join(s.scratch, "results")).find((x) => /^api-check-\d{4}-\d{2}-\d{2}\.json$/.test(x));
+  return { text: fs.readFileSync(path.join(s.scratch, "results", f), "utf8"), json: JSON.parse(fs.readFileSync(path.join(s.scratch, "results", f), "utf8")) };
+};
+const noSecrets = (s, r, text) => {
+  for (const bad of [KEY, ADMIN, KEY.slice(0, 8), "acct-SECRET", s.home]) {
+    assert.ok(!text.includes(bad), `report contains ${bad}`);
+    assert.ok(!r.stdout.includes(bad) && !r.stderr.includes(bad), `output contains ${bad}`);
+  }
+};
+
+test("api-check, misses reported uncached: true, share and counts; temp home removed; the user's Codex home untouched (auth.json mtime and hash)", () => {
+  const s = setup();
+  try {
+    const before = s.snap();
+    const authBefore = { mtime: fs.statSync(path.join(s.home, "auth.json")).mtimeMs, hash: hashOf(path.join(s.home, "auth.json")) };
+    const r = apiCheck(s, ["--max-usd", "5"], { FAKE_CODEX_API_MISS: "uncached" });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const { json, text } = reportOf(s);
+    assert.equal(json.missesReportedUncached, true);
+    assert.equal(json.stopReason, "done");
+    assert.equal(json.calls, 20);
+    assert.equal(json.turns, 5);
+    assert.ok(json.tasks.every((t) => t.exit === 0), "a key reached the agent's environment (fake exits 7)");
+    assert.ok(json.missShare > 0.3 && json.missShare < 0.6, `${json.missShare}`);
+    assert.ok(json.apiUsd > 0);
+    noSecrets(s, r, text);
+    assert.deepEqual(fs.readdirSync(path.join(s.scratch, "work")), [], "temporary home and task folders removed");
+    assert.deepEqual(s.snap(), before);
+    assert.deepEqual({ mtime: fs.statSync(path.join(s.home, "auth.json")).mtimeMs, hash: hashOf(path.join(s.home, "auth.json")) }, authBefore);
+    assert.match(r.stdout, /template=cache-miss-share\.yml/);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("api-check, misses reported cached: false, share 0", () => {
+  const s = setup();
+  try {
+    const r = apiCheck(s, ["--max-usd", "5"], { FAKE_CODEX_API_MISS: "cached" });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const { json, text } = reportOf(s);
+    assert.equal(json.missesReportedUncached, false);
+    assert.equal(json.missShare, 0);
+    assert.equal(json.followUpCalls, 15);
+    noSecrets(s, r, text);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("api-check refuses a ChatGPT login and a missing key: no task runs, nothing written, the user's home untouched", () => {
+  const s = setup();
+  try {
+    const before = s.snap();
+    const r = apiCheck(s, [], { FAKE_CODEX_LOGIN: "chatgpt" });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /not logged in with an API key/);
+    assert.ok(!fs.existsSync(path.join(s.scratch, "results")));
+    assert.deepEqual(fs.readdirSync(path.join(s.scratch, "work")), []);
+    noSecrets(s, r, "");
+    const k = apiCheck(s, [], { OPENAI_API_KEY: "" });
+    assert.notEqual(k.status, 0);
+    assert.match(k.stderr, /set OPENAI_API_KEY/);
+    assert.deepEqual(s.snap(), before);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("api-check stops past --max-usd", () => {
+  const s = setup();
+  try {
+    const r = apiCheck(s, ["--max-usd", "0.3"], { FAKE_CODEX_API_MISS: "uncached", OPENAI_ADMIN_KEY: ADMIN, CODEX_QUOTA_OPENAI_BASE: "http://127.0.0.1:9/v1" });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const { json, text } = reportOf(s);
+    assert.equal(json.stopReason, "max_usd");
+    assert.ok(json.tasks.length < 5, `${json.tasks.length} tasks`);
+    assert.ok(json.apiUsd > 0.3);
+    assert.ok(json.org && (json.org.usageError || json.org.costsError), "organization lookup tried and failed on a closed port");
+    noSecrets(s, r, text);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("orgUsage: completions usage (1m, by model) and costs (1d), pages followed, admin key only in the header", async () => {
+  const seen = [];
+  const fetchImpl = async (url, opts) => {
+    seen.push({ url, auth: opts.headers.Authorization });
+    const u = new URL(url);
+    if (u.pathname.endsWith("/organization/usage/completions")) {
+      const page2 = u.searchParams.get("page") === "p2";
+      return { ok: true, json: async () => ({ object: "page", data: [{ object: "bucket", results: [{ model: "gpt-6.2-sol-2026-11-01", input_tokens: page2 ? 1000 : 9000, input_cached_tokens: page2 ? 0 : 5000, output_tokens: 100, num_model_requests: 2 }] }], has_more: !page2, next_page: page2 ? null : "p2" }) };
+    }
+    return { ok: true, json: async () => ({ object: "page", data: [{ object: "bucket", results: [{ amount: { value: 0.25, currency: "usd" } }] }], has_more: false, next_page: null }) };
+  };
+  const o = await AC.orgUsage({ adminKey: ADMIN, startS: 1795000000, endS: 1795000900, model: "gpt-6.2-sol", price: { input: 2, cachedInput: 0.1, output: 10 }, reported: { apiUsd: 0.02, calls: 4, tokens: { uncached: 5000 } }, fetchImpl });
+  assert.deepEqual(o.usage, { input: 10000, cached: 5000, output: 200, requests: 4, uncached: 5000 });
+  assert.equal(o.uncachedBilledOverReported, 1);
+  assert.equal(o.costsUsd, 0.25);
+  assert.ok(seen.every((x) => x.auth === `Bearer ${ADMIN}` && !x.url.includes(ADMIN)));
+  assert.ok(seen.some((x) => /bucket_width=1m/.test(x.url) && /group_by=model/.test(x.url)));
+  assert.ok(seen.some((x) => /organization\/costs/.test(x.url) && /bucket_width=1d/.test(x.url)));
+  assert.ok(!JSON.stringify(o).includes(ADMIN));
+  assert.equal(AC.isApiKeyLogin("API key configured - sk-abc***1234"), true);
+  assert.equal(AC.isApiKeyLogin("Logged in using ChatGPT"), false);
+  assert.equal(AC.isApiKeyLogin("Not logged in"), false);
+});

@@ -68,6 +68,10 @@ Every kit stops at ±10% precision over whole task cycles, or at 10% of the plan
 
 ¹ `--auto-meter` reads it automatically through an unofficial route.
 
+Codex users: run `node kits/codex/scripts/codex-quota.mjs misses` (no quota) and send the [cache miss share](codex/README.md#cache-misses) of your own work.
+
+Wanted: an OpenAI API key holder to run the [API billing check](codex/README.md#api-billing-check-needs-api-credit-about-030) (about $0.30 of API credit).
+
 Usage reading: automatic means the kit reads the meter itself; typed in means you read the plan's usage page when the kit asks and type the number.
 
 Published results: [data/quota-measurements/](../data/quota-measurements/).

@@ -393,8 +393,9 @@ export function fitCrossings(cr, S, P, { ref = 0, tauGrid = TAU_GRID, omegaGrid 
  * Groups of kinds for the design: the reference kind plus every kind held at weight 1 share one
  * column; each free kind has its own.
  */
-function groupsFor(kinds, ref, free) {
-  const groups = [[kinds.indexOf(ref), ...kinds.map((k, i) => (k !== ref && !free.includes(k) ? i : -1)).filter((i) => i >= 0)]];
+function groupsFor(kinds, ref, free, rules = {}) {
+  const atOne = (k) => k !== ref && !free.includes(k) && (rules[k]?.holdAt ?? 1) !== 0;
+  const groups = [[kinds.indexOf(ref), ...kinds.map((k, i) => (atOne(k) ? i : -1)).filter((i) => i >= 0)]];
   for (const k of free) groups.push([kinds.indexOf(k)]);
   return groups;
 }
@@ -431,9 +432,13 @@ const shares = (usd) => {
  * fitWindow({ runs, kinds, ref, window, boot, seed })
  *   runs: [{ tag, arm, role: "fit" | "holdout", usd: [K] API $ per kind,
  *            windows: { [w]: [{ r, resetsAt, ref: [lag0 vector[K], lag1 vector[K]] }] } }]
+ *   rules: { [kind]: { holdAt: 0 | 1, identShare } } per-kind overrides: holdAt, the weight a kind
+ *          below MINOR_SHARE of every fit run is held at (default 1; 0 drops its $ from the meter);
+ *          identShare, identified when some fit run has this share of its API $ in the kind (API $
+ *          only, for kinds whose weight may be 0; default: IDENT_SHARE of API $ and of meter $).
  * Returns the window's weights, scale, holdout checks and diagnostics.
  */
-export function fitWindow({ runs, kinds, ref, window: w, boot = 400, seed = 1, unit = "pp" }) {
+export function fitWindow({ runs, kinds, ref, window: w, boot = 400, seed = 1, unit = "pp", rules = {} }) {
   const K = kinds.length;
   const fitRuns = runs.filter((r) => r.role === "fit" && (r.windows?.[w] || []).length >= 2);
   const holdRuns = runs.filter((r) => r.role === "holdout" && (r.windows?.[w] || []).length >= 2);
@@ -445,7 +450,7 @@ export function fitWindow({ runs, kinds, ref, window: w, boot = 400, seed = 1, u
   const maxShare = kinds.map((_, k) => Math.max(...fitRuns.map((r) => shares(r.usd)[k])));
   const free = kinds.filter((k, i) => k !== ref && maxShare[i] >= MINOR_SHARE);
   const held = kinds.filter((k, i) => k !== ref && maxShare[i] < MINOR_SHARE);
-  const groups = groupsFor(kinds, ref, free);
+  const groups = groupsFor(kinds, ref, free, rules);
   const P = groups.length;
   const fits = [0, 1].map((lag) => {
     const { cr, S, perRun } = allCrossings(fitRuns, w, lag, Q);
@@ -460,7 +465,10 @@ export function fitWindow({ runs, kinds, ref, window: w, boot = 400, seed = 1, u
   const chosen = ok[0];
   const other = ok[1] || null;
   const { f, cr, S } = chosen;
-  const kindTheta = (theta) => kinds.map((_, k) => theta[groups.findIndex((g) => g.includes(k))]);
+  const kindTheta = (theta) => kinds.map((_, k) => {
+    const g = groups.findIndex((gr) => gr.includes(k));
+    return g < 0 ? 0 : theta[g];
+  });
   const wOf = (theta) => {
     const t = kindTheta(theta);
     const tr = t[kinds.indexOf(ref)];
@@ -504,24 +512,27 @@ export function fitWindow({ runs, kinds, ref, window: w, boot = 400, seed = 1, u
   });
   const weights = {};
   kinds.forEach((k, i) => {
-    const best = Math.max(...runShare.map((s) => Math.min(s.api[i], s.meter[i])));
+    const rule = rules[k] || {};
+    const apiOnly = rule.identShare != null;
+    const need = apiOnly ? rule.identShare : IDENT_SHARE;
+    const best = Math.max(...runShare.map((s) => (apiOnly ? s.api[i] : Math.min(s.api[i], s.meter[i]))));
     if (k === ref) {
       weights[k] = { est: 1, fixed: true, identified: true, role: "reference" };
       return;
     }
     if (held.includes(k)) {
-      weights[k] = { est: null, held: 1, identified: false, reason: maxShare[i] > 0 ? `below ${100 * MINOR_SHARE}% of every fit run's API $` : "no data" };
+      weights[k] = { est: null, held: rule.holdAt ?? 1, identified: false, reason: maxShare[i] > 0 ? `below ${100 * MINOR_SHARE}% of every fit run's API $` : "no data" };
       return;
     }
     const gap = wOther ? Math.abs(wOther[i] - west[i]) : 0;
     const vals = wDraws.map((d) => d[i]);
-    const identified = best >= IDENT_SHARE;
+    const identified = best >= need;
     weights[k] = {
       est: west[i],
       ci95: ciOf(vals, west[i], gap),
       se: vals.length > 1 ? Math.hypot(sd(vals), gap / 2) : null,
       identified,
-      ...(identified ? {} : { reason: `largest share in one fit run ${Math.round(100 * best)}% < ${100 * IDENT_SHARE}%` }),
+      ...(identified ? {} : { reason: `largest share in one fit run ${Math.round(100 * best)}% < ${100 * need}%` }),
       otherLag: wOther ? wOther[i] : null,
     };
   });
@@ -667,7 +678,7 @@ const lnHalf = (est, ci) => (ci && ci[0] > 0 && ci[1] > 0 && est > 0 ? Math.max(
  * Accounts differ, so sets from several contributors also carry the account-level spread.
  * Returns { sets: [ids], windows: { w: { usable, sets, singleSet, df, betweenSd, weights, scale } } }.
  */
-export function poolSets(sets, { kinds = null, armSd = ARM_SD } = {}) {
+export function poolSets(sets, { kinds = null, armSd = ARM_SD, rules = {} } = {}) {
   const ids = sets.map((s) => s.set);
   const names = [...new Set(sets.flatMap((s) => Object.keys(s.windows || {})))];
   const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -702,9 +713,18 @@ export function poolSets(sets, { kinds = null, armSd = ARM_SD } = {}) {
         weights[k] = { est: 1, fixed: true, identified: true };
         continue;
       }
+      const atZero = vs.filter((v) => v.est === 0);
+      if (atZero.length) {
+        // a weight fitted at its bound 0 in some set: arithmetic mean, interval from the sets' bounds
+        const ests = vs.filter((v) => v.est != null);
+        const m = mean(ests.map((v) => v.est));
+        const cis = ests.filter((v) => v.ci95);
+        weights[k] = { est: m, ci95: cis.length === ests.length ? [mean(cis.map((v) => v.ci95[0])), mean(cis.map((v) => v.ci95[1]))] : null, lnHalf: null, sets: ests.length, identified: ests.some((v) => v.identified) };
+        continue;
+      }
       const fitted = vs.filter((v) => v.est > 0);
       if (!fitted.length) {
-        weights[k] = { est: null, held: 1, identified: false, sets: 0 };
+        weights[k] = { est: null, held: vs.find((v) => v.held != null)?.held ?? rules[k]?.holdAt ?? 1, identified: false, sets: 0 };
         continue;
       }
       const est = Math.exp(mean(fitted.map((v) => Math.log(v.est))));
@@ -751,7 +771,7 @@ const mixUse = (shares, w) => shares.reduce((a, s, k) => a + s * (w[k] ?? 1), 0)
  */
 export function subsidyByMix({ window: x, kinds, anchors, mixes }) {
   if (!x?.usable) return { usable: false, reason: "no pooled window" };
-  const w = kinds.map((k) => (x.weights[k]?.est > 0 ? x.weights[k].est : 1));
+  const w = kinds.map((k) => (x.weights[k]?.est != null ? x.weights[k].est : x.weights[k]?.held ?? 1));
   const sdW = kinds.map((k) => (x.weights[k]?.lnHalf != null ? x.weights[k].lnHalf / Z95 : 0));
   const ok = (anchors || []).filter((a) => a.subsidy?.est > 0 && Array.isArray(a.mix));
   const out = {};
@@ -761,7 +781,7 @@ export function subsidyByMix({ window: x, kinds, anchors, mixes }) {
     const byAnchor = ok.map((a) => {
       const da = mixUse(a.mix, w);
       const est = (a.subsidy.est * da) / dm;
-      const g = kinds.map((_, k) => w[k] * (a.mix[k] / da - m.shares[k] / dm));
+      const g = kinds.map((_, k) => w[k] * ((a.mix[k] ?? 0) / da - (m.shares[k] ?? 0) / dm));
       const sdWeights = Math.sqrt(g.reduce((s, gk, k) => s + (gk * sdW[k]) ** 2, 0));
       const hA = lnHalf(a.subsidy.est, a.subsidy.ci95);
       const h = Math.hypot(hA ?? 0, Z95 * sdWeights);
@@ -779,7 +799,7 @@ export function subsidyByMix({ window: x, kinds, anchors, mixes }) {
  * runs? }], anchors? }]. A set id seen twice gets #2, #3 …. Throws when the results mix plans or
  * models, or a result has no sets. Returns { plan, model, setsIn, pooled: poolSets(), anchors }.
  */
-export function poolResults(results, { kinds = null, armSd = ARM_SD } = {}) {
+export function poolResults(results, { kinds = null, armSd = ARM_SD, rules = {} } = {}) {
   if (!results.length) throw new Error("no results to pool");
   for (const k of ["plan", "model"]) {
     const vals = [...new Set(results.map((r) => r[k] ?? null))];
@@ -804,5 +824,5 @@ export function poolResults(results, { kinds = null, armSd = ARM_SD } = {}) {
       keys.add(key);
       anchors.push(a);
     }
-  return { plan: results[0].plan ?? null, model: results[0].model ?? null, setsIn: sets.map((s) => ({ set: s.set, file: s.file, runs: s.runs ?? null })), pooled: poolSets(sets, { kinds, armSd }), anchors };
+  return { plan: results[0].plan ?? null, model: results[0].model ?? null, setsIn: sets.map((s) => ({ set: s.set, file: s.file, runs: s.runs ?? null })), pooled: poolSets(sets, { kinds, armSd, rules }), anchors };
 }
