@@ -230,3 +230,4 @@
 {"t":"deploy","d":"2026-11-29T09:42:21.722Z","counts":{"high":880,"medium":1005,"low":620,"speculative":128},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
 {"t":"deploy","d":"2026-11-29T11:19:40.860Z","counts":{"high":880,"medium":1005,"low":620,"speculative":128},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
 {"t":"deploy","d":"2026-11-29T11:21:42.966Z","counts":{"high":880,"medium":1005,"low":620,"speculative":128},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
+{"t":"deploy","d":"2026-11-29T11:45:33.478Z","counts":{"high":880,"medium":1005,"low":620,"speculative":128},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
