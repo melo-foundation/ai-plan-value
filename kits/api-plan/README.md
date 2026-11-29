@@ -9,9 +9,9 @@ Run the smoke check first; it uses one short prompt and one follow-up call and g
 
 Use your provider's `--provider`, key variable and `--model` from the table below. On a manual meter, type the dashboard value at each `used:` prompt (two). On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/api-plan/results/smoke-<provider>-<date>.json`. The smoke check makes API calls only and writes no work folder.
 
-Standard: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)): about 10% of the plan window (5% on a decimal meter).
+Standard: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)): at most 10% of a weekly window, 4% of a monthly window (2.5% if it shows decimals).
 
-Full: the mixed run, then one [token-weight](#token-weights) set with the mixed run as holdout: about 20% of the plan window (10% on a decimal meter; 22.5% and 11.25% with `--arm write`). Needs an automatic meter.
+Full: the mixed run, then one [token-weight](#token-weights) set with the mixed run as holdout: at most twice that; `--arm write` adds 0.625% of a month. Needs an automatic meter. On a whole-% monthly window with no 5-hour or session window, the token-weight set is optional and outside Full.
 
 Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glossary](../README.md#glossary).
 
@@ -45,7 +45,7 @@ Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glo
 | `opencode` | OpenCode Go, Go Plus, Go Teams | `OPENCODE_API_KEY` | automatic | `GET opencode.ai/inference/go/v1/usage` (documented) | https://opencode.ai/console/go | Untested |
 | `opendesign` | OpenDesign Go, Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
 
-Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10 pp of the limit on a whole-% meter (+5 pp when the readings show decimals), plus up to 1 pp to finish a cycle. No real run yet; per-plan estimates at the 5% cap (API $, calls, time; double them at the 10% cap):
+Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10 pp of a weekly window, +4 pp of a whole-% monthly window, +2.5 pp of a monthly window that shows decimals, plus up to 1 pp to finish a cycle. No real run yet; per-plan estimates at the cap (API $, calls, time):
 
     node kits/api-plan/scripts/api-plan.mjs estimate
 
@@ -95,7 +95,7 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard (about 10% of the plan window; 5% on a decimal meter):
+Standard (at most 10% of a weekly window, 4% of a monthly window):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -112,7 +112,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (about 20% of the plan window; 10% on a decimal meter):
+Full (at most twice that):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -153,7 +153,7 @@ Optional: print the request and the tag the run will use, without spending quota
 
 Close every other tool, IDE, agent and device that uses the same plan until the run ends.
 
-Before the run, read the plan window's reset time (automatic meters: the `meter reading … (resets …)` line of `check`; manual meters: the dashboard) and your plan's `Time` from `estimate` (double it on a whole-% meter). Start only if the reset is further away than that time.
+Before the run, read the plan window's reset time (automatic meters: the `meter reading … (resets …)` line of `check`; manual meters: the dashboard) and your plan's `Time` from `estimate`. Start only if the reset is further away than that time.
 
 Automatic meter:
 
@@ -239,7 +239,17 @@ On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is 
 | `reasoning` | a short puzzle, number-only answer | 16000 | `reasoning_effort: high` (OpenAI); `thinking` (Anthropic); `think: true` (Ollama) |
 | `write` | a unique ≈ 30k-token system prompt with `cache_control` (Anthropic API only) | 16 | none |
 
-Where the meter reads a 5-hour or session window, each arm stops at +8 pp of that window, plus up to 1 pp to finish a cycle, or at +2.5 pp of the plan window (+1.25 pp on a decimal meter), whichever comes first. Otherwise each arm stops at +2.5 pp of the plan window (+1.25 pp on a decimal meter), plus up to 1 pp to finish a cycle. Cap only. `--max-pct N` sets the points of the window the arm stops on; `--window` picks the plan window. Four arms use at most 10% of the plan window on whole-% meters, 5% otherwise; five arms 12.5% and 6.25%.
+Each arm stops at +8 pp of the 5-hour or session window, or at 0.625% of a month of the plan's allowance (2.5 pp of a weekly window), whichever comes first. Cap only, plus up to 1 pp to finish a cycle.
+
+| Plan window | Plan-window points per arm |
+|---|---|
+| weekly, whole-% | 2.5 |
+| weekly, decimals | 1.25 |
+| monthly, decimals | 0.625 |
+| monthly, whole-%, with a 5-hour or session window | +8 pp of that window × the window ratio, else the first monthly tick |
+| monthly, whole-%, no 5-hour or session window | 2.5 (optional set, outside Full) |
+
+OpenCode Go: each arm stops at +4 pp of the 5-hour window. Without a 5-hour or session window each arm stops at its plan-window points. `--max-pct N` sets the points of the window the arm stops on; `--window` picks the plan window. Four arms use at most 2.5% of a month of the plan's allowance; five arms 3.125%.
 
 One set is the arms run one after another on one account (`--set <id>`, default today's date). `weights` needs one set; a second is optional: run the arms again with another `--set`, then list every run in `weights`. To pool result files from several accounts or contributors:
 
@@ -297,7 +307,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `--manual` | type the meter from the dashboard | automatic where the table says so |
 | `--window` | a window the meter reports | per provider |
 | `--precision` | 95% half-width ÷ estimate to stop at | 0.1 |
-| `--max-pct` | points of the plan window since the start | 10 (whole-% meter), 5 (decimal readings) |
+| `--max-pct` | points of the plan window since the start | 10 (weekly), 4 (whole-% monthly), 2.5 (decimal monthly) |
 | `--ceiling-pct` | % of any monthly or weekly window never to pass | 85 |
 | `--every` | calls between manual readings | 1; 5 when your first reading has decimals |
 | `--region` | `glm`, `minimax`: `cn`; `bailian`, `step`: `intl`; `mimo`: `sgp` | global (`bailian`, `step`, `mimo`: mainland China) |

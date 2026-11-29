@@ -8,9 +8,9 @@ Run the smoke check first; it uses one short prompt and one tiny tool task and g
 
 On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/codex/results/smoke-codex-<date>.json`. Its work folder is `~/.cache/codex-quota-runs/smoke-<random>/`, removed when the smoke check ends.
 
-Standard: run A ([2. Run](#2-run)), about 10% of the weekly limit; its result holds the plan's subsidy and the within-turn miss share.
+Standard: run A ([2. Run](#2-run)), at most 10% of the weekly limit (11% to finish a cycle) and about 65% of one 5-hour limit.
 
-Full: run A, then run B, then `compare --latest` ([2. Run](#2-run), [4. Result](#4-result)), about 20% of the weekly limit.
+Full: run A, then run B, then `compare --latest` ([2. Run](#2-run), [4. Result](#4-result)), at most 20% of the weekly limit.
 
 [Token weights](#token-weights) and [Cache misses](#cache-misses) are optional and not part of either.
 
@@ -43,12 +43,12 @@ Pass `--plan` on Pro: its `plan_type` (`pro`, `prolite` or `promax`) does not na
 
 ## Values
 
-Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first weekly tick and counts whole workload cycles: 20 tasks in run A; in run B each task is a one-task cycle. It stops at a weekly tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10 pp of the weekly limit (whole-% meter; +5 pp if the meter shows decimals), plus up to 1 pp to finish a cycle. A cycle that would not end within that 1 pp is cut at the cap; the estimate is then the one at the last tick after a completed cycle, flagged `low_precision`. A run also stops at `--max-hours` (A 3, B 2) once the weekly meter has moved 3 points.
+Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first weekly tick and counts whole workload cycles: 20 tasks in run A; in run B each task is a one-task cycle. It stops at a weekly tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10 pp of the weekly limit, plus up to 1 pp to finish a cycle. A cycle that would not end within that 1 pp is cut at the cap; the estimate is then the one at the last tick after a completed cycle, flagged `low_precision`. A run also stops at `--max-hours` (A 3, B 2) once the weekly meter has moved 3 points.
 
-| Measurement | Weekly limit used, whole-% meter | Decimal meter |
-|---|---|---|
-| Standard (run A) | about 10 pp, at most 11 pp | about 5 pp, at most 6 pp |
-| Full (runs A and B) | about 20 pp, at most 22 pp | about 10 pp, at most 12 pp |
+| Measurement | Weekly limit used |
+|---|---|
+| Standard (run A) | about 10 pp, at most 11 pp |
+| Full (runs A and B) | about 20 pp, at most 22 pp |
 
 | Plan | Tasks at a time, A | Longest time, A | Tasks at a time, B | Longest time, B | Longest time, A and B back to back |
 |---|---|---|---|---|---|
@@ -88,7 +88,7 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard (about 10% of the weekly limit):
+Standard (at most 10% of the weekly limit):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -105,7 +105,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (about 20% of the weekly limit):
+Full (at most 20% of the weekly limit):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -351,7 +351,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--model` | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-6-astra` | `gpt-6.2-sol` |
 | `--tag` | letters, digits, `.` `_` `-` | first free `<plan>-<arm>N`, e.g. `plus-A1` |
 | `--precision` | 95% half-width ÷ estimate of weekly $/pp to stop at | 0.1 |
-| `--max-pct` | weekly points since the start | 10 (whole-% meter), 5 (decimal readings) |
+| `--max-pct` | weekly points since the start | 10 |
 | `--max-hours` | hours; applies once the weekly meter has moved 3 points | A 3, B 2; token-weight arms: no hours stop |
 | `--parallel` | tasks at a time, 1–6 | per plan: see Values and Token weights |
 | `--ceiling-pct` | weekly % never to pass | 85 |

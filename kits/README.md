@@ -21,9 +21,9 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard: one run, about 10% of the plan's limit. Full: the standard run and one more check, about 20%.
+Standard: one run, at most 2.5% of a month of the plan's allowance (4% on a whole-% monthly meter; 30% of one day on a daily meter). Full: two runs, at most twice that.
 
-Standard (about 10% of the plan's limit):
+Standard (at most 2.5% of a month of the plan's allowance):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -40,7 +40,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (about 20% of the plan's limit):
+Full (at most twice that):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -74,22 +74,22 @@ Claude Code: on a plan `kits/status.json` lists as untested, send the meters `pr
 
 [Methods](METHODS.md): where each plan's usage meter is and how a kit reads it.
 
-Every kit stops at ±10% precision over whole task [cycles](#glossary), or at 10% of the plan's limit (5% on meters that show decimals).
+Every kit stops at ±10% precision over whole task [cycles](#glossary), or at the cap in the table.
 
-| Plans | Tool | Usage reading | Status |
-|---|---|---|---|
-| Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
-| ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
-| Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/antigravity.md) | automatic | Untested |
-| SuperGrok, X Plus, X Ultra | [Grok Build](harness/grok.md) | typed in¹ | Untested |
-| Droid Pro, Max | [Droid](harness/factory.md) | typed in | Untested |
-| Mistral Vibe Pro | [Mistral Vibe](harness/mistral.md) | typed in¹ | Untested |
-| Kimi | [Kimi Code](harness/kimi.md) | typed in¹ | Untested |
-| 百炼 / Qwen Token Plan | [Qwen Code](harness/qwen.md) | typed in¹ | Untested |
-| Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/cursor.md) | typed in | Untested |
-| Devin Pro, Max | [Devin](harness/devin.md) | typed in | Untested |
-| Muse Code (not on the site yet) | [Muse Code](harness/muse.md) | typed in¹ | Untested |
-| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan, OpenCode Go, OpenDesign Go (not on the site yet) | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi, Step and OpenDesign | Untested |
+| Plans | Tool | Usage reading | Standard uses, at most | Status |
+|---|---|---|---|---|
+| Claude Pro, Max, Ultra, Team | [Claude Code](claude-code/README.md) | automatic | 10% of the weekly bar | Tested: Ultra (2026-11-28). Untested: Pro, Max, Team |
+| ChatGPT Plus, Pro 10x, Pro 20x, Pro 500 | [Codex CLI](codex/README.md) | automatic | 10% of the weekly limit, and about 65% of one 5-hour limit | Tested: Plus (2026-11-27). Untested: Pro 10x, Pro 20x, Pro 500 |
+| Google AI Pro, Ultra 5x, Ultra 20x | [Antigravity CLI](harness/antigravity.md) | automatic | 10% of the weekly limit | Untested |
+| SuperGrok, X Plus, X Ultra | [Grok Build](harness/grok.md) | typed in¹ | 10% of the weekly limit | Untested |
+| Droid Pro, Max | [Droid](harness/factory.md) | typed in | 10% of the 7-day window | Untested |
+| Mistral Vibe Pro | [Mistral Vibe](harness/mistral.md) | typed in¹ | 4% of the monthly limit (2.5% if the meter shows decimals) | Untested |
+| Kimi | [Kimi Code](harness/kimi.md) | typed in¹ | 4% of the monthly limit (2.5% if the meter shows decimals) | Untested |
+| 百炼 / Qwen Token Plan | [Qwen Code](harness/qwen.md) | typed in¹ | 4% of the monthly limit (2.5% if the meter shows decimals) | Untested |
+| Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/cursor.md) | typed in | 2.5% of the monthly included $ | Untested |
+| Devin Pro, Max | [Devin](harness/devin.md) | typed in | 10% of the weekly limit | Untested |
+| Muse Code (not on the site yet) | [Muse Code](harness/muse.md) | typed in¹ | 10% of the weekly limit | Untested |
+| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan, OpenCode Go, OpenDesign Go (not on the site yet) | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi, Step and OpenDesign | weekly window 10%; monthly window 4% (whole-%) or 2.5% (decimal) | Untested |
 
 ¹ `--auto-meter` reads it automatically through an unofficial route.
 
@@ -119,7 +119,7 @@ Send results by opening a [Quota measurement](https://github.com/melo-foundation
 
 **Tick.** A tick is a moment when the meter's shown value goes up by one step, for example from 22% to 23% on a whole-% meter. A measurement starts at the first tick and stops at a later tick, so the usage between the two is known to the meter's step.
 
-**Whole-% meter.** A whole-% meter shows usage in whole percent only (22%, 23%) with no decimals. On a whole-% meter the kits stop at 10% of the limit; on a meter that shows decimals they stop at 5%.
+**Whole-% meter.** A whole-% meter shows usage in whole percent only (22%, 23%) with no decimals. On a whole-% monthly meter the kits stop at 4% of the limit; on a monthly meter that shows decimals, at 2.5%.
 
 **Typed-in meter.** A typed-in meter is one the kit cannot read by itself. You open the plan's usage page when the kit asks and type the number you see.
 

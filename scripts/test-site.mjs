@@ -2513,7 +2513,7 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
   assert.deepEqual(differ, ["5"], "the Standard and Full blocks differ in step 5 only");
   assert.match(a.find((l) => l.startsWith("5. ")), /standard measurement as the kit page's "Standard:" line/);
   assert.match(b.find((l) => l.startsWith("5. ")), /full measurement as the kit page's "Full:" line/);
-  assert.match(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), new RegExp(`${PROMPT_INTRO.replace(".", "\\.")}\n\nStandard: one run, about 10% of the plan's limit\. Full: .*about 20%`), "kits/README.md: no one-line choice above the blocks");
+  assert.match(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), new RegExp(`${PROMPT_INTRO.replace(".", "\\.")}\n\nStandard: one run, at most 2\\.5% of a month of the plan's allowance \\(4% on a whole-% monthly meter; 30% of one day on a daily meter\\)\\. Full: two runs, at most twice that\\.`), "kits/README.md: no one-line choice above the blocks");
   const steps = ref.split("\n").filter((l) => /^\d+\. /.test(l));
   assert.deepEqual(steps.map((l) => l.split(".")[0]), ["1", "2", "3", "4", "5", "6"], "steps 1–6, numbered in order");
   for (const want of [
@@ -2542,6 +2542,21 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
   assert.ok(!/a little longer/.test(ref), "prompt block says \"a little longer\" without saying than what");
 });
 
+test("kits/README.md: every kit row states what Standard uses at most, in the column the stop line points to", () => {
+  const md = fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8");
+  assert.match(md, /^Every kit stops at ±10% precision over whole task \[cycles\]\(#glossary\), or at the cap in the table\.$/m);
+  const lines = md.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("| Plans | Tool |"));
+  const head = lines[at].split("|").slice(1, -1).map((c) => c.trim());
+  const col = head.indexOf("Standard uses, at most");
+  assert.ok(col >= 0, "no Standard uses, at most column");
+  const rows = [];
+  for (let i = at + 2; lines[i]?.startsWith("|"); i++) rows.push(lines[i].split("|").slice(1, -1).map((c) => c.trim()));
+  assert.ok(rows.length >= 10);
+  for (const r of rows) assert.match(r[col], /^(10|4|2\.5)% of the |^weekly window 10%; monthly window 4% \(whole-%\) or 2\.5% \(decimal\)$/, r[0]);
+  assert.match(md, /On a whole-% monthly meter the kits stop at 4% of the limit; on a monthly meter that shows decimals, at 2\.5%\./);
+});
+
 test("Every kit README defines its standard and full measurements, the files each sends, and its Where to run rule", () => {
   for (const rel of KIT_READMES.slice(1)) {
     const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -2549,7 +2564,7 @@ test("Every kit README defines its standard and full measurements, the files eac
     for (const level of ["Standard", "Full"]) {
       const lines = md.split("\n").filter((l) => l.startsWith(`${level}: `));
       assert.equal(lines.length, 1, `${rel}: ${lines.length} "${level}:" lines`);
-      assert.match(lines[0], /about \d+% of/, `${rel}: the ${level} line gives no quota share`);
+      assert.match(lines[0], /at most [\d.]+% of|twice that/, `${rel}: the ${level} line gives no quota share`);
     }
     const send = md.slice(md.search(/^## (Send your result|Submit)$/m));
     assert.match(send, /Standard: .*\n?.*Full: /, `${rel}: the send section does not say which files each level sends`);

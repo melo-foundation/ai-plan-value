@@ -24,8 +24,10 @@
  * Cap only (capOnly: token-weight arms, kits/lib/stop.mjs ARM_POINTS_5H): no precision stop; the
  * run stops at the cap on the named window (window), with the same finishing slack.
  *
- * Cap (maxPct null: kits/lib/stop.mjs maxPctFor, 10 on a whole-percent meter, 5 on a decimal
- * one, from the readings so far): once the run has used maxPct points since the start, it finishes the current cycle only if
+ * Cap (maxPct null: kits/lib/stop.mjs capFor on the stop window, from the readings so far: 2.5% of
+ * a month of the plan's allowance, so 10 points of a weekly window, 2.5 of a decimal monthly one, 4
+ * of a whole-% monthly one (the 3-tick floor), 30 of a daily one, 10 of a window with no month
+ * conversion): once the run has used maxPct points since the start, it finishes the current cycle only if
  * the cycle's projected end (points per task so far × tasks left) stays within maxPct +
  * CAP_SLACK_PP; otherwise it stops at once, and the estimate is the one at the last tick after a
  * completed cycle (low precision either way unless that tick met the precision).
@@ -33,7 +35,7 @@
 
 import * as RF from "../codex/scripts/rollout-fit.mjs";
 import { splitEpochs } from "./epochs.mjs";
-import { CAP_SLACK_PP, DEFAULT_PRECISION, maxPctFor, relHalfWidth, usedPp } from "./stop.mjs";
+import { CAP_SLACK_PP, DEFAULT_PRECISION, capFor, relHalfWidth, usedPp } from "./stop.mjs";
 
 export { CAP_SLACK_PP };
 /**
@@ -179,7 +181,7 @@ export function cycleCandidates(points, { cycleLength = 1, fit = stepFit, lastOn
  * usedPp, window, fine, cycle, estimate }.
  */
 export function cycleDecide({ points, cycleLength = 1, done = null, precision = DEFAULT_PRECISION, maxPct: maxOpt = null, window = null, fine = [], fit = stepFit, capOnly = false }) {
-  const maxPct = maxPctFor(maxOpt, points.map((x) => x.pct));
+  const maxPct = capFor({ option: maxOpt, window, values: points.map((x) => x.pct) });
   const L = Math.max(1, Math.round(cycleLength || 1));
   const used = points.length && points.every((x) => Number.isFinite(x.pct)) ? usedPp(points.map((x) => ({ pct: x.pct, resetsAt: x.resetsAt ?? null }))) : null;
   const { kept, ticks, n0, candidates } = cycleCandidates(points, { cycleLength: L, fit, lastOnly: true });

@@ -43,7 +43,7 @@ Meter weight of each token type ÷ its API price, from arms that each isolate on
 | Kit | Budget per arm | Set | Pooling |
 |---|---|---|---|
 | Codex | +8% of the 5-hour limit, cap only; +3% weekly without a 5-hour limit (Pro) | 4 arms; Plus ≈ +5.7% of the weekly limit | `weights` on several sets' runs, or `weights --pool <files>` |
-| API plans | +8% of the plan window (whole-% meter), +3% (decimal meter), cap only | 4 arms (5 with `write`) | same |
+| API plans | +8% of the 5-hour or session window, or 0.625% of a month of the plan's allowance (2.5 pp of a weekly window), whichever comes first; cap only | 4 arms (5 with `write`); at most 2.5% of a month | same |
 | Claude Code | `--points N` anchored points per arm, or the run cap split over the arms | one session | the fitter's cell over 3+ sessions from 2+ accounts |
 
 Codex and API plans: sets are pooled on ln weight with a between-set variance pooled over the weights, 95% interval t(weights × (sets − 1)), never narrower than the fits' own. One set is published as provisional, widened by an assumed 3% arm-level spread (√2 × 3% on a weight) and flagged `single_set`. `precision … reached` needs 2+ sets.

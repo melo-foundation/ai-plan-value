@@ -20,6 +20,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness cursor --plan "Cursor Pro+" --included-usd <$>
 
+Standard uses at most 2.5% of the monthly included $; Full, twice that.
+
 Close the Cursor editor too until the run ends.
 
 ## Required inputs

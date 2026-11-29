@@ -30,7 +30,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, getAdapter } from "./adapters/index.mjs";
 import { acuTasks, analyse, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
-import { CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, manualEvery, maxPctFor, capText, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
+import { CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, manualEvery, capFor, capText, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
 import { stopCheck } from "../../lib/cycles.mjs";
 import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
@@ -245,16 +245,17 @@ async function cmdRun(a) {
   if (!["A", "B"].includes(arm)) fail("--arm A | B");
   const autoRequested = wantAuto(ad, a);
   if (autoRequested && !ad.meter.auto) fail(`${ad.name} has no automatic meter: run without --auto-meter`);
-  if (a["target-pp"] != null) fail(`--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
+  if (a["target-pp"] != null) fail(`--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points (default ${capText(null, window)} of the ${window} meter)`);
   // manual readings: after every task unless the dashboard shows decimals (adapter meter.manual.resolution < 1)
   const every = manualEvery({ every: a.every != null ? Number(a.every) : null, resolution: ad.meter.manual.resolution ?? null, fine: ad.pacing.every });
   const precision = Number(a.precision ?? DEFAULT_PRECISION);
-  // cap: --max-pct, else 10 on a whole-percent meter and 5 on a decimal one (a dashboard the
-  // adapter knows shows decimals, or any reading that is not a whole number)
+  // cap: --max-pct, else 2.5% of a month of the plan's allowance in points of the plan window
+  // (kits/lib/stop.mjs capFor): weekly 10, monthly 4 on a whole-% meter and 2.5 on a decimal one (a
+  // dashboard the adapter knows shows decimals, or any reading that is not a whole number), daily 30
   const maxOpt = a["max-pct"] != null ? Number(a["max-pct"]) : null;
   const decimalKnown = !autoRequested && ad.meter.manual.resolution != null && ad.meter.manual.resolution < 1;
-  const capOf = (values) => (maxOpt != null ? maxOpt : decimalKnown ? DEFAULT_MAX_PCT : maxPctFor(null, values));
-  let maxPct = maxOpt ?? (decimalKnown ? DEFAULT_MAX_PCT : DEFAULT_MAX_PCT_WHOLE);
+  const capOf = (values) => capFor({ option: maxOpt, window, values, decimalKnown });
+  let maxPct = capOf([]);
   const ceilingPct = Number(a["ceiling-pct"] ?? CEILING_PCT);
   const idleMin = Number(a["idle-min"] ?? 5);
   const timeoutMs = Number(a["task-timeout-min"] ?? 25) * 60000;
@@ -281,7 +282,7 @@ async function cmdRun(a) {
   const fineWindow = autoRequested && ad.meter.fineWindow && ad.meter.fineWindow !== window ? ad.meter.fineWindow : null;
   // a precision stop waits for one full cycle of arm A's tasks
   const cycleLength = arm === "A" ? TASKS_A.length : 1;
-  const stopLine = `${precisionText(precision, "meter", cycleLength)}, or ${decimalKnown ? `+${maxPct} pp` : capText(maxOpt)} of the ${window} meter, ${CAP_SLACK_TEXT} · ceiling ${ceilingPct}%${fineWindow ? ` · ${fineWindow} meter reported` : ""}`;
+  const stopLine = `${precisionText(precision, "meter", cycleLength)}, or ${decimalKnown ? `+${maxPct} pp` : capText(maxOpt, window)} of the ${window} meter, ${CAP_SLACK_TEXT} · ceiling ${ceilingPct}%${fineWindow ? ` · ${fineWindow} meter reported` : ""}`;
   const meterWhere = ad.meter.manual.where + (ad.meter.manual.url ? ` (${ad.meter.manual.url})` : "");
 
   if (a["dry-run"]) {
@@ -969,7 +970,8 @@ run options
   --manual            type every meter reading
   --every             manual readings every N tasks (default 1; 5 on dashboards that show decimals)
   --precision         stop when the 95% interval of $/pp is within ± this fraction (default 0.1)
-  --max-pct           stop after this many meter points since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)
+  --max-pct           stop after this many meter points since the start (default 2.5% of a month in points of the window: weekly 10,
+                      monthly 4 on whole-percent meters and 2.5 otherwise, daily 30)
   --ceiling-pct       never pass this meter % (default 85)
   --window            meter window (default per harness)
   --idle-min          idle check length, minutes (default 5)

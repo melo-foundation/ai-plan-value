@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { RF, fitReadings } from "../scripts/lib/fit.mjs";
 import { analyse } from "../scripts/lib/analyse.mjs";
 import { spawnSync } from "node:child_process";
-import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_PRECISION, MIN_STOP_STEPS, lowPrecisionDetail, manualEvery, usedPp } from "../../lib/stop.mjs";
+import { ARM_MONTH_SHARE_PCT, ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, BUDGET_MONTH_SHARE_PCT, DAILY_MAX_PCT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, MIN_CAP_TICKS, MIN_STOP_STEPS, armPlanPoints, capFor, capText, lowPrecisionDetail, manualEvery, monthSharePct, ruleRecord, updateRule, usedPp } from "../../lib/stop.mjs";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES, cycleDecide, stopCheck } from "../../lib/cycles.mjs";
 import { ADAPTERS } from "../scripts/adapters/index.mjs";
 import { SCRIPT } from "./helpers.mjs";
@@ -24,7 +24,7 @@ import { FEE, PRICE, simulateManifest } from "./sim.mjs";
  * meterWeight(n): meter $ per API $ of task n (default 1); noise: SD of a per-task multiplicative
  * meter error; cycleLength: tasks per workload cycle.
  */
-function runRule({ res, every = 1, ppPerTask, seed = 1, precision = DEFAULT_PRECISION, maxPct = DEFAULT_MAX_PCT, fineRes = null, fineScale = 10, meterWeight = () => 1, noise = 0, cycleLength = 20, maxTasks = 400 }) {
+function runRule({ res, every = 1, ppPerTask, seed = 1, precision = DEFAULT_PRECISION, maxPct = null, fineRes = null, fineScale = 10, meterWeight = () => 1, noise = 0, cycleLength = 20, maxTasks = 400 }) {
   const rnd = RF.mulberry32(seed);
   const gauss = () => Math.sqrt(-2 * Math.log(Math.max(rnd(), 1e-12))) * Math.cos(2 * Math.PI * rnd());
   let U = 12.37 + rnd() * 0.9;
@@ -54,9 +54,9 @@ function runRule({ res, every = 1, ppPerTask, seed = 1, precision = DEFAULT_PREC
   return { stop: false, tasks: maxTasks };
 }
 
-test("defaults: ±10%, 5 pp cap with +1 pp to finish a cycle, 2 whole cycles for a precision stop", () => {
+test("defaults: ±10%, the weekly cap 10 pp with +1 pp to finish a cycle, 2 whole cycles for a precision stop", () => {
   assert.equal(DEFAULT_PRECISION, 0.1);
-  assert.equal(DEFAULT_MAX_PCT, 5);
+  assert.equal(capFor({ window: "weekly" }), 10);
   assert.equal(CAP_SLACK_PP, 1);
   assert.equal(MIN_PRECISION_CYCLES, 2);
   assert.equal(MIN_STOP_STEPS, 3);
@@ -107,7 +107,7 @@ test("a whole-% meter stops only at a tick", () => {
 
 test("whole-% meter, a 20-task cycle larger than the cap: the cap, no complete cycle, no estimate", () => {
   for (let seed = 1; seed <= 4; seed++) {
-    const st = runRule({ res: 1, ppPerTask: 0.5, seed });
+    const st = runRule({ res: 1, ppPerTask: 0.5, seed, maxPct: 5 });
     assert.deepEqual([st.stop, st.reached, st.reason], [true, false, "+5 pp cap reached"], JSON.stringify(st));
     assert.equal(st.estimate, null);
     assert.ok(st.usedPp >= 5 && st.usedPp < 5 + CAP_SLACK_PP + 1, String(st.usedPp));
@@ -234,7 +234,63 @@ test("manual readings: after every task on whole-% or unknown meters, --every ov
   const grok = dry(["--harness", "grok", "--plan", "SuperGrok"]);
   assert.equal(grok.status, 0, grok.stderr);
   assert.match(grok.stdout, /pacing +reading after every task/);
-  assert.match(grok.stdout, /±10% over whole 20-task cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\)/);
+  assert.match(grok.stdout, /±10% over whole 20-task cycles \(2\+\), at a meter tick, or \+10 pp of the weekly meter/);
   assert.match(dry(["--harness", "grok", "--plan", "SuperGrok", "--every", "4"]).stdout, /pacing +reading every 4 tasks/);
   assert.match(dry(["--harness", "cursor", "--plan", "Cursor Pro", "--included-usd", "20"]).stdout, /pacing +reading every 5 tasks/);
+});
+
+test("capFor: 2.5% of a month in the stop window's points, the 3-tick floor on whole-% meters, 30 points of a day, --max-pct first", () => {
+  assert.deepEqual([BUDGET_MONTH_SHARE_PCT, MIN_CAP_TICKS, DAILY_MAX_PCT, ARM_MONTH_SHARE_PCT], [2.5, 3, 30, 0.625]);
+  const at = (window, o = {}) => capFor({ window, ...o });
+  // weekly (× 4 a month): 10 points, whole-% or decimal
+  assert.deepEqual([at("weekly"), at("weekly", { decimalKnown: true }), at("weekly", { values: [12.5] }), at("7d"), at("weekly-input", { values: [3] })], [10, 10, 10, 10, 10]);
+  // monthly: 2.5 points on a decimal meter; a whole-% one shows 2 ticks in 2.5 points, so the floor, 3 + 1
+  assert.deepEqual([at("monthly", { decimalKnown: true }), at("monthly", { values: [12, 12.25] }), at("30d", { decimalKnown: true })], [2.5, 2.5, 2.5]);
+  assert.deepEqual([at("monthly"), at("monthly", { values: [12, 13] }), at("monthly-input", { values: [40] })], [4, 4, 4]);
+  // daily (× 28 a month): 70 points of a day, held to 30
+  assert.deepEqual([at("daily"), at("daily", { decimalKnown: true })], [30, 30]);
+  // no month conversion: 10 points of that window
+  assert.deepEqual([at("5h"), at("session"), at(null), at("whatever")], [10, 10, 10, 10]);
+  // decimalKnown wins over whole readings; no readings and no stated resolution: whole-%
+  assert.equal(at("monthly", { decimalKnown: true, values: [12, 13] }), 2.5);
+  assert.equal(capFor({ option: 3, window: "monthly" }), 3);
+  assert.deepEqual([capText(null, "weekly"), capText(null, "monthly"), capText(null, "daily"), capText(7, "weekly")], ["+10 pp", "+4 pp (+2.5 on a decimal meter)", "+30 pp", "+7 pp"]);
+});
+
+test("armPlanPoints: 0.625% of a month per weight arm; whole-% monthly has no plan-window guard of its own", () => {
+  assert.deepEqual([armPlanPoints({ window: "weekly" }), armPlanPoints({ window: "weekly", decimal: true })], [2.5, 1.25]);
+  assert.deepEqual([armPlanPoints({ window: "monthly", decimal: true }), armPlanPoints({ window: "monthly" })], [0.625, null]);
+  assert.deepEqual([armPlanPoints({ window: "5h" }), armPlanPoints({ window: null, decimal: true })], [ARM_POINTS_WHOLE, ARM_POINTS_DECIMAL]);
+});
+
+test("ruleRecord and updateRule: the cap's basis and the points used as a share of the plan's month", () => {
+  const weekly = ruleRecord({ precision: 0.1, maxPct: 10, window: "weekly", cycleLength: 20 });
+  assert.deepEqual([weekly.capBasis, weekly.usedMonthSharePct], [{ monthSharePct: 2.5, perMonth: 4, floorTicks: 3 }, 0]);
+  updateRule(weekly, { reached: false, halfWidth: 0.2, steps: 9, usedPp: 9, window: "weekly" });
+  assert.equal(weekly.usedMonthSharePct, 2.25);
+  const monthly = ruleRecord({ precision: 0.1, maxPct: 4, window: "monthly" });
+  updateRule(monthly, { reached: true, halfWidth: 0.08, steps: 4, usedPp: 4, window: "monthly" });
+  assert.deepEqual([monthly.capBasis.perMonth, monthly.usedMonthSharePct], [1, 4]);
+  const daily = ruleRecord({ precision: 0.1, maxPct: 30, window: "daily" });
+  updateRule(daily, { reached: false, halfWidth: null, steps: 0, usedPp: 14, window: "daily" });
+  assert.equal(daily.usedMonthSharePct, 0.5);
+  // a window with no month conversion (a weight arm's 5h window): no share
+  const arm = ruleRecord({ precision: 0.1, maxPct: 8, window: "5h", capOnly: true });
+  updateRule(arm, { reached: false, halfWidth: null, steps: 8, usedPp: 8, window: "5h" });
+  assert.deepEqual([arm.capBasis.perMonth, arm.usedMonthSharePct], [null, null]);
+  assert.deepEqual([monthSharePct(10, "weekly"), monthSharePct(1, "5h"), monthSharePct(null, "weekly")], [2.5, null, null]);
+});
+
+test("the stop rule on the window's default cap: weekly 10 pp; whole-% monthly 4 pp (3-tick floor); decimal monthly 2.5 pp", () => {
+  const P = (done, pct) => ({ pct, usd: done, done });
+  const pts = (n, step) => Array.from({ length: n + 1 }, (_, i) => P(i, Math.round(i * step * 100) / 100));
+  // 1 point a task, precision out of reach: the cap decides
+  const wk = cycleDecide({ points: pts(12, 1), cycleLength: 1, precision: 1e-6, window: "weekly" });
+  assert.deepEqual([wk.maxPct, wk.stop, wk.reason], [10, true, "+10 pp cap reached"]);
+  const mw = cycleDecide({ points: pts(6, 1), cycleLength: 1, precision: 1e-6, window: "monthly" });
+  assert.deepEqual([mw.maxPct, mw.stop, mw.reason], [4, true, "+4 pp cap reached"]);
+  const md = cycleDecide({ points: pts(6, 0.55), cycleLength: 1, precision: 1e-6, window: "monthly" });
+  assert.deepEqual([md.maxPct, md.stop, md.reason], [2.5, true, "+2.5 pp cap reached"]);
+  const dy = cycleDecide({ points: pts(40, 1), cycleLength: 1, precision: 1e-6, window: "daily" });
+  assert.deepEqual([dy.maxPct, dy.stop], [30, true]);
 });

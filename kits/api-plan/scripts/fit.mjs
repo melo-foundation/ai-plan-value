@@ -27,8 +27,8 @@
 
 import * as RF from "../../codex/scripts/rollout-fit.mjs";
 import { adapterFor, planAllowance, reconcileBailian, windowDef } from "./adapters.mjs";
-import { bindingWindow } from "../../lib/windows.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, CAP_SLACK_PP, CI_LABEL, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
+import { bindingWindow, monthFactor } from "../../lib/windows.mjs";
+import { ARM_MONTH_SHARE_PCT, ARM_POINTS_5H, ARM_POINTS_WHOLE, CAP_SLACK_PP, CI_LABEL, DEFAULT_PRECISION, MIN_CAP_TICKS, armPlanPoints, capFor, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 export const RESULT_SCHEMA = "api-plan.result/1";
@@ -153,8 +153,8 @@ function cyclePoints(readings, w, C) {
  * the primary when another window decides, that every reading since the start carries is fitted
  * and reported in fine[]. The cap counts stop-window points; a window with no capacity has no cap
  * (null usedPp). cycleLength: calls in one workload cycle. capOnly (token-weight arms): no
- * precision stop, the cap alone (kits/lib/stop.mjs ARM_POINTS_5H on a finer stop window,
- * ARM_POINTS_WHOLE or ARM_POINTS_DECIMAL on the plan window). guardPct (a finer stop window): the
+ * precision stop, the cap alone (armBudget: ARM_POINTS_5H on a finer stop window, else
+ * kits/lib/stop.mjs armPlanPoints of the plan window). guardPct (a finer stop window): the
  * run also stops, at once, when the primary window has used that many points (planUsedPp).
  */
 export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = null, cycleLength = 1, capOnly = false, stopWindow = null, guardPct = null }) {
@@ -210,36 +210,62 @@ export function windowRatio({ adapter, plan = null, model = null, primary, finer
 }
 
 /**
- * A token-weight arm's budget (cap only) in its stop window: ARM_POINTS_5H points of the finer
- * window where the meter reads one (as the Codex kit's arms on the 5-hour meter), with the
- * plan-window budget as a guard; else the plan-window budget: ARM_POINTS_DECIMAL on a decimal plan
- * window, ARM_POINTS_WHOLE on a whole-% one. maxOpt (--max-pct) replaces the stop-window points.
- * ratio (windowRatio): planPp, the plan-window points the finer cap is expected to cost (null when
- * unknown; the guard holds either way).
+ * A token-weight arm's budget (cap only) in its stop window.
+ *
+ * With a finer window (a 5-hour or session window the meter reads): ARM_POINTS_5H points of it, as
+ * the Codex kit's arms on the 5-hour meter, with the plan-window guard armPlanPoints (0.625% of a
+ * month of the plan's allowance: 2.5 points of a whole-% weekly window, 1.25 of a decimal one,
+ * 0.625 of a decimal monthly one). Where windowRatio is known the finer points are cut to what the
+ * guard admits (guard ÷ ratio), never under MIN_CAP_TICKS + 1 points (OpenCode Go: 0.625 ÷ 0.2 =
+ * 3.1 → 4 points of 5h), and the guard is raised to match. A whole-% monthly plan window has no
+ * guard of its own (0.625 points is under one tick): the guard is the finer points × ratio, or,
+ * with the ratio unknown, the first plan-window tick (1 point).
+ *
+ * Without one: the plan-window budget armPlanPoints; on a whole-% monthly window (the opt-in
+ * weight set, outside a Full measurement) ARM_POINTS_WHOLE, three ticks.
+ *
+ * maxOpt (--max-pct) replaces the stop-window points. planPp: the plan-window points the arm is
+ * expected to cost (null when unknown; the guard holds either way).
  */
-export function armBudget({ finer = null, decimal = false, ratio = null, maxOpt = null }) {
-  const planCap = decimal ? ARM_POINTS_DECIMAL : ARM_POINTS_WHOLE;
-  if (!finer) return { stopWindow: null, maxPct: maxOpt ?? planCap, guardPct: null, planPp: maxOpt ?? planCap };
-  const maxPct = maxOpt ?? ARM_POINTS_5H;
-  return { stopWindow: finer, maxPct, guardPct: planCap, planPp: ratio != null ? Math.min(planCap, maxPct * ratio) : null };
+export function armBudget({ finer = null, window = null, decimal = false, ratio = null, maxOpt = null }) {
+  const planCap = armPlanPoints({ window, decimal });
+  if (!finer) {
+    const cap = maxOpt ?? planCap ?? ARM_POINTS_WHOLE;
+    return { stopWindow: null, maxPct: cap, guardPct: null, planPp: cap };
+  }
+  if (ratio == null) {
+    const maxPct = maxOpt ?? ARM_POINTS_5H;
+    return { stopWindow: finer, maxPct, guardPct: planCap ?? 1, planPp: null };
+  }
+  const share = planCap ?? ARM_MONTH_SHARE_PCT * (monthFactor(window).perMonth ?? 1);
+  const fits = Math.min(ARM_POINTS_5H, Math.max(MIN_CAP_TICKS + 1, share / ratio));
+  const maxPct = maxOpt ?? round(fits, 4);
+  const guardPct = round(Math.max(planCap ?? 0, maxPct * ratio), 4);
+  return { stopWindow: finer, maxPct, guardPct, planPp: round(Math.min(guardPct, maxPct * ratio), 4) };
 }
 
 /**
- * Worst case of a Full measurement in plan-window points: the mixed run's cap plus its finishing
- * slack, and per weight arm its cap plus the slack when the arm's cycle is longer than one call
- * (with one-call cycles every tick ends a cycle, so the cap stops at the first tick past it). An arm
- * on a finer window costs at most its guard, or (cap + slack) × ratio when that is less. arms:
- * { arm: cycle length in calls }.
+ * Worst case of a Full measurement as a share of the plan's monthly allowance (%): the mixed run's
+ * cap (capFor on the plan window) plus its finishing slack, and per weight arm its cap plus the
+ * slack when the arm's cycle is longer than one call (with one-call cycles every tick ends a cycle,
+ * so the cap stops at the first tick past it). An arm on a finer window costs at most its guard, or
+ * (cap + slack) × ratio when that is less. Points convert to month share through the plan window's
+ * month factor. optIn: a whole-% monthly plan window with no finer window, whose weight set is
+ * outside Full (full is then the mixed run alone). arms: { arm: cycle length in calls }.
  */
-export function fullWorstPp({ decimal = false, finer = false, ratio = null, arms }) {
-  const standard = (decimal ? DEFAULT_MAX_PCT : DEFAULT_MAX_PCT_WHOLE) + CAP_SLACK_PP;
-  const b = armBudget({ finer: finer ? "5h" : null, decimal, ratio });
-  let weights = 0;
+export function fullWorstPp({ window = "weekly", decimal = false, finer = false, ratio = null, arms }) {
+  const perMonth = monthFactor(window).perMonth ?? 1;
+  const share = (pts) => pts / perMonth;
+  const standard = share(capFor({ window, decimalKnown: decimal }) + CAP_SLACK_PP);
+  const b = armBudget({ finer: finer ? "5h" : null, window, decimal, ratio });
+  let pts = 0;
   for (const len of Object.values(arms)) {
     const slack = len > 1 ? CAP_SLACK_PP : 0;
-    weights += finer ? (ratio != null ? Math.min(b.guardPct, (b.maxPct + slack) * ratio) : b.guardPct) : b.maxPct + slack;
+    pts += finer ? (ratio != null ? Math.min(b.guardPct, (b.maxPct + slack) * ratio) : b.guardPct) : b.maxPct + slack;
   }
-  return { standard, weights, full: standard + weights };
+  const optIn = !finer && !decimal && armPlanPoints({ window, decimal }) == null;
+  const weights = share(pts);
+  return { standard, weights, optIn, full: optIn ? standard : standard + weights };
 }
 
 /** Whole-cycle estimate of a finished run on its plan window, per window unit (a % window: per pp). */

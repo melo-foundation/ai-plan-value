@@ -11,12 +11,12 @@ import { fileURLToPath } from "node:url";
 import * as RF from "../scripts/rollout-fit.mjs";
 import * as WT from "../scripts/weights.mjs";
 import * as TW from "../../lib/token-weights.mjs";
-import { armKey, pacing, resumeArgs } from "../scripts/codex-quota.mjs";
+import { armKey, pacing, resumeArgs, WEEKLY_CAP } from "../scripts/codex-quota.mjs";
 import { planById } from "../scripts/plans.mjs";
 import { cacheFirst, cacheTurn, inputPrompt, outputPrompt, reasoningPrompt, armWorkloadHash } from "../workload/arms.mjs";
 import { simulateArms } from "./weights-sim.mjs";
 import { PRICES } from "./sim.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY } from "../../lib/stop.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
@@ -249,10 +249,10 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
         assert.doesNotMatch(r.stdout, / h cap reached/);
       } else {
         // the weekly meter decides: ±10% or the weekly pp cap
-        assert.ok(["precision reached", `+${DEFAULT_MAX_PCT_WHOLE} pp cap reached`].includes(m.stopReason), `${arm} ${m.stopReason} ${JSON.stringify(m.stopRule)}`);
+        assert.ok(["precision reached", `+${WEEKLY_CAP} pp cap reached`].includes(m.stopReason), `${arm} ${m.stopReason} ${JSON.stringify(m.stopRule)}`);
         // a precision stop: ±10% over 2+ whole cycles of the arm (A: 20 tasks, B: 1)
         if (m.stopRule.reached) assert.ok(m.stopRule.halfWidth <= 0.1 && m.stopRule.estimate.cycles >= 2, `${arm} ${JSON.stringify(m.stopRule)}`);
-        assert.ok(m.stopRule.usedPp <= DEFAULT_MAX_PCT_WHOLE + 1 + m.parallel, `${arm} ${JSON.stringify(m.stopRule)}`);
+        assert.ok(m.stopRule.usedPp <= WEEKLY_CAP + 1 + m.parallel, `${arm} ${JSON.stringify(m.stopRule)}`);
         assert.equal(m.stopRule.fineWindow, "5h");
         assert.equal(m.stopRule.stopWindow, "weekly");
         assert.equal(m.set, undefined);

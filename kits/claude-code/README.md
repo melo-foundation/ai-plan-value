@@ -6,9 +6,9 @@ Smoke check: one short prompt; it prints the meters it read. On a plan `kits/sta
 
     node kits/claude-code/scripts/quota-probe.mjs probe --ping
 
-Standard: the weekly-bar interactive run (first row of step 3), then steps 4 and 5: about 10% of the weekly bar (5% on a decimal meter).
+Standard: the weekly-bar interactive run (first row of step 3), then steps 4 and 5: at most 10% of the weekly bar.
 
-Full: the standard run, then the 5h-bar interactive run (second row of step 3) with steps 4 and 5 for its file: about 10% of the weekly bar and 10% of the 5h bar.
+Full: the standard run, then the 5h-bar interactive run (second row of step 3) with steps 4 and 5 for its file: at most 10% of the weekly bar and 10% of the 5h bar.
 
 The `claude -p` rows of step 3 and the holdout (step 6) are optional.
 
@@ -60,7 +60,7 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard (about 10% of the weekly bar):
+Standard (at most 10% of the weekly bar):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -77,7 +77,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (about 10% of the weekly bar and 10% of the 5h bar):
+Full (at most 10% of the weekly bar and 10% of the 5h bar):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.

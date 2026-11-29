@@ -180,9 +180,9 @@ test("analyse --run re-reads the manifest and writes the same fit", async () => 
   assert.equal(s.result("gr").fit.usdPerPp.est, before.fit.usdPerPp.est);
 });
 
-// ---- stopping rule: tick-aligned whole cycles at ±10%, or the +5 pp cap (kits/lib/cycles.mjs) ----
+// ---- stopping rule: tick-aligned whole cycles at ±10%, or the window's cap (kits/lib/cycles.mjs; weekly 10 pp) ----
 
-test("run, decimal automatic meter: stops at ±10% over 2 whole 20-task cycles, under the 5 pp cap, no low_precision", async () => {
+test("run, decimal automatic meter: stops at ±10% over 2 whole 20-task cycles, under the 10 pp weekly cap, no low_precision", async () => {
   const s = setup("stop-auto", "grok", 20.3);
   const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "sa", "--auto-meter", ...common], { env: { ...s.env, FAKE_BETA: "3" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
@@ -194,8 +194,8 @@ test("run, decimal automatic meter: stops at ±10% over 2 whole 20-task cycles, 
   assert.ok(res.run.tasks >= 40, `${res.run.tasks} tasks: a precision stop waits for 2 whole 20-task cycles`);
   assert.ok(res.cycles?.usable && res.cycles.cycles >= 2, JSON.stringify(res.cycles));
   assert.ok(!codes(res).includes("low_precision"));
-  assert.match(r.stdout, /stop {5}±10% over whole 20-task cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\) of the weekly meter, plus up to 1 pp to finish a cycle · ceiling 85%/);
-  assert.equal(res.precision.maxPct, 5, "decimal readings: the 5 pp cap");
+  assert.match(r.stdout, /stop {5}±10% over whole 20-task cycles \(2\+\), at a meter tick, or \+10 pp of the weekly meter, plus up to 1 pp to finish a cycle · ceiling 85%/);
+  assert.equal(res.precision.maxPct, 10, "decimal readings: the weekly cap is 10 pp all the same");
 });
 
 test("run, whole-% manual meter every 5 tasks of ~0.4 pp: stops at the 10 pp cap with low_precision, then asks only the closing idle reading", async () => {

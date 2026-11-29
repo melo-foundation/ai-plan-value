@@ -19,6 +19,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness factory --plan "Droid Pro"
 
+Standard uses at most 10% of the 7-day window; Full, twice that.
+
 Headless command: `droid exec`.
 
 ## Required inputs

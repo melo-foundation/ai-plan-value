@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import { ADAPTERS, adapterFor, allowancePrimary, baseUrlFor, planAllowance, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
 import { analyseRun, apiStop, armBudget, finerWindow, RESULT_SCHEMA, RUN_SCHEMA, typedResolution, windowRatio } from "./fit.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, capText, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WHOLE, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, armPlanPoints, capFor, capText, monthSharePct, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { WORKLOAD_CYCLE, promptAt, WORKLOAD_VERSION, workloadHash, approxTokens } from "../workload/prompts.mjs";
 import { API_ARM_CYCLE, API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
@@ -661,15 +661,16 @@ async function cmdRun(a) {
   const promptOf = (n) => (arm ? armPromptAt(arm, n, tag) : promptAt(n, tag));
   const idleMin = numOpt(a, "idle-min", ctx.mode === "manual" ? 2 : 3);
   const settleMin = numOpt(a, "settle-min", ctx.mode === "manual" ? 5 : 2);
-  for (const old of ["target", "usd-target"]) if (a[old] != null) fail(`--${old} is gone: the run stops at --precision (default 0.1) or --max-pct points of the plan's window (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
+  for (const old of ["target", "usd-target"]) if (a[old] != null) fail(`--${old} is gone: the run stops at --precision (default 0.1) or --max-pct points of the plan's window (default 2.5% of a month of the plan's allowance: ${capFor({ window: "weekly" })} on a weekly window, ${capFor({ window: "monthly" })} on a whole-% monthly one, ${capFor({ window: "monthly", decimalKnown: true })} on a decimal monthly one)`);
   const precision = numOpt(a, "precision", DEFAULT_PRECISION);
   if (!(precision > 0 && precision < 1)) fail("--precision: a fraction between 0 and 1, e.g. 0.1");
-  // cap: --max-pct, else 10 on a whole-percent meter and 5 on a decimal one (from the readings)
+  // cap: --max-pct, else 2.5% of a month of the plan's allowance in points of the plan window
+  // (kits/lib/stop.mjs capFor): weekly 10, monthly 4 on a whole-percent meter and 2.5 on a decimal one
   const maxOpt = a["max-pct"] != null ? numOpt(a, "max-pct", null) : null;
   if (maxOpt != null && !(maxOpt > 0)) fail("--max-pct: a number above 0");
-  let maxPct = maxOpt ?? (arm ? ARM_POINTS_WHOLE : DEFAULT_MAX_PCT_WHOLE);
+  let maxPct = maxOpt;
   // token-weight arms: a fixed budget, cap only: 8 points of an automatic 5-hour or session window
-  // with a plan-window guard, else 2 points of a whole-% plan window, 1.25 of a decimal one (fit.mjs armBudget)
+  // with a plan-window guard of 0.625% of a month, else that share of the plan window (fit.mjs armBudget)
   const set = typeof a.set === "string" ? a.set : new Date().toISOString().slice(0, 10);
   if (!/^[\w.-]+$/.test(set)) fail("--set: letters, digits, . _ - only");
   const ceilingPct = numOpt(a, "ceiling-pct", DEFAULT_CEILING_PCT);
@@ -679,13 +680,20 @@ async function cmdRun(a) {
   const everyOpt = a.every != null ? Math.max(1, Math.round(numOpt(a, "every", 1))) : null;
   // a precision stop waits for one full cycle of the workload's prompt profiles (the arms repeat one shape)
   const cycleLength = arm ? API_ARM_CYCLE[arm] ?? 1 : WORKLOAD_CYCLE;
-  const planArmText = `+${ARM_POINTS_WHOLE} pp (+${ARM_POINTS_DECIMAL} on a decimal meter)`;
-  const stopLine = (w, finer = null) =>
+  // a weight arm's plan-window budget as the stop line states it (kits/lib/stop.mjs armPlanPoints)
+  const planArmText = (w, finer) => {
+    const t = (x) => (x == null ? (finer ? "the first tick" : `+${ARM_POINTS_WHOLE} pp`) : `+${x} pp`);
+    const wh = armPlanPoints({ window: w });
+    const dc = armPlanPoints({ window: w, decimal: true });
+    return wh === dc ? t(wh) : `${t(wh)} (${t(dc)} on a decimal meter)`;
+  };
+  // b: the run's armBudget once the start reading is in; before it (dry run) the window's defaults
+  const stopLine = (w, finer = null, b = null) =>
     !arm
-      ? `${precisionText(precision, "meter", cycleLength, "call")}, or ${capText(maxOpt)} of ${w}, ${CAP_SLACK_TEXT} · ceiling ${ceilingPct}%`
+      ? `${precisionText(precision, "meter", cycleLength, "call")}, or ${b ? `+${b.maxPct} pp` : capText(maxOpt, w)} of ${w}, ${CAP_SLACK_TEXT} · ceiling ${ceilingPct}%`
       : finer
-        ? `+${maxOpt ?? ARM_POINTS_5H} pp of ${finer}, ${CAP_SLACK_TEXT}, or ${planArmText} of ${w}, cap only · ceiling ${ceilingPct}%`
-        : `${maxOpt != null ? `+${maxOpt} pp` : planArmText} of ${w}, ${CAP_SLACK_TEXT}, cap only · ceiling ${ceilingPct}%`;
+        ? `+${b ? b.maxPct : maxOpt ?? ARM_POINTS_5H} pp of ${finer}, ${CAP_SLACK_TEXT}, or ${b ? `+${b.guardPct} pp` : planArmText(w, true)} of ${w}, cap only · ceiling ${ceilingPct}%`
+        : `${b ? `+${b.maxPct} pp` : maxOpt != null ? `+${maxOpt} pp` : planArmText(w, false)} of ${w}, ${CAP_SLACK_TEXT}, cap only · ceiling ${ceilingPct}%`;
   const callTimeoutMs = numOpt(a, "call-timeout-s", 300) * 1000;
   const capacityOpt = a.capacity != null ? numOpt(a, "capacity", null) : null;
   const dry = !!a["dry-run"];
@@ -707,9 +715,12 @@ async function cmdRun(a) {
     // the meter is not read in a dry run: a weight arm stops on the adapter's finer window when it lists one
     const finer = arm && ctx.mode === "auto" ? Object.keys(ad.meter.windows).find((x) => x !== w && !windowDef(ad, x).monthFactor) ?? null : null;
     const ratio = finer ? windowRatio({ adapter: ad, plan: ctx.fee?.plan, model: ctx.model, primary: w, finer, results: fitResults(ad.id, ctx.fee?.plan) }) : null;
-    const planPts = finer ? armBudget({ finer, ratio: ratio?.ratio ?? null, maxOpt }).planPp ?? ARM_POINTS_WHOLE : maxPct;
-    log(`stop      ${stopLine(w, finer)}${per ? ` · +${f(planPts)} pp of ${w} ≈ $${f(per * planPts)} of API usage` : ""} · max ${maxCalls} calls`);
-    if (finer) log(`window    +${maxOpt ?? ARM_POINTS_5H} pp of ${finer} ≈ ${ratio ? `+${f(ratio.ratio * (maxOpt ?? ARM_POINTS_5H))} pp of ${w} (${ratio.source})` : `at most +${ARM_POINTS_WHOLE} pp of ${w} (ratio unknown)`}`);
+    // the meter is not read either: the whole-% budget, the larger where whole and decimal differ
+    const decimalDry = windowDef(ad, w).unit != null && windowDef(ad, w).unit !== "%";
+    const b = arm ? armBudget({ finer, window: w, decimal: decimalDry, ratio: ratio?.ratio ?? null, maxOpt }) : null;
+    const planPts = arm ? (b.planPp ?? b.guardPct) : capFor({ option: maxOpt, window: w, decimalKnown: decimalDry });
+    log(`stop      ${stopLine(w, finer, ratio ? b : null)}${per ? ` · +${f(planPts)} pp of ${w} ≈ $${f(per * planPts)} of API usage` : ""} · max ${maxCalls} calls`);
+    if (finer) log(`window    +${b.maxPct} pp of ${finer} ≈ ${ratio ? `+${f(b.planPp)} pp of ${w} (${ratio.source})` : `at most +${b.guardPct} pp of ${w} (ratio unknown)`}`);
     log(`pacing    ${ctx.mode === "manual" ? (everyOpt != null && everyOpt > 1 ? `manual reading every ${everyOpt} calls` : `manual reading after every call${everyOpt == null ? "; every 5 calls when the first reading shows decimals" : ""}`) : pollEvery > 1 ? `meter read every ${pollEvery} calls` : "meter read after every call"}`);
     if (arm) log(`workload  arms v${ARM_WORKLOAD_VERSION} ${armWorkloadHash()} · ${arm} · ~${Math.round((prompt0.system.length + prompt0.user.length) / 4)} input tokens · max_tokens ${maxTokens}${prompt0.effort && ctx.effortParam ? ` · effort ${prompt0.effort}` : ""}`);
     else log(`workload  v${WORKLOAD_VERSION} ${workloadHash()} · shared, shared, unique · ~${approxTokens().shared} / ~${approxTokens().unique} input tokens · max_tokens ${maxTokens}`);
@@ -834,12 +845,11 @@ async function cmdRun(a) {
     const vals = run.readings.slice(startIdx).map((r) => pctOf(r.windows?.[primary])).filter((x) => x != null);
     const decimal = decimalKnown || !wholePercent(vals);
     if (arm) {
-      const b = armBudget({ finer, decimal, ratio: ratio?.ratio ?? null, maxOpt });
+      const b = armBudget({ finer, window: primary, decimal, ratio: ratio?.ratio ?? null, maxOpt });
       guardPct = b.guardPct;
       return b.maxPct;
     }
-    if (maxOpt != null) return maxOpt;
-    return decimalKnown ? DEFAULT_MAX_PCT : maxPctFor(null, vals);
+    return capFor({ option: maxOpt, window: primary, values: vals, decimalKnown });
   };
   maxPct = capNow();
   const planBudget = guardPct ?? maxPct;
@@ -860,14 +870,14 @@ async function cmdRun(a) {
   const every = ctx.mode === "manual" ? manualEvery({ every: everyOpt, resolution: qPts, fine: 5 }) : pollEvery;
   run.every = every;
   save();
-  log(`stop ${stopLine(primary, finer)}${cap ? "" : ` (${primary} reports no window size: no cap)`}${Number.isFinite(maxUsd) ? ` · max $${f(maxUsd)}` : ""}`);
+  log(`stop ${stopLine(primary, finer, { maxPct, guardPct })}${cap ? "" : ` (${primary} reports no window size: no cap)`}${Number.isFinite(maxUsd) ? ` · max $${f(maxUsd)}` : ""}`);
   if (finer) log(`window +${maxPct} pp of ${finer} ≈ ${ratio ? `+${f(Math.min(guardPct, ratio.ratio * maxPct))} pp of ${primary} (${ratio.source})` : `at most +${guardPct} pp of ${primary}`}`);
   log(`pacing ${ctx.mode === "manual" ? "manual " : ""}reading ${every === 1 ? "after every call" : `every ${every} calls`}`);
   const stopNow = () => {
     maxPct = capNow();
     const r = apiStop({ run, primary, fromIdx: startIdx, precision, maxPct, cycleLength, capOnly: !!arm, stopWindow: finer, guardPct });
     updateRule(run.stopRule, r);
-    if (finer) Object.assign(run.stopRule, { guardPct, planUsedPp: r.planUsedPp });
+    if (finer) Object.assign(run.stopRule, { guardPct, planUsedPp: r.planUsedPp, usedMonthSharePct: monthSharePct(r.planUsedPp, primary) });
     return r;
   };
   let rule = { stop: false, usedPp: 0, halfWidth: null, steps: 0, window: sw };
@@ -1137,10 +1147,11 @@ export function estimates(site, { secondsPerCall = 20, outputTokens = 1200 } = {
       const unique = (tk.unique * p.input + outputTokens * p.output) / 1e6;
       const perCall = (2 * shared + unique) / 3;
       const perPp = stated?.usd?.[w] > 0 ? stated.usd[w] / 100 : (e.subsidyMultiple * fee.feeUsd) / mf / 100;
-      const usd = perPp * DEFAULT_MAX_PCT;
+      const target = capFor({ window: w, decimalKnown: windowDef(ad, w).unit !== "%" });
+      const usd = perPp * target;
       const calls = Math.ceil(usd / perCall);
       const idle = ad.meter.default === "manual" ? 2 * 2 + 5 : 2 * 3 + 2;
-      rows.push({ adapter: ad.id, plan, model: e.baseModelId, subsidy: e.subsidyMultiple, feeUsd: fee.feeUsd, window: w, target: DEFAULT_MAX_PCT, usdPerPp: perPp, usd, perCall, calls, minutes: Math.round((calls * secondsPerCall) / 60 + idle) });
+      rows.push({ adapter: ad.id, plan, model: e.baseModelId, subsidy: e.subsidyMultiple, feeUsd: fee.feeUsd, window: w, target, usdPerPp: perPp, usd, perCall, calls, minutes: Math.round((calls * secondsPerCall) / 60 + idle) });
     }
   }
   return rows;
@@ -1173,7 +1184,7 @@ run options
   --manual            type the meter from the dashboard
   --window <name>     the plan window: cap and subsidy (default: the adapter's)
   --precision F       stop when the 95% interval of $ per unit is within ± this fraction (default ${DEFAULT_PRECISION})
-  --max-pct N         stop after N points of the plan window since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise; --arm: ${ARM_POINTS_5H} points of an automatic 5h or session window, else ${ARM_POINTS_WHOLE} and ${ARM_POINTS_DECIMAL} of the plan window, cap only)
+  --max-pct N         stop after N points of the plan window since the start (default 2.5% of a month: weekly ${capText(null, "weekly")}, monthly ${capText(null, "monthly")}; --arm: ${ARM_POINTS_5H} points of an automatic 5h or session window with a guard of 0.625% of a month, weekly ${armPlanPoints({ window: "weekly" })} (${armPlanPoints({ window: "weekly", decimal: true })} decimal), else that guard on the plan window, cap only)
   --set <id>          --arm: set id in the run record (default today's date, UTC)
   --ceiling-pct N     never pass N% of a monthly or weekly window (default ${DEFAULT_CEILING_PCT})
   --every N           calls between manual readings (default 1; 5 when the first reading shows decimals)

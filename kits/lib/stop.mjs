@@ -24,12 +24,35 @@
  */
 
 import { splitEpochs } from "./epochs.mjs";
+import { monthFactor } from "./windows.mjs";
 
 export const DEFAULT_PRECISION = 0.1;
-/** Cap for meters with decimal resolution (some reading is not a whole number). */
-export const DEFAULT_MAX_PCT = 5;
-/** Cap for whole-percent meters (ChatGPT weekly, whole-% dashboards): two whole cycles need the room. */
-export const DEFAULT_MAX_PCT_WHOLE = 10;
+/**
+ * Budget of a Standard subsidy run: a share of the plan's monthly allowance, used as a ceiling (the
+ * ±10% whole-cycle precision stop still drives the run). 2.5% of a month is 10 points of a weekly
+ * window (× 4 weekly pools a month, kits/lib/windows.mjs) and 2.5 points of a monthly one. A Full
+ * measurement is two Standard runs, at most twice that.
+ */
+export const BUDGET_MONTH_SHARE_PCT = 2.5;
+/**
+ * Fewest meter ticks the cap must leave room for: a whole-% meter too coarse to show MIN_CAP_TICKS
+ * ticks inside the month-share cap (a monthly whole-% meter: 2.5 points) gets MIN_CAP_TICKS + 1
+ * points instead (the start reading sits up to one point below true use), so the run can still
+ * cross two whole steps for the precision stop.
+ */
+export const MIN_CAP_TICKS = 3;
+/**
+ * Cap on a daily window, in points of one day: 2.5% of a month is 70 points of a daily pool (× 28,
+ * kits/lib/windows.mjs), most of a day's allowance; 30 points leaves the day usable.
+ */
+export const DAILY_MAX_PCT = 30;
+/** Cap when the window has no month conversion (5-hour, session, unknown): points of that window. */
+export const UNKNOWN_WINDOW_MAX_PCT = 10;
+/**
+ * Plan-window guard of one token-weight arm, as a share of the plan's monthly allowance: 0.625% of a
+ * month, 2.5 points of a weekly window (kits/lib/stop.mjs armPlanPoints).
+ */
+export const ARM_MONTH_SHARE_PCT = 0.625;
 
 /**
  * Points past the cap a run may go to finish the current cycle (kits/lib/cycles.mjs cycleDecide).
@@ -40,21 +63,61 @@ export const CAP_SLACK_PP = 1;
 /** The cap's finishing slack as every stop line and README states it. */
 export const CAP_SLACK_TEXT = `plus up to ${CAP_SLACK_PP} pp to finish a cycle`;
 
-/** Cap for the stop line: "+3 pp" for --max-pct 3; "+10 pp (+5 on a decimal meter)" by default. */
-export function capText(option) {
-  return option != null ? `+${option} pp` : `+${DEFAULT_MAX_PCT_WHOLE} pp (+${DEFAULT_MAX_PCT} on a decimal meter)`;
-}
-
 /** True when every reading is a whole number (a whole-percent meter). */
 export const wholePercent = (values) => values.length > 0 && values.every((v) => Number.isFinite(v) && Math.abs(v - Math.round(v)) < 1e-9);
 
 /**
- * The cap in plan-window points: --max-pct when given, else DEFAULT_MAX_PCT_WHOLE on a
- * whole-percent meter and DEFAULT_MAX_PCT on a meter with decimal resolution (from the readings).
+ * The basis of a window's default cap: { monthSharePct, perMonth, floorTicks, base }. base: the
+ * month share in points of the window (BUDGET_MONTH_SHARE_PCT × the window's month factor), null
+ * when the window has no month conversion.
  */
-export function maxPctFor(option, values) {
+export function capBasis(window) {
+  const perMonth = window == null ? null : monthFactor(window).perMonth;
+  return { monthSharePct: BUDGET_MONTH_SHARE_PCT, perMonth, floorTicks: MIN_CAP_TICKS, base: perMonth == null ? null : BUDGET_MONTH_SHARE_PCT * perMonth };
+}
+
+/**
+ * The cap in points of the stop window: --max-pct (option) when given, else BUDGET_MONTH_SHARE_PCT
+ * of a month in that window's points (weekly 10, monthly 2.5); on a daily window at most
+ * DAILY_MAX_PCT; on a whole-% meter at least MIN_CAP_TICKS + 1 (monthly whole-% 4); a window with
+ * no month conversion UNKNOWN_WINDOW_MAX_PCT. Whole-% or decimal: decimalKnown (the meter's stated
+ * resolution is finer than a point), else the readings (values; none yet: whole-%).
+ */
+export function capFor({ option = null, window = null, values = [], decimalKnown = false } = {}) {
   if (option != null) return option;
-  return wholePercent(values) ? DEFAULT_MAX_PCT_WHOLE : DEFAULT_MAX_PCT;
+  const { base } = capBasis(window);
+  if (base == null) return UNKNOWN_WINDOW_MAX_PCT;
+  const whole = !decimalKnown && (values.length === 0 || wholePercent(values));
+  let cap = monthFactor(window).base === "daily" ? Math.min(base, DAILY_MAX_PCT) : base;
+  if (whole) cap = Math.max(cap, MIN_CAP_TICKS + 1);
+  return cap;
+}
+
+/**
+ * Cap for the stop line: "+3 pp" for --max-pct 3; else the window's defaults: "+10 pp" (weekly),
+ * "+4 pp (+2.5 on a decimal meter)" (monthly), "+30 pp" (daily).
+ */
+export function capText(option, window = null) {
+  if (option != null) return `+${option} pp`;
+  const whole = capFor({ window, values: [] });
+  const dec = capFor({ window, decimalKnown: true });
+  return whole === dec ? `+${whole} pp` : `+${whole} pp (+${dec} on a decimal meter)`;
+}
+
+/**
+ * Plan-window guard of one token-weight arm (API plan kit), in points of the plan window:
+ * ARM_MONTH_SHARE_PCT of a month (weekly 2.5 points); on a decimal meter of a window shorter than
+ * a month half that (weekly 1.25, ARM_POINTS_DECIMAL); a decimal monthly window 0.625. Null on a
+ * whole-% window where that is under one tick (monthly whole-%): the guard then comes from the
+ * finer window's points × windowRatio, else the first plan-window tick (api-plan fit.mjs
+ * armBudget). A window with no month conversion: ARM_POINTS_WHOLE / ARM_POINTS_DECIMAL.
+ */
+export function armPlanPoints({ window = null, decimal = false } = {}) {
+  const perMonth = window == null ? null : monthFactor(window).perMonth;
+  if (perMonth == null) return decimal ? ARM_POINTS_DECIMAL : ARM_POINTS_WHOLE;
+  const pts = ARM_MONTH_SHARE_PCT * perMonth;
+  if (decimal) return perMonth > 1 ? pts / 2 : pts;
+  return pts >= 1 ? pts : null;
 }
 export const DEFAULT_CEILING_PCT = 85;
 /** Token-weight arm budget: points of the 5-hour meter, cap only. */
@@ -62,11 +125,11 @@ export const ARM_POINTS_5H = 8;
 /** Token-weight arm budget where the plan has no 5-hour meter: points of the weekly meter, cap only. */
 export const ARM_POINTS_WEEKLY = 3;
 /**
- * API plan kit, token-weight arms on the plan window (no automatic 5-hour or session window to stop
- * on; with one, the arms stop on ARM_POINTS_5H of it and these are a plan-window guard): the four
- * arms (cache, input, output, reasoning) share ARM_PLAN_BUDGET_WHOLE points of a whole-% plan
- * window, so a Full measurement (the mixed run's DEFAULT_MAX_PCT_WHOLE plus the arms) stays near
- * 20% of the plan's limit.
+ * API plan kit, token-weight arms on a plan window with no month conversion (no automatic 5-hour or
+ * session window to stop on; with one, the arms stop on ARM_POINTS_5H of it and the plan window's
+ * armPlanPoints is a guard), and the opt-in weight set of a monthly whole-% plan with no finer
+ * window: the four arms (cache, input, output, reasoning) share ARM_PLAN_BUDGET_WHOLE points of a
+ * whole-% plan window. On a weekly window this equals armPlanPoints (0.625% of a month = 2.5 points).
  *
  * Precision trade-off: 10 ÷ 4 = 2.5 points an arm. On a whole-% meter the cap is met at the third
  * tick after the start reading: three level crossings, two whole steps between them, the fewest
@@ -86,12 +149,11 @@ export const ARMS_PER_SET = 4;
 export const ARM_POINTS_WHOLE = ARM_PLAN_BUDGET_WHOLE / ARMS_PER_SET;
 /**
  * Token-weight arm budget on a decimal plan window (API plan kit; some reading is not a whole
- * number): the whole-% arm budget scaled as the mixed run's cap is (DEFAULT_MAX_PCT ÷
- * DEFAULT_MAX_PCT_WHOLE), 2.5 × ½ = 1.25 points. At a 0.1-point resolution that is 13 ticks; the
- * end-reading rounding (SD 0.04 point, ≈ 3.3% of 1.25) is about the arm-level term, against 1.4%
- * at the earlier 3 points: the same trade as on whole-% meters, smaller.
+ * number): half the whole-% arm budget, 2.5 × ½ = 1.25 points. At a 0.1-point resolution that is
+ * 13 ticks; the end-reading rounding (SD 0.04 point, ≈ 3.3% of 1.25) is about the arm-level term,
+ * against 1.4% at the earlier 3 points: the same trade as on whole-% meters, smaller.
  */
-export const ARM_POINTS_DECIMAL = (ARM_PLAN_BUDGET_WHOLE / ARMS_PER_SET) * (DEFAULT_MAX_PCT / DEFAULT_MAX_PCT_WHOLE);
+export const ARM_POINTS_DECIMAL = ARM_POINTS_WHOLE / 2;
 /** Fewest steps for a usable fit (and for the Codex hours cap). */
 export const MIN_STOP_STEPS = 3;
 /** What a result's 95% interval covers: the fit on this workload's token mix, not other workloads. */
@@ -137,19 +199,38 @@ export function lowPrecisionDetail(rule) {
 }
 
 /** Stop rule record kept in a run manifest; update() copies a decide() result into it. */
+/**
+ * Share of the plan's monthly allowance that usedPp points of window are (points × 100 ÷ the
+ * window's points per month), or null when the window has no month conversion.
+ */
+export function monthSharePct(usedPoints, window) {
+  const perMonth = window == null ? null : monthFactor(window).perMonth;
+  if (perMonth == null || !Number.isFinite(usedPoints)) return null;
+  return Math.round((usedPoints / perMonth) * 1e4) / 1e4;
+}
+
+/**
+ * Stop rule record kept in a run manifest; update() copies a decide() result into it. capBasis:
+ * the month share, month factor and tick floor the default cap comes from (capFor);
+ * usedMonthSharePct: the points used as a share of the plan's monthly allowance (null on a window
+ * with no month conversion, such as a token-weight arm's 5-hour window).
+ */
 export function ruleRecord({ precision, maxPct, window, fineWindow = null, cycleLength = null, capOnly = false, extra = {} }) {
-  return { rule: capOnly ? "fixed budget (cap only)" : "tick-aligned whole cycles", precision, maxPct, capSlackPp: CAP_SLACK_PP, minCycles: 2, cycleLength, window, fineWindow, ...(capOnly ? { capOnly: true } : {}), ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
+  const { monthSharePct: share, perMonth, floorTicks } = capBasis(window);
+  return { rule: capOnly ? "fixed budget (cap only)" : "tick-aligned whole cycles", precision, maxPct, capSlackPp: CAP_SLACK_PP, minCycles: 2, cycleLength, window, fineWindow, capBasis: { monthSharePct: share, perMonth, floorTicks }, ...(capOnly ? { capOnly: true } : {}), ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, usedMonthSharePct: perMonth == null ? null : 0, stopWindow: null, fine: [] };
 }
 /**
  * stopWindow: the window the rule ran on (the plan window for subsidy runs; for token-weight arms
  * the finest meter, kits/lib/stop.mjs ARM_POINTS_5H); fine: the other windows' intervals, reported only.
  */
 export function updateRule(rule, st) {
+  const w = st.window ?? rule.window;
   return Object.assign(rule, {
     reached: st.reached,
     halfWidth: st.halfWidth,
     steps: st.steps,
     usedPp: st.usedPp,
+    usedMonthSharePct: monthSharePct(st.usedPp, w),
     stopWindow: st.window,
     fine: st.fine ?? [],
     ...(st.maxPct != null ? { maxPct: st.maxPct } : {}),

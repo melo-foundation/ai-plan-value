@@ -20,6 +20,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness muse --plan "Muse Code Power Usage" --contributor on
 
+Standard uses at most 10% of the weekly meter; Full, twice that.
+
 No image or 3D generation on the account until the run ends.
 
 ## Required inputs

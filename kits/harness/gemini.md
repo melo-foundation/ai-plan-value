@@ -19,6 +19,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness gemini --plan "Google AI Pro"
 
+Standard uses at most 30% of the daily meter; Full, twice that.
+
 Run inside one day.
 
 ## Required inputs

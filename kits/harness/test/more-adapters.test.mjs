@@ -250,14 +250,17 @@ test("kimi, --auto-meter: whole-% monthly meter, decimal 5h meter → only month
     assert.equal(r.code, 0, r.stderr + r.stdout);
     assert.match(r.stdout, /· 5h meter reported/);
     const res = s.result("kn");
-    // whole-% monthly meter: the 10 pp cap
-    assert.match(res.run.stopReason, /^(precision reached|\+10 pp cap reached)$/, JSON.stringify(res.precision));
+    // whole-% monthly meter: 2.5% of a month is under 3 ticks, so the floor, 4 pp
+    assert.match(res.run.stopReason, /^(precision reached|\+4 pp cap reached)$/, JSON.stringify(res.precision));
+    assert.equal(res.precision.maxPct, 4);
     assert.equal(res.precision.stopWindow, "monthly");
     assert.deepEqual(res.precision.fine.map((x) => x.window), ["5h"]);
-    assert.ok(res.precision.usedPp <= 11, String(res.precision.usedPp));
+    assert.ok(res.precision.usedPp <= 5, String(res.precision.usedPp));
     assert.equal(res.meter.window, "monthly");
     const manifest = JSON.parse(s.manifestText("kn"));
     assert.ok(manifest.readings.every((x) => Number.isFinite(x.fine?.pct)));
+    assert.deepEqual(manifest.stopRule.capBasis, { monthSharePct: 2.5, perMonth: 1, floorTicks: 3 });
+    assert.equal(manifest.stopRule.usedMonthSharePct, manifest.stopRule.usedPp);
   } finally {
     await api.close();
   }

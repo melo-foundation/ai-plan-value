@@ -8,9 +8,9 @@ import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as RF from "../scripts/rollout-fit.mjs";
-import { codexStop, runCycles } from "../scripts/codex-quota.mjs";
+import { codexStop, runCycles, WEEKLY_CAP } from "../scripts/codex-quota.mjs";
 import { simulateRun, PRICES } from "./sim.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, DEFAULT_MAX_PCT, weightsPrecision } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, weightsPrecision } from "../../lib/stop.mjs";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES, cycleDecide } from "../../lib/cycles.mjs";
 
 const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
@@ -21,7 +21,7 @@ const covers = (ci, x) => ci[0] <= x && x <= ci[1];
  * moves only at one, so the rule is refitted at the calls whose weekly reading changed. cycle:
  * tasks (sessions) per workload cycle, task ends from the sessions; null: every call is a task.
  */
-function runRule(simOpts, { precision = 0.1, maxPct = DEFAULT_MAX_PCT, cycle = null } = {}) {
+function runRule(simOpts, { precision = 0.1, maxPct = null, cycle = null } = {}) {
   const sim = simulateRun(simOpts);
   const sessions = sim.sessions.map((s) => RF.parseRolloutText(s.text, s.name));
   const calls = sessions.flatMap((s) => s.events.filter((e) => e.kind === "call")).sort((a, b) => a.ts - b.ts);
@@ -57,7 +57,7 @@ test("Plus, whole-% 5h and weekly meters: stops at a weekly tick at ±10% over w
     const { relSeFit, relSeBetween } = e.usdPerPp;
     assert.ok(Math.abs(e.usdPerPp.relSe - Math.max(relSeFit, relSeBetween)) < 1e-12, JSON.stringify(e.usdPerPp));
     assert.ok(within(e.usdPerPp.est, 0.75, 0.05) && covers(e.usdPerPp.ci95, 0.75), JSON.stringify(e.usdPerPp));
-    assert.ok(st.usedPp <= DEFAULT_MAX_PCT, `used ${st.usedPp} weekly pp`);
+    assert.ok(st.usedPp <= WEEKLY_CAP, `used ${st.usedPp} weekly pp`);
   }
 });
 
@@ -67,8 +67,8 @@ test("Pro, weekly window only: the rule runs on weekly readings", () => {
     assert.equal(st.fineWindow, null, windows);
     assert.equal(st.window, "weekly", windows);
     assert.equal(st.stop, true, windows);
-    if (!st.reached) assert.equal(st.reason, `+${DEFAULT_MAX_PCT} pp cap reached`);
-    assert.ok(st.usedPp <= DEFAULT_MAX_PCT + CAP_SLACK_PP, `used ${st.usedPp}`);
+    if (!st.reached) assert.equal(st.reason, `+${WEEKLY_CAP} pp cap reached`);
+    assert.ok(st.usedPp <= WEEKLY_CAP + CAP_SLACK_PP, `used ${st.usedPp}`);
   }
 });
 
@@ -139,11 +139,11 @@ test("whole-cycle interval under a cycling mix with ~25% call-level meter noise 
   let hit = 0;
   const N = 14;
   for (let seed = 1; seed <= N; seed++) {
-    const st = runRule({ ...base, seed, calls: 400, sessions: 40, noise: 0.25, start: { "5h": 0.3, weekly: 19 + ((seed * 0.37) % 1) } }, { cycle: 5 });
+    const st = runRule({ ...base, seed, calls: 800, sessions: 80, noise: 0.25, start: { "5h": 0.3, weekly: 19 + ((seed * 0.37) % 1) } }, { cycle: 5 });
     assert.equal(st.stop, true);
     const e = st.estimate;
     assert.ok(e && e.cycles >= 1, `seed ${seed}: ${st.reason}`);
-    assert.ok(st.usedPp <= DEFAULT_MAX_PCT + CAP_SLACK_PP);
+    assert.ok(st.usedPp <= WEEKLY_CAP + CAP_SLACK_PP);
     if (e.usdPerPp.ci95 && covers(e.usdPerPp.ci95, truth)) hit++;
   }
   assert.ok(hit >= 0.85 * N, `${hit}/${N}`);

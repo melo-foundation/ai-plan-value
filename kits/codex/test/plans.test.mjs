@@ -9,10 +9,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as RF from "../scripts/rollout-fit.mjs";
 import { PLANS, planById, planFee, resolvePlan } from "../scripts/plans.mjs";
-import { pacing, siteRefFor, ARMS, MAX_PARALLEL, DEFAULT_MODEL, longestMin, hm, idleCheckMin } from "../scripts/codex-quota.mjs";
+import { pacing, siteRefFor, ARMS, MAX_PARALLEL, DEFAULT_MODEL, longestMin, hm, idleCheckMin, WEEKLY_CAP } from "../scripts/codex-quota.mjs";
 import { BILLING_PERIODS } from "../../../scripts/billing-periods.mjs";
 import { simulateRun, PRICES } from "./sim.mjs";
-import { DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES } from "../../lib/cycles.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -148,8 +147,8 @@ test("pacing: no fixed targets; Plus 1–2 tasks at a time inside the cap; Pro a
   for (const arm of ["A", "B"]) {
     const p = pacing({ arm, plan: plus, model: "gpt-6.2-sol", prices: REAL_PRICES });
     assert.ok(p.parallel >= 1 && p.parallel <= 2, `${arm} ${p.parallel}`);
-    assert.equal(p.maxPct, DEFAULT_MAX_PCT_WHOLE);
-    assert.equal(p.est.pp, DEFAULT_MAX_PCT_WHOLE, `${arm}: the cap fits in ${ARMS[arm].maxHours} h`);
+    assert.equal(p.maxPct, WEEKLY_CAP);
+    assert.equal(p.est.pp, WEEKLY_CAP, `${arm}: the cap fits in ${ARMS[arm].maxHours} h`);
     assert.ok(p.est.hours <= ARMS[arm].maxHours, `${arm} ${p.est.hours} h`);
   }
   // pacing sizes on the site's own value (our measurement), not the upstream reference
@@ -161,7 +160,7 @@ test("pacing: no fixed targets; Plus 1–2 tasks at a time inside the cap; Pro a
     for (const arm of ["A", "B"]) {
       const p = pacing({ arm, plan, model: "gpt-6.2-sol", prices: REAL_PRICES });
       assert.ok(p.parallel >= 1 && p.parallel <= MAX_PARALLEL);
-      assert.ok(p.est.pp <= DEFAULT_MAX_PCT_WHOLE && p.est.pp >= RF.MIN_STEPS, `${id} ${arm} ${p.est.pp} pp`);
+      assert.ok(p.est.pp <= WEEKLY_CAP && p.est.pp >= RF.MIN_STEPS, `${id} ${arm} ${p.est.pp} pp`);
       assert.ok(p.est.hours <= ARMS[arm].maxHours + 1e-9 || p.est.pp === RF.MIN_STEPS, `${id} ${arm} ${p.est.hours} h`);
       const raw = REAL_PRICES.sites[plan.name]["gpt-6.2-sol"];
       assert.ok(within(p.usdPerPp, ((raw.siteValue?.subsidy ?? siteRefFor(REAL_PRICES, "gpt-6.2-sol", plan.name).subsidy) * planFee(plan)) / 400, 1e-9));
@@ -187,15 +186,21 @@ test("dry run: Pro reading with no --plan fails; --plan picks the tier; unknown 
     const b = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run"], env);
     assert.equal(b.status, 0, b.stderr);
     assert.match(b.stdout, new RegExp(`plan +ChatGPT Pro 20x · \\$${billed("ChatGPT Pro 20x")}/month`));
-    assert.match(b.stdout, new RegExp(`stop +±10% over whole 20-task cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, plus up to 1 pp to finish a cycle, or 3 h · ceiling 85%$`, "m"));
+    assert.match(b.stdout, new RegExp(`stop +±10% over whole 20-task cycles \\(2\\+\\), at a weekly meter tick, or \\+${WEEKLY_CAP} pp of the weekly meter, plus up to 1 pp to finish a cycle, or 3 h · ceiling 85%$`, "m"));
     assert.match(b.stdout, /pacing +\d parallel · at most \+[\d.]+ pp weekly \(\+[\d.]+ with the cycle slack\), API \$[\d.]+/);
     assert.match(b.stdout, /^longest +\d+ h( \d+ min)?, 14 min of idle checks included$/m);
     const plus = cli(["run", "--arm", "B", "--plan", "plus", "--dry-run"], env);
-    assert.match(plus.stdout, new RegExp(`stop +±10% over whole cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, plus up to 1 pp to finish a cycle, or 2 h · ceiling 85% · 5h meter reported`));
+    assert.match(plus.stdout, new RegExp(`stop +±10% over whole cycles \\(2\\+\\), at a weekly meter tick, or \\+${WEEKLY_CAP} pp of the weekly meter, plus up to 1 pp to finish a cycle, or 2 h · ceiling 85% · 5h meter reported`));
+    // Plus: the dry run states the 5h points the run uses (weekly points × 6.4); Pro has no 5h meter
+    const plusA = cli(["run", "--arm", "A", "--plan", "plus", "--dry-run"], env);
+    const m5 = /pacing +\d parallel · at most \+([\d.]+) pp 5h ≈ \+([\d.]+) pp weekly/.exec(plusA.stdout);
+    assert.ok(m5, plusA.stdout);
+    assert.ok(Math.abs(Number(m5[1]) - 6.4 * Number(m5[2])) < 0.02, m5[0]);
+    assert.doesNotMatch(b.stdout, /pp 5h/);
     assert.match(cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--max-pct", "3", "--precision", "0.2"], env).stdout, /stop +±20% .* \+3 pp of the weekly meter/);
     const old = cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--target-pp", "5"], env);
     assert.equal(old.status, 1);
-    assert.match(old.stderr, /--target-pp is gone: the run stops at --precision \(default 0\.1\) or --max-pct points of the weekly meter \(default 10 on whole-percent meters, 5 otherwise\)/);
+    assert.match(old.stderr, /--target-pp is gone: the run stops at --precision \(default 0\.1\) or --max-pct points of the weekly meter \(default 10\)/);
     const win = cli(["run", "--arm", "cache", "--plan", "plus", "--dry-run", "--window", "5h"], env);
     assert.equal(win.status, 1);
     assert.match(win.stderr, /--window is gone/);
@@ -223,7 +228,7 @@ function fakeRun(args, env) {
   return { r, tmp, tag, manifest: read(path.join(tmp, "scratch", "runs", tag, "manifest.json")), result: read(path.join(tmp, "scratch", "results", `${tag}.json`)) };
 }
 
-test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly readings over whole 20-task cycles inside the 5 pp cap; analyse without --plan asks for it", () => {
+test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly readings over whole 20-task cycles inside the 10 pp cap; analyse without --plan asks for it", () => {
   // ≈ 0.09 weekly pp per task: a 20-task cycle ≈ 1.8 pp, so 2 whole cycles fit inside the cap
   const { r, tmp, tag, manifest, result } = fakeRun(["--plan", "pro-20x", "--parallel", "3"], {
     FAKE_CODEX_PLAN: "pro",
@@ -240,7 +245,7 @@ test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly re
     assert.equal(manifest.stopRule.fineWindow, null);
     assert.equal(manifest.stopRule.stopWindow, "weekly");
     assert.equal(manifest.stopRule.cycleLength, 20);
-    assert.ok(manifest.stopRule.usedPp <= DEFAULT_MAX_PCT_WHOLE + CAP_SLACK_PP, JSON.stringify(manifest.stopRule));
+    assert.ok(manifest.stopRule.usedPp <= WEEKLY_CAP + CAP_SLACK_PP, JSON.stringify(manifest.stopRule));
     const est = manifest.stopRule.estimate;
     assert.ok(est && est.cycles >= MIN_PRECISION_CYCLES && manifest.stopRule.halfWidth <= 0.1, JSON.stringify(manifest.stopRule));
     assert.ok(est.to.done - est.from.done >= est.cycles * 20, "the window holds whole 20-task cycles");
@@ -328,6 +333,23 @@ test("run fails after the first ping when --plan does not match plan_type", () =
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("README Values table: weekly limit used equals the cap (10 pp, whole-% or decimal) and its slack; no decimal-meter column", () => {
+  const md = fs.readFileSync(path.join(here, "..", "README.md"), "utf8");
+  const lines = md.split("\n");
+  const at = lines.indexOf("| Measurement | Weekly limit used |");
+  assert.ok(at >= 0, "no Values table of weekly limit used");
+  const rows = [];
+  for (let i = at + 2; lines[i]?.startsWith("|"); i++) rows.push(lines[i].split("|").slice(1, -1).map((c) => c.trim()));
+  assert.deepEqual(rows, [
+    ["Standard (run A)", `about ${WEEKLY_CAP} pp, at most ${WEEKLY_CAP + CAP_SLACK_PP} pp`],
+    ["Full (runs A and B)", `about ${2 * WEEKLY_CAP} pp, at most ${2 * (WEEKLY_CAP + CAP_SLACK_PP)} pp`],
+  ]);
+  assert.equal(WEEKLY_CAP, 10);
+  assert.ok(!/Decimal meter/.test(md), "the decimal-meter column is back");
+  assert.match(md, /^Standard: run A .*at most 10% of the weekly limit \(11% to finish a cycle\) and about 65% of one 5-hour limit\.$/m);
+  assert.match(md, /^Full: run A, then run B, .*at most 20% of the weekly limit\.$/m);
 });
 
 test("README Values table: tasks at a time and longest times equal pacing() and the dry run for the default model", () => {

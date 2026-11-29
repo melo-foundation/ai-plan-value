@@ -13,9 +13,9 @@ Use the `--harness`, `--plan` and required inputs from your tool's page. When as
 | `--manual` | on / off | off: the automatic meter where the harness has one |
 | `--task-timeout-min` | minutes | 10 |
 
-Standard: one arm A run (the default) with the command from your tool's page ([2. Run](#2-run)): about 10% of the plan's meter (5% on a decimal meter).
+Standard: one arm A run (the default) with the command from your tool's page ([2. Run](#2-run)): at most 10% of a weekly meter, 4% of a monthly meter (2.5% if it shows decimals), 30% of a daily meter. Your tool's page gives its number.
 
-Full: the arm A run, then the same command with `--arm B`: about 20% of the plan's meter (10% on a decimal meter).
+Full: the arm A run, then `--arm B`: twice that.
 
 Terms (pp, arm, cycle, tick, whole-% meter, `low_precision`): [glossary](../README.md#glossary).
 
@@ -73,7 +73,7 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard (about 10% of the plan's meter; 5% on a decimal meter):
+Standard (at most 10% of a weekly meter, 4% of a monthly meter, 30% of a daily meter):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -90,7 +90,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (about 20% of the plan's meter; 10% on a decimal meter):
+Full (at most twice that):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -143,7 +143,7 @@ Each run takes the next free tag of its harness, plan and arm (`grok-supergrok-A
 
 Stopping rule: [kits/README.md](../README.md). Time is unknown until the first real run.
 
-The measurement starts at the first tick of the plan's meter and counts whole workload cycles: 20 tasks in arm A; in arm B each task is a one-task cycle. The cap is +10 pp of the meter (+5 pp on a decimal meter), plus up to 1 pp to finish a cycle. A run stopped by the cap carries the `low_precision` flag. A result with fewer than 3 steps or no interval carries `low_precision` and no subsidy.
+The measurement starts at the first tick of the plan's meter and counts whole workload cycles: 20 tasks in arm A; in arm B each task is a one-task cycle. The cap is +10 pp of a weekly meter, +4 pp of a monthly meter (+2.5 pp if it shows decimals), +30 pp of a daily meter, plus up to 1 pp to finish a cycle. A run stopped by the cap carries the `low_precision` flag. A result with fewer than 3 steps or no interval carries `low_precision` and no subsidy.
 
 ### Manual readings
 
@@ -201,7 +201,7 @@ Failures for one tool: that tool's page.
 | `smoke`: `tool`, `sandbox` or `turn-calls` fails | install or change what the step's reason names, then run `smoke` again |
 | `smoke`: `partly` or `fails` | send the report if it prints a link |
 | `<tool> has no automatic meter` (Factory Droid, Cursor CLI, Devin) | run without `--auto-meter` |
-| `meter at N%: +10 pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |
+| `meter at N%: +X pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |
 | `auto meter failed: …` | type the readings by hand; send the message with your result |
 | `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--overwrite` to delete that run and start it again |
 | `no aaPricing for <model>` | pick a `--model` the site prices |
@@ -229,7 +229,7 @@ Options for one tool (`--effort`, `--window`, `--bin` defaults, sandbox and requ
 | `--manual` | on / off | off |
 | `--every` | tasks between manual readings | 1; Cursor CLI 5 |
 | `--precision` | 95% half-width ÷ estimate to stop at | 0.1 |
-| `--max-pct` | meter points since the start to stop at | 10 (whole-% meter), 5 (decimal readings) |
+| `--max-pct` | meter points since the start to stop at | 10 (weekly), 4 (whole-% monthly), 2.5 (decimal monthly), 30 (daily) |
 | `--ceiling-pct` | meter % never passed | 85 |
 | `--window` | per harness | per harness |
 | `--idle-min` | minutes | 5 |

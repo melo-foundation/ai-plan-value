@@ -19,6 +19,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness mistral --plan "Mistral Vibe Pro"
 
+Standard uses at most 4% of the monthly meter (2.5% if it shows decimals); Full, twice that.
+
 Headless command: `vibe -p`.
 
 ## Required inputs

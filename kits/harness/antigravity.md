@@ -19,6 +19,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro"
 
+Standard uses at most 10% of the weekly meter; Full, twice that.
+
 Close the Antigravity app and every other `agy` session until the run ends.
 
 Headless command: `agy -p … --output-format stream-json`.

@@ -38,7 +38,7 @@ import { ARM_CYCLE, WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPromp
 import * as WT from "./weights.mjs";
 import * as MS from "./misses.mjs";
 import * as AC from "./api-check.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, capFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -99,6 +99,8 @@ const FIVE_H_HARD_PCT = 100;
 export const ARM_START_5H_MAX = 55;
 /** 5h points per weekly point on Plus: 6.37–6.49 on five real runs (2026-11-27/28); sizes the weekly room and the estimates only. */
 export const FIVE_H_PER_WEEKLY = 6.4;
+/** Cap of arms A and B: 2.5% of a month of the plan's allowance in weekly points (kits/lib/stop.mjs capFor), 10. */
+export const WEEKLY_CAP = capFor({ window: "weekly" });
 
 const log = (...a) => console.log(...a);
 const fail = (msg) => {
@@ -161,7 +163,7 @@ export function siteRefFor(prices, model, planName = "ChatGPT Plus") {
  * at most MAX_PARALLEL) and the most the run can take before a cap stops it: hours, weekly pp and
  * API $ (est; the precision stop usually comes earlier). Explicit parallel / maxHours are kept.
  */
-export function pacing({ arm, plan, model, prices, parallel = null, maxHours = null, maxPct = DEFAULT_MAX_PCT_WHOLE, armPoints = null, stopWindow = null }) {
+export function pacing({ arm, plan, model, prices, parallel = null, maxHours = null, maxPct = WEEKLY_CAP, armPoints = null, stopWindow = null }) {
   const cfg = ARMS[arm];
   // weight arms: a fixed budget on the stop window, in weekly points for the sizing below
   const win = cfg.weights ? stopWindow ?? (plan.id === "plus" ? "5h" : "weekly") : "weekly";
@@ -191,7 +193,9 @@ export function pacing({ arm, plan, model, prices, parallel = null, maxHours = n
     // the hours cap counts once the meter has made MIN_STOP_STEPS steps
     const h = cfg.weights ? maxPct / rate : Math.max(Math.min(maxPct / rate, hours), Math.min(MIN_STOP_STEPS, maxPct) / rate);
     const pp = Math.min(maxPct, rate * h);
-    est = { hours: RF.round(h, 2), pp: RF.round(pp, 2), usd: RF.round(pp * usdPerPp, 2), ...(cfg.weights && win === "5h" ? { pp5h: RF.round(pp * FIVE_H_PER_WEEKLY, 2) } : {}) };
+    // the 5h points the run uses: the weight arms' stop window on Plus; arms A and B report it (about 65% of one 5-hour limit at the cap)
+    const has5h = cfg.weights ? win === "5h" : plan.id === "plus";
+    est = { hours: RF.round(h, 2), pp: RF.round(pp, 2), usd: RF.round(pp * usdPerPp, 2), ...(has5h ? { pp5h: RF.round(pp * FIVE_H_PER_WEEKLY, 2) } : {}) };
   }
   // arms A and B: the hours cap, or the time the meter takes for MIN_STOP_STEPS steps when that is
   // longer. The +maxPct cap is left out: it comes sooner only at the estimated rate, and a real run
@@ -375,7 +379,8 @@ function cmdCheck(a) {
   const tagPlan = plan || (a.plan ? null : planById(DEFAULT_PLAN_ID));
   if (tagPlan) log(`next tags ${["A", "B"].map((arm) => freeTag(`${tagPart(tagPlan.id)}-${arm}`, tagPaths)).join(" · ")}`);
   const wk = last?.rate?.windows?.weekly?.pct;
-  const need = 2 * DEFAULT_MAX_PCT_WHOLE;
+  // Full: run A, then run B, each at most WEEKLY_CAP weekly points
+  const need = 2 * WEEKLY_CAP;
   if (wk != null && wk + need > DEFAULT_CEILING_PCT) warn.push(`weekly at ${wk}%: A + B use up to ${need} pp; start below ${DEFAULT_CEILING_PCT - need}%`);
   // the README's reset step reads this line: a run that crosses the weekly reset is unusable
   const resetS = last?.rate?.windows?.weekly?.resetsAt;
@@ -581,8 +586,8 @@ async function cmdRun(a) {
   const arm = armKey(a.arm);
   if (!arm) fail(`--arm ${Object.keys(ARMS).join(" | ")}`);
   const cfg = ARMS[arm];
-  if (a["target-pp"] != null) fail(`--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points of the weekly meter (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
-  if (a.window != null) fail(`--window is gone: the run tests the 5h and weekly meters and stops at --precision (default 0.1) or --max-pct weekly points (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)`);
+  if (a["target-pp"] != null) fail(`--target-pp is gone: the run stops at --precision (default 0.1) or --max-pct points of the weekly meter (default ${WEEKLY_CAP})`);
+  if (a.window != null) fail(`--window is gone: the run tests the 5h and weekly meters and stops at --precision (default 0.1) or --max-pct weekly points (default ${WEEKLY_CAP})`);
   const cacheMode = a["cache-mode"] == null ? "resume" : String(a["cache-mode"]);
   if (!["resume", "fresh"].includes(cacheMode)) fail("--cache-mode resume | fresh");
   const effort = a.effort || cfg.effort;
@@ -591,9 +596,10 @@ async function cmdRun(a) {
   // --max-weekly: the old name of --ceiling-pct
   const maxWeekly = Number(a["ceiling-pct"] ?? a["max-weekly"] ?? DEFAULT_CEILING_PCT);
   const precision = Number(a.precision ?? DEFAULT_PRECISION);
-  // ChatGPT's weekly meter reads whole percents: cap 10 unless --max-pct (or a decimal reading, below)
+  // cap: --max-pct, else 2.5% of a month of the plan's allowance, 10 points of the weekly meter
+  // (kits/lib/stop.mjs capFor), whole-% or decimal
   const maxOpt = a["max-pct"] != null ? Number(a["max-pct"]) : null;
-  let maxPct = maxOpt ?? DEFAULT_MAX_PCT_WHOLE;
+  let maxPct = maxOpt ?? WEEKLY_CAP;
   const idleMin = Number(a["idle-min"] ?? DEFAULT_IDLE_MIN);
   const settleMin = Number(a["settle-min"] ?? DEFAULT_SETTLE_MIN);
   const timeoutMs = Number(a["task-timeout-min"] ?? 25) * 60000;
@@ -814,7 +820,7 @@ async function cmdRun(a) {
     const weeklyPp = stopWindow === "5h" ? Math.ceil(maxPct / FIVE_H_PER_WEEKLY) : maxPct;
     if (w0 + weeklyPp > maxWeekly) fail(`weekly at ${w0}%: +${weeklyPp} pp would pass ${maxWeekly}%`);
   } else {
-    maxPct = maxPctFor(maxOpt, [w0]);
+    maxPct = capFor({ option: maxOpt, window: "weekly", values: [w0] });
     m.stopRule.maxPct = maxPct;
     if (w0 + maxPct > maxWeekly) fail(`weekly at ${w0}%: +${maxPct} pp would pass ${maxWeekly}%`);
   }
@@ -1780,7 +1786,7 @@ run options
   --model             codex model slug, passed as -m (default ${DEFAULT_MODEL}); needs a price in prices.json
   --tag               run name (default: the first free <plan>-<arm>N, e.g. plus-A1)
   --precision         stop when the 95% interval of weekly $/pp is within ± this fraction (default ${DEFAULT_PRECISION})
-  --max-pct           A, B: stop after this many weekly points since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)
+  --max-pct           A, B: stop after this many weekly points since the start (default ${WEEKLY_CAP})
   --max-hours         A, B: stop after this many hours once weekly made ${MIN_STOP_STEPS} steps (default A ${ARMS.A.maxHours}, B ${ARMS.B.maxHours})
   --arm-points        weight arms: stop after this many points of the 5h meter (default ${ARM_POINTS_5H}; weekly meter without a 5h one, default ${ARM_POINTS_WEEKLY})
   --set <id>          weight arms: set id in the manifest (default today's date, UTC)

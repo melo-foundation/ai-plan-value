@@ -19,6 +19,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok"
 
+Standard uses at most 10% of the weekly meter; Full, twice that.
+
 Close every other Grok Build session, grok.com chats, the Grok app and Cursor on the account until the run ends.
 
 ## Required inputs

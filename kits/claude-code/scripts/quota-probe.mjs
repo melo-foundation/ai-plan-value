@@ -34,7 +34,16 @@ import readline from "node:readline";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as QW from "../../../scripts/fit-quota-weights.mjs";
-import { DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, pctText, wholePercent } from "../../lib/stop.mjs";
+import { DEFAULT_PRECISION, pctText, wholePercent } from "../../lib/stop.mjs";
+
+/**
+ * The probe's run cap in points of the bar under test: 10 on a whole-% meter, 5 when the readings
+ * show decimals. Kept here: the shared month-share caps (kits/lib/stop.mjs capFor) size subsidy
+ * runs; this cap is split over the probe's arms (armCap) and stays within 10% of the weekly bar.
+ */
+const DEFAULT_MAX_PCT = 5;
+const DEFAULT_MAX_PCT_WHOLE = 10;
+const maxPctFor = (option, values) => (option != null ? option : wholePercent(values) ? DEFAULT_MAX_PCT_WHOLE : DEFAULT_MAX_PCT);
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES, cycleDecide } from "../../lib/cycles.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -763,7 +772,7 @@ function nextFile(submitter, date) {
  * starts at the arm's first valid anchor tick of the bar under test (armDecide), a cycle is one request of the arm, and the
  * estimate is the arm's list-$ per point (its points-per-$ slope; the relative interval is the
  * same either way). The run's cap (--max-pct, else 10 pp on a whole-% meter and 5 pp when the
- * readings show decimals, kits/lib/stop.mjs maxPctFor) is split evenly over the arms; on a
+ * readings show decimals, maxPctFor above) is split evenly over the arms; on a
  * whole-% meter the share is rounded down to whole points (the meter moves in whole points, so a
  * fractional share would overshoot the total) with at least MIN_ARM_PCT_WHOLE.
  * values: readings of the bar under test so far (resolution detection).

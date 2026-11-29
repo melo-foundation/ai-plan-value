@@ -179,6 +179,9 @@ test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, t
       assert.equal(run.arm, arm);
       if (arm) assert.deepEqual([run.set, run.stopRule.capOnly, run.stopRule.maxPct, run.stopRule.stopWindow, run.stopRule.planWindow, run.stopRule.guardPct], ["g1", true, 8, "5h", "weekly", ARM_POINTS_WHOLE]);
       if (arm) assert.ok(run.stopRule.planUsedPp < ARM_POINTS_WHOLE, `weekly +${run.stopRule.planUsedPp}`);
+      // the share of the month the arm used: weekly points ÷ 4 (0.625% of a month at the 2.5-point guard)
+      if (arm) assert.equal(run.stopRule.usedMonthSharePct, Math.round((run.stopRule.planUsedPp / 4) * 1e4) / 1e4);
+      if (!arm) assert.deepEqual([run.stopRule.capBasis, run.stopRule.usedMonthSharePct], [{ monthSharePct: 2.5, perMonth: 4, floorTicks: 3 }, Math.round((run.stopRule.usedPp / 4) * 1e4) / 1e4]);
     }
     const w = await kit(["weights", "--runs", "g-cache,g-input,g-output,g-reasoning,g-mixed", "--boot", "200"], { dir });
     assert.equal(w.code, 0, w.stderr + w.stdout);

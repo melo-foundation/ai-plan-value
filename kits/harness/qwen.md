@@ -20,6 +20,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness qwen --plan "阿里云百炼 Token Plan Standard (¥139)"
 
+Standard uses at most 4% of the monthly meter (2.5% if it shows decimals); Full, twice that.
+
 Headless command: `qwen -p`.
 
 ## Required inputs

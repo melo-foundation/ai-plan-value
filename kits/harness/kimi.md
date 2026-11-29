@@ -19,6 +19,8 @@
 
     node kits/harness/scripts/harness-quota.mjs run --harness kimi --plan "Kimi Pro"
 
+Standard uses at most 4% of the monthly meter (2.5% if it shows decimals); Full, twice that.
+
 Legacy plans: add `--window weekly`.
 
 Headless command: `kimi -p`.
