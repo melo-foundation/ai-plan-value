@@ -71,7 +71,9 @@ export const FAMILIES = [
   { id: "ollama", test: (p) => /^Ollama\b/.test(p), kit: API_KIT.automatic },
   { id: "mistral", test: (p) => /^Mistral Vibe\b/.test(p), kit: null },
   { id: "deeprelay", test: (p) => /^DeepRelay\b/.test(p), kit: API_KIT.automatic },
-  { id: "opencode", test: (p) => /^OpenCode Go\b/.test(p), kit: null, notNeeded: "sold as $ at API prices" },
+  { id: "opencode", test: (p) => /^OpenCode Go\b/.test(p), kit: API_KIT.automatic },
+  // not on the site yet (Fei2411/real-api-pricing PR 257); listed so its rows link the kit once they appear
+  { id: "opendesign", test: (p) => /^OpenDesign Go\b/.test(p), kit: API_KIT.manual },
   { id: "bailian", test: (p) => /阿里云百炼|^Qwen Token Plan\b/.test(p), kit: API_KIT.automatic },
   { id: "step", test: (p) => /^Step Plan\b/.test(p), kit: API_KIT.manual },
   { id: "token-plans", test: (p) => /Token Plan/.test(p), kit: null },

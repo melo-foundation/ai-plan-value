@@ -96,6 +96,16 @@
           "status": "untested",
           "date": null,
           "evidence": null
+        },
+        "opencode": {
+          "status": "untested",
+          "date": null,
+          "evidence": null
+        },
+        "opendesign": {
+          "status": "untested",
+          "date": null,
+          "evidence": null
         }
       }
     },

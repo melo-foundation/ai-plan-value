@@ -30,6 +30,8 @@ Use your provider's `--provider`, key variable and `--model` from the table belo
 | `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | Untested |
 | `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | manual | dashboard | https://platform.stepfun.com/step-plan | Untested |
 | `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | Untested |
+| `opencode` | OpenCode Go, Go Plus, Go Teams | `OPENCODE_API_KEY` | automatic | `GET opencode.ai/inference/go/v1/usage` (documented) | https://opencode.ai/console/go | Untested |
+| `opendesign` | OpenDesign Go, Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
 
 Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at 10% of the limit on a whole-% meter (5% when the readings show decimals); at the cap it finishes a cycle that ends within +1%. Time: unknown until the first real run. Per-plan figures at the 5% cap (API $, calls, time):
 
@@ -52,6 +54,8 @@ Factors: `kits/lib/windows.mjs`, shared by every kit. With several windows, the 
 |---|---|
 | API price | `public/data/combined.json` `aaPricing` for the model, or `--price input,cached,output` |
 | Plan fee | the site's USD fee; CNY plans at the site's USD/CNY rate, CNY fee recorded |
+| Plan fee, plans not on the site | `planTable` in `kits/api-plan/scripts/adapters.mjs` (OpenDesign Go: https://go.open-design.ai/) |
+| Stated $ per window (`opencode`, `opendesign`) | `planTable` in `kits/api-plan/scripts/adapters.mjs`, per plan and `--model` |
 | Site multiple | `combined.json` `subsidyMultiple` for the plan and model |
 
 If a 5-hour or session window reaches 95%, the run pauses until its reset and prints the time.
@@ -167,6 +171,8 @@ Each run writes `kits/api-plan/results/<tag>.json` and prints a summary. To anal
 | `month $` | window $ × the month factor |
 | `monthly API value` | the smallest month $ over the windows |
 | `subsidy` | monthly API value ÷ the plan fee in USD |
+| `dashboard $ → list-price $` | list-price $ per stated $ on the plan window (`opencode`, `opendesign`) |
+| `allowance <window>` | the window's stated $ and its list-price $ (`allowanceListUsd` in the result file) |
 | `measured ÷ site` | your multiple ÷ the site's multiple for the plan and model |
 | `verdict` | `clean`, `check` (warnings) or `contaminated` (errors) |
 
@@ -174,7 +180,7 @@ Each run writes `kits/api-plan/results/<tag>.json` and prints a summary. To anal
 
 Measures the meter's weight for uncached input, cached input, cache writes, visible output and reasoning, each relative to its API price (uncached input = 1), per provider and model, on every window the meter reports.
 
-Requirements: an automatic meter (not `kimi`, `step` or `--manual`). Reasoning gets its own weight on OpenAI-style APIs only (`completion_tokens_details.reasoning_tokens`); on `--api anthropic` and `ollama` thinking counts as output.
+Requirements: an automatic meter (not `kimi`, `step`, `opendesign` or `--manual`). Reasoning gets its own weight on OpenAI-style APIs only (`completion_tokens_details.reasoning_tokens`); on `--api anthropic` and `ollama` thinking counts as output.
 
 Run the arms one after another, then fit them with a mixed run as holdout:
 
@@ -235,12 +241,14 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `window_unusable` | rerun with a larger `--max-pct` |
 | `model_mismatch` | pass `--expect-model <name the responses carry>` if it is an alias; otherwise send the result as is |
 | `no_usage` | send the result as is |
+| `dashboard_usd_differs` | send the result as is |
+| `allowance_unmeasured` | rerun with a larger `--max-pct` and a new `--tag` |
 
 ## Options
 
 | Option | Values | Default |
 |---|---|---|
-| `--provider` | `kimi`, `glm`, `minimax`, `bailian`, `deeprelay`, `ollama`, `step`, `mimo` | none |
+| `--provider` | `kimi`, `glm`, `minimax`, `bailian`, `deeprelay`, `ollama`, `step`, `mimo`, `opencode`, `opendesign` | none |
 | `--model` | the model name the provider's API takes | none |
 | `--plan` | a name from `plans` | none |
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<provider>` (`-<arm>` with `--arm`) |

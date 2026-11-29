@@ -10,7 +10,7 @@
  *
  * Config: FAKE_CONFIG (JSON)
  *   key        expected API key
- *   kind       glm | minimax | ollama | ollama-legacy | mimo | bailian | deeprelay | kimi
+ *   kind       glm | minimax | ollama | ollama-legacy | mimo | bailian | deeprelay | kimi | opencode | opendesign
  *   price      { input, cachedInput, output, cacheWrite? } USD per 1M
  *   weights    { input, cached, cacheWrite, output, reasoning } meter $ per API $ of each kind (default 1)
  *   beta       { <window>: $ per native unit }
@@ -191,6 +191,10 @@ function meterJson(kind) {
       balance_payment: { balance_cents: 0, spendable_cents: 0, free_credit_cents: 0 },
     };
   }
+  if (kind === "opencode") {
+    const win = (w) => ({ status: reading(w) >= 100 ? "rate-limited" : "ok", percent: reading(w), resetsAt: new Date(resets[w] * 1000).toISOString() });
+    return { usage: { rolling: win("5h"), weekly: win("weekly"), monthly: win("monthly") } };
+  }
   return { error: "unknown kind" };
 }
 
@@ -225,6 +229,8 @@ const server = http.createServer((req, res) => {
       auth: authKind(auth),
       xApiKey: authKind(req.headers["x-api-key"]),
       anthropicVersion: req.headers["anthropic-version"] ?? null,
+      session: req.headers["x-opencode-session"] ?? null,
+      userAgent: req.headers["user-agent"] ?? null,
       model: body.model ?? null,
       maxTokens: body.max_tokens ?? body.options?.num_predict ?? null,
       stream: body.stream ?? null,
@@ -232,7 +238,7 @@ const server = http.createServer((req, res) => {
       roles: (body.messages || []).map((m) => m.role),
     });
     if (!isCall) {
-      const kinds = { "/api/monitor/usage/quota/limit": "glm", "/v1/token_plan/remains": "minimax", "/api/balance": cfg.kind === "ollama-legacy" ? "ollama-legacy" : "ollama", "/v1/platform/token_plan": "mimo" };
+      const kinds = { "/api/monitor/usage/quota/limit": "glm", "/v1/token_plan/remains": "minimax", "/api/balance": cfg.kind === "ollama-legacy" ? "ollama-legacy" : "ollama", "/v1/platform/token_plan": "mimo", "/inference/go/v1/usage": "opencode" };
       const kind = kinds[p];
       if (!kind) return send(res, 404, { error: "not found" });
       const okAuth = kind === "glm" ? authKind(auth) === "raw" || authKind(auth) === "bearer" : authKind(auth) === "bearer";

@@ -137,6 +137,53 @@ test("subsidy uses the window that runs out first; measured ÷ site", () => {
   assert.ok(within(r.subsidy.site.ratio, r.subsidy.multiple.est / 2, 1e-6));
 });
 
+// OpenDesign Go, weekly window read as % on the dashboard; stated $ from the adapter for the model (glm-5.3-flash 1×: $5 / $15 / $60; deepseek-v4.1-flash-eco 0.27×: the card $18 / $55 / $220)
+const odFee = { plan: "OpenDesign Go", feeUsd: 10, currency: "USD", feeLocal: 10, notOnSite: true };
+const odRun = (model, ratio, { calls = 90, q = 0.01, stated = model === "deepseek-v4.1-flash-eco" ? 55 : 15 } = {}) =>
+  simulateRun({ adapter: "opendesign", mode: "manual", every: 1, calls, model, primary: "weekly", fee: odFee, windows: { weekly: { beta: (stated / 100) * ratio, start: 4.2, q, capacity: 100, unit: "%" } } }).run;
+
+test("dollar allowance, stated $ = list $: allowanceListUsd per window, read and derived; no flag; subsidy from the window that runs out first", () => {
+  const r = analyseRun(odRun("glm-5.3-flash", 1));
+  assert.ok(r.windows.weekly.usable, JSON.stringify(r.windows.weekly));
+  assert.ok(within(r.allowance.listPerDashboardUsd.est, 1, 0.05), `${r.allowance.listPerDashboardUsd.est}`);
+  assert.equal(r.allowance.differs, false);
+  assert.ok(!codes(r).includes("dashboard_usd_differs"));
+  assert.deepEqual(r.allowance.dashboardUsd, { "5h": 5, weekly: 15, monthly: 60 });
+  assert.ok(within(r.allowanceListUsd.weekly.est, 15, 0.05));
+  assert.equal(r.windows.weekly.allowanceListUsd.est, r.allowanceListUsd.weekly.est);
+  assert.equal(r.allowance.windows["5h"].source, "derived from weekly");
+  assert.ok(within(r.allowanceListUsd["5h"].est, 5, 0.05));
+  assert.ok(within(r.allowanceListUsd.monthly.est, 60, 0.05));
+  assert.ok(["weekly", "monthly"].includes(r.subsidy.window));
+  assert.ok(within(r.subsidy.monthlyApiUsd.est, 60, 0.05));
+  assert.ok(within(r.subsidy.multiple.est, 6, 0.05));
+});
+
+test("dollar allowance, stated $ ≠ list $: flagged above ±10%, not within; the multiple at list prices; the run record's allowance wins", () => {
+  const r = analyseRun(odRun("deepseek-v4.1-flash-eco", 0.27));
+  assert.deepEqual(r.allowance.dashboardUsd, { "5h": 18, weekly: 55, monthly: 220 });
+  assert.ok(within(r.allowance.listPerDashboardUsd.est, 0.27, 0.05), `${r.allowance.listPerDashboardUsd.est}`);
+  assert.equal(r.allowance.differs, true);
+  assert.equal(sevOf(r, "dashboard_usd_differs"), "info");
+  assert.match(r.flags.find((f) => f.code === "dashboard_usd_differs").detail, /1 dashboard \$ = 0\.2\d+ list-price \$/);
+  assert.ok(within(r.subsidy.multiple.est, 5.94, 0.05), `${r.subsidy.multiple.est}`);
+  assert.ok(!codes(analyseRun(odRun("glm-5.3-flash", 1.08))).includes("dashboard_usd_differs"), "inside ±10%");
+  assert.ok(codes(analyseRun(odRun("glm-5.3-flash", 1.15))).includes("dashboard_usd_differs"), "outside ±10%");
+  const own = odRun("glm-5.3-flash", 1);
+  own.allowance = { usd: { weekly: 30, monthly: 120 }, source: "run record" };
+  const o = analyseRun(own);
+  assert.ok(within(o.allowance.listPerDashboardUsd.est, 0.5, 0.05));
+  assert.equal(o.allowance.source, "run record");
+});
+
+test("dollar allowance without a usable window: allowance_unmeasured; models and plans without a stated $ have no allowance field", () => {
+  const r = analyseRun(odRun("glm-5.3-flash", 1, { calls: 2, q: 1 }));
+  assert.equal(r.allowance.listPerDashboardUsd, null);
+  assert.equal(sevOf(r, "allowance_unmeasured"), "warning");
+  assert.equal(analyseRun(odRun("some-other-model", 1)).allowance, null);
+  assert.equal(analyseRun(simulateRun().run).allowance, null);
+});
+
 test("result holds no key, no prompts and no raw responses", () => {
   const { run } = simulateRun();
   const s = JSON.stringify(analyseRun(run));

@@ -222,6 +222,74 @@ test("DeepRelay, automatic through the deeprelay CLI: weighted-token windows", a
   }
 });
 
+const PRICE = { input: 1, cachedInput: 0.1, output: 4 };
+const priceArg = ["--price", `${PRICE.input},${PRICE.cachedInput},${PRICE.output}`];
+
+test("OpenDesign Go (not on the site), manual % readings: weekly plan window from the stated allowance, allowanceListUsd per window, stated $ ≠ list $ flagged", async () => {
+  // glm-5.3-flash at 1×: $15 a week stated; the fake meters 2 list $ per stated $ (0.30 list $ per pp)
+  const fake = await startFake({ kind: "opendesign", price: PRICE, beta: { weekly: 0.3 }, resolution: { weekly: 0.01 }, start: { weekly: 12.5 } });
+  const dir = scratch();
+  try {
+    const r = await kit(["run", "--provider", "opendesign", "--model", "glm-5.3-flash", ...priceArg, "--plan", "OpenDesign Go", "--tag", "od1", "--base-url", `${fake.url}/v1`, "--max-pct", "3", ...FAST], {
+      env: { COROUTER_API_KEY: KEY },
+      dir,
+      onPrompt: async () => `${(await fake.get("/__state")).reading.weekly.toFixed(2)}%`,
+    });
+    assert.equal(r.code, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /open https:\/\/open-design\.ai\/cloud\/dashboard and type the weekly usage/);
+    const res = resultOf(dir, "od1");
+    assert.equal(res.meter.primary, "weekly");
+    assert.equal(res.fee.notOnSite, true);
+    assert.equal(res.fee.feeUsd, 10);
+    assert.equal(res.fee.firstMonthUsd, 8);
+    assert.deepEqual(res.allowance.dashboardUsd, { "5h": 5, weekly: 15, monthly: 60 });
+    assert.ok(within(res.allowance.listPerDashboardUsd.est, 2, 0.1), JSON.stringify(res.allowance.listPerDashboardUsd));
+    assert.equal(res.allowance.differs, true);
+    assert.ok(codes(res).includes("dashboard_usd_differs"));
+    for (const w of ["5h", "weekly", "monthly"]) assert.ok(res.allowanceListUsd[w].est > 0, w);
+    assert.ok(within(res.allowanceListUsd.weekly.est, 30, 0.1), `${res.allowanceListUsd.weekly.est}`);
+    assert.ok(within(res.subsidy.multiple.est, 12, 0.1), `${res.subsidy.multiple.est}`);
+    assert.match(r.stdout, /allowance weekly\s+\$15\.00 dashboard = \$/);
+    const reqs = (await fake.get("/__requests")).filter((x) => x.method === "POST");
+    assert.ok(reqs.length > 0 && reqs.every((x) => x.path === "/v1/chat/completions" && x.auth === "bearer" && x.model === "glm-5.3-flash"), JSON.stringify(reqs[0]));
+    assertNoKey(r, dir);
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("OpenCode Go, automatic usage meter: session header on every call, whole-% windows, monthly binds; stated $ = list $ → no flag", async () => {
+  // kimi-k3 on Go: $15 a month, $7.50 a week, $3 per 5 hours; the fake meters list $ = stated $
+  const fake = await startFake({ kind: "opencode", price: PRICE, beta: { monthly: 0.15, weekly: 0.075, "5h": 0.03 }, start: { monthly: 20, weekly: 30, "5h": 10 } });
+  const dir = scratch();
+  try {
+    const r = await kit(["run", "--provider", "opencode", "--model", "kimi-k3", ...priceArg, "--plan", "OpenCode Go", "--tag", "oc1", "--base-url", `${fake.url}/inference/go/openai/v1`, "--meter-url", `${fake.url}/inference/go/v1/usage`, ...FAST], { env: { OPENCODE_API_KEY: KEY }, dir });
+    assert.equal(r.code, 0, r.stderr + r.stdout);
+    const res = resultOf(dir, "oc1");
+    assert.equal(res.meter.mode, "auto");
+    assert.equal(res.meter.primary, "monthly");
+    assert.deepEqual(Object.keys(res.windows).sort(), ["5h", "monthly", "weekly"]);
+    assert.deepEqual(res.allowance.dashboardUsd, { "5h": 3, weekly: 7.5, monthly: 15 });
+    assert.ok(within(res.allowance.listPerDashboardUsd.est, 1, 0.15), JSON.stringify(res.allowance.listPerDashboardUsd));
+    assert.equal(res.allowance.differs, false);
+    assert.ok(!codes(res).includes("dashboard_usd_differs"));
+    assert.equal(res.subsidy.window, "monthly");
+    assert.ok(within(res.subsidy.multiple.est, 1.5, 0.15), `${res.subsidy.multiple.est}`);
+    const reqs = (await fake.get("/__requests")).filter((x) => x.method === "POST");
+    const sessions = new Set(reqs.map((x) => x.session));
+    assert.equal(sessions.size, 1, "one session id for the run");
+    assert.match([...sessions][0], /^ai-plan-value-[0-9a-f-]{36}$/);
+    assert.ok(reqs.every((x) => x.path === "/inference/go/openai/v1/chat/completions" && x.auth === "bearer" && x.userAgent === "ai-plan-value-api-plan-kit"));
+    const meterReads = (await fake.get("/__requests")).filter((x) => x.path === "/inference/go/v1/usage");
+    assert.ok(meterReads.length > 3 && meterReads.every((x) => x.auth === "bearer"));
+    assertNoKey(r, dir);
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A manual Kimi run whose typed readings come from the fake's meter, floored to `digits` decimals. */
 async function kimiManual({ tag, digits, args = [], beta = 0.6 }) {
   const fake = await startFake({ kind: "kimi", price: { input: 3, cachedInput: 0.3, output: 15 }, beta: { monthly: beta }, resolution: { monthly: 0.01 }, start: { monthly: 12.345 } });

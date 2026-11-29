@@ -19,10 +19,15 @@
  * Pool $ = $ per unit × window capacity; monthly API value = pool $ × the window's month factor
  * (adapters.mjs); subsidy multiple = the smallest monthly value over windows that have a factor
  * (the window that runs out first) ÷ the plan's USD fee.
+ *
+ * Dollar-allowance plans (OpenCode Go, OpenDesign Go): allowanceCheck compares the list-price $ of
+ * a full window with the $ the plan states for it and model; the subsidy then takes the window
+ * whose monthly list-price $ is lowest over every stated window, read or derived.
  */
 
 import * as RF from "../../codex/scripts/rollout-fit.mjs";
-import { adapterFor, reconcileBailian, windowDef } from "./adapters.mjs";
+import { adapterFor, planAllowance, reconcileBailian, windowDef } from "./adapters.mjs";
+import { bindingWindow } from "../../lib/windows.mjs";
 import { CI_LABEL, DEFAULT_PRECISION, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
@@ -181,6 +186,42 @@ function poolAndMonth(win) {
   return { ...win, poolUsd: pool, monthlyApiUsd: monthly };
 }
 
+/** Dashboard $ within ±10% of list-price $ counts as the same $. */
+export const DASHBOARD_TOLERANCE = 0.1;
+
+const scaleCi = (ci, k) => (ci ? ci.map((x) => (x == null ? null : x * k)) : null);
+
+/**
+ * Dollar-allowance plans (adapters.mjs planTable allowanceUsd, recorded in run.allowance): the
+ * plan states each window's allowance in its own dashboard $. A read window's pool $ (API $ at
+ * list prices of one full window) ÷ its stated $ = list-price $ per dashboard $. The plan window
+ * (run.primary) sets that ratio, else the most precise read window; windows the run did not read
+ * get stated $ × the ratio (source "derived from <window>"), which assumes one $ counter behind
+ * every window. binding: the window whose monthly list-price $ is lowest (windows.mjs
+ * bindingWindow). Returns null for plans without a stated $ allowance.
+ */
+export function allowanceCheck(run, windows) {
+  const stated = run.allowance?.usd ?? planAllowance(adapterFor(run.adapter), run.fee?.plan, run.model)?.usd ?? null;
+  if (!stated) return null;
+  const ad = adapterFor(run.adapter);
+  const base = { source: run.allowance?.source ?? planAllowance(ad, run.fee?.plan, run.model)?.source ?? null, dashboardUsd: stated, tolerance: DASHBOARD_TOLERANCE };
+  const read = Object.keys(stated).filter((w) => windows[w]?.usable && windows[w].poolUsd);
+  if (!read.length) return { ...base, listPerDashboardUsd: null, differs: null, windows: {}, binding: null, reason: `no usable window with a stated $ allowance (${Object.keys(stated).join(", ")})` };
+  const rel = (w) => windows[w].usdPerUnit?.relSe ?? Infinity;
+  const ref = read.includes(run.primary) ? run.primary : [...read].sort((a, b) => rel(a) - rel(b))[0];
+  const ratioOf = (w) => ({ est: windows[w].poolUsd.est / stated[w], ci95: scaleCi(windows[w].poolUsd.ci95, 1 / stated[w]) });
+  const ratio = ratioOf(ref);
+  const out = {};
+  for (const [w, usd] of Object.entries(stated)) {
+    const measured = read.includes(w);
+    const listUsd = measured ? windows[w].poolUsd : { est: ratio.est * usd, ci95: scaleCi(ratio.ci95, usd) };
+    const mf = windowDef(ad, w).monthFactor ?? null;
+    out[w] = { dashboardUsd: usd, listUsd, listPerDashboardUsd: measured ? ratioOf(w) : ratio, source: measured ? "measured" : `derived from ${ref}`, monthFactor: mf, monthlyListUsd: mf ? { est: listUsd.est * mf, ci95: scaleCi(listUsd.ci95, mf) } : null };
+  }
+  const bind = bindingWindow(Object.entries(out).map(([w, a]) => ({ window: w, monthly: a.monthlyListUsd?.est })));
+  return { ...base, ratioWindow: ref, listPerDashboardUsd: ratio, differs: Math.abs(ratio.est - 1) > DASHBOARD_TOLERANCE, windows: out, binding: bind?.window ?? null };
+}
+
 /**
  * Same-window idle comparison (the Codex kit's rule, rollout-fit.mjs idleChecks): meter change
  * between two readings with no calls between. moved = a rise beyond the API $ of calls recorded
@@ -297,13 +338,39 @@ export function analyseRun(run) {
   const rule = run.stopRule || null;
   if (lowPrecisionDetail(rule) && calls.length) flag("low_precision", "warning", lowPrecisionDetail(rule));
 
+  // dollar-allowance plans: list-price $ of each window's stated allowance
+  const allowance = allowanceCheck(run, windows);
+  if (allowance?.listPerDashboardUsd) {
+    for (const [w, a] of Object.entries(allowance.windows)) if (windows[w] && a.source === "measured") windows[w].allowanceListUsd = a.listUsd;
+    const r = allowance.listPerDashboardUsd;
+    if (allowance.differs) flag("dashboard_usd_differs", "info", `1 dashboard $ = ${round(r.est, 3)} list-price $ (95% ${r.ci95 ? r.ci95.map((x) => round(x, 3)).join("–") : "—"}), more than ±${Math.round(100 * DASHBOARD_TOLERANCE)}% from 1, on ${allowance.ratioWindow}`);
+  } else if (allowance) flag("allowance_unmeasured", "warning", allowance.reason);
+
   // subsidy
   const candidates = Object.values(windows).filter((x) => x.monthlyApiUsd);
   candidates.sort((a, b) => a.monthlyApiUsd.est - b.monthlyApiUsd.est);
   const bind = candidates[0] || null;
   let subsidy = null;
   const fee = run.fee?.feeUsd ?? null;
-  if (bind) {
+  const ab = allowance?.binding ? allowance.windows[allowance.binding] : null;
+  if (ab) {
+    const m = ab.monthlyListUsd;
+    subsidy = {
+      window: allowance.binding,
+      monthFactor: ab.monthFactor,
+      monthFactorSource: windowDef(adapterFor(run.adapter), allowance.binding).monthFactorSource ?? null,
+      ci95Label: CI_LABEL,
+      definition: `monthly API value = $${ab.dashboardUsd} ${allowance.binding} allowance × ${round(allowance.listPerDashboardUsd.est, 4)} list-price $ per dashboard $ (${allowance.ratioWindow}) × ${ab.monthFactor} (→ month), the lowest over the plan's windows; multiple = monthly ÷ plan fee in USD`,
+      monthlyApiUsd: m,
+      otherWindows: Object.entries(allowance.windows).filter(([w, a]) => w !== allowance.binding && a.monthlyListUsd).map(([w, a]) => ({ window: w, monthlyApiUsd: a.monthlyListUsd.est })),
+      multiple: fee > 0 ? { est: m.est / fee, ci95: m.ci95 ? m.ci95.map((x) => (x == null ? null : x / fee)) : null, sigmaLn: windows[allowance.ratioWindow]?.usdPerUnit?.relSe ?? null } : null,
+    };
+    if (subsidy.multiple && run.siteRef?.subsidy) {
+      const ratio = subsidy.multiple.est / run.siteRef.subsidy;
+      subsidy.site = { value: run.siteRef.subsidy, id: run.siteRef.id, level: run.siteRef.level, dataDate: run.siteRef.dataDate, ratio, lnRatio: Math.log(ratio) };
+    }
+    if (!fee) flag("plan_unknown", "warning", "no --plan: monthly API value only, no subsidy multiple");
+  } else if (bind) {
     const m = bind.monthlyApiUsd;
     subsidy = {
       window: bind.window,
@@ -362,6 +429,8 @@ export function analyseRun(run) {
     windows,
     cycles: runCycles(run, C),
     fiveHourWindowsPerWeek: fiveHour,
+    allowanceListUsd: allowance ? Object.fromEntries(Object.entries(allowance.windows).map(([w, a]) => [w, a.listUsd])) : null,
+    allowance,
     subsidy,
     precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, fine: rule.fine ?? [], halfWidth: relHalfWidth(windows[run.primary]) } : null,
     idle,

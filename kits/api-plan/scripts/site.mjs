@@ -72,14 +72,21 @@ export function priceUsage(u, p) {
 
 const isVisible = (e) => e.billing === "subscription" && !e.isLegacy && !e.isOffPeak && e.billingOnly !== "yearly";
 
-/** Site plan names an adapter covers (default-visible rows), sorted. */
+/** Site plan names an adapter covers (default-visible rows), then its plans not on the site (planTable notOnSite), sorted. */
 export function plansFor(site, adapter) {
-  return [...new Set((site.entries || []).filter((e) => isVisible(e) && adapter.planTest(e.plan)).map((e) => e.plan))].sort();
+  const names = new Set((site.entries || []).filter((e) => isVisible(e) && adapter.planTest(e.plan)).map((e) => e.plan));
+  for (const r of adapter.planTable || []) if (r.notOnSite && !(site.entries || []).some((e) => e.plan === r.plan)) names.add(r.plan);
+  return [...names].sort();
 }
 
-/** Fee of a site plan: USD as the site uses it, plus the local currency fee. Throws when unknown. */
-export function planFee(site, plan) {
+/**
+ * Fee of a site plan: USD as the site uses it, plus the local currency fee. A plan not on the site
+ * takes the adapter's own record (planTable notOnSite: usd, firstMonthUsd, source). Throws when unknown.
+ */
+export function planFee(site, plan, adapter = null) {
   const rows = (site.entries || []).filter((e) => e.plan === plan && e.billing === "subscription");
+  const own = adapter?.planTable?.find((r) => r.plan === plan && r.notOnSite && r.usd > 0);
+  if (!rows.length && own) return { plan, feeUsd: own.usd, currency: "USD", feeLocal: own.usd, firstMonthUsd: own.firstMonthUsd ?? null, cnyPerUsd: null, siteCnyPerUsd: null, fxSource: null, billingSource: own.source, notOnSite: true };
   if (!rows.length) throw new Error(`no plan "${plan}" in combined.json`);
   const feeUsd = rows[0].priceUsd;
   const rec = BILLING_PERIODS.find((r) => r.plan === billingKey(plan)) || null;

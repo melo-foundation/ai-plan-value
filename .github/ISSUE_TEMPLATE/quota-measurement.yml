@@ -22,6 +22,8 @@ body:
         - Ollama Cloud
         - Step Plan
         - MiMo Token Plan
+        - OpenCode Go
+        - OpenDesign Go
         - Other
     validations:
       required: true

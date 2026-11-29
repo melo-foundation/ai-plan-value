@@ -2,8 +2,9 @@
 /**
  * api-plan: measures the API dollars behind a coding plan's quota meter when the plan is used
  * through an API key (Kimi, MiniMax, GLM Coding, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud,
- * StepFun Step Plan, Xiaomi MiMo Token Plan), and the plan's monthly API value and subsidy
- * multiple. Usage: kits/api-plan/README.md.
+ * StepFun Step Plan, Xiaomi MiMo Token Plan, OpenCode Go, OpenDesign Go), and the plan's monthly
+ * API value and subsidy multiple; on dollar-allowance plans (OpenCode Go, OpenDesign Go) also the
+ * list-price $ of each window's stated $ (fit.mjs allowanceCheck). Usage: kits/api-plan/README.md.
  *
  *   node kits/api-plan/scripts/api-plan.mjs providers
  *   node kits/api-plan/scripts/api-plan.mjs plans --provider <id>
@@ -28,8 +29,9 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { ADAPTERS, adapterFor, baseUrlFor, windowDef, MeterShapeError } from "./adapters.mjs";
+import { ADAPTERS, adapterFor, allowancePrimary, baseUrlFor, planAllowance, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
 import { analyseRun, apiStop, RUN_SCHEMA, typedResolution } from "./fit.mjs";
 import { ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, capText, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
@@ -143,19 +145,25 @@ function context(a, { needModel = true } = {}) {
   }
   let fee = null;
   let ref = null;
+  let allowance = null;
   if (typeof a.plan === "string") {
     if (!adapter.planTest(a.plan)) fail(`plan "${a.plan}" is not a ${adapter.provider} plan; run: node kits/api-plan/scripts/api-plan.mjs plans --provider ${adapter.id}`);
     try {
-      fee = planFee(site, a.plan);
+      fee = planFee(site, a.plan, adapter);
     } catch (err) {
       fail(`${err.message}; run: node kits/api-plan/scripts/api-plan.mjs plans --provider ${adapter.id}`);
     }
     ref = siteRef(site, a.plan, siteModel);
+    allowance = planAllowance(adapter, a.plan, model);
   }
   const meterUrl = typeof a["meter-url"] === "string" ? a["meter-url"] : adapter.meter.url ? adapter.meter.url[region || "default"] || adapter.meter.url.default : null;
   const cliBin = adapter.meter.cli ? (typeof a[adapter.meter.cli.option] === "string" ? a[adapter.meter.cli.option] : adapter.meter.cli.bin) : null;
-  return { adapter, region, api, baseUrl, key, mode, site, model, siteModel, price, fee, ref, meterUrl, cliBin, expectModel: typeof a["expect-model"] === "string" ? a["expect-model"] : null };
+  // one random session id per process (OpenCode Go asks for a stable one); not a secret
+  return { adapter, region, api, baseUrl, key, mode, site, model, siteModel, price, fee, ref, allowance, session: `ai-plan-value-${randomUUID()}`, meterUrl, cliBin, expectModel: typeof a["expect-model"] === "string" ? a["expect-model"] : null };
 }
+
+/** Default plan window: the adapter's, or for a dollar-allowance plan the one that runs out first. */
+const defaultWindow = (ctx) => (ctx.fee ? allowancePrimary(ctx.adapter, ctx.fee.plan, ctx.model) : null) || ctx.adapter.meter.primary;
 
 const hostOf = (u) => {
   try {
@@ -196,6 +204,13 @@ export function requestFor(api, baseUrl, key, model, prompt, maxTokens, { effort
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: { model, max_tokens: maxTokens, stream: false, messages: [{ role: "system", content: prompt.system }, { role: "user", content: prompt.user }], ...(eff ? { reasoning_effort: eff } : {}) },
   };
+}
+
+/** requestFor with the adapter's own request headers (OpenCode Go: session id and user agent). */
+export function requestOf(ctx, key, prompt, maxTokens, opts) {
+  const req = requestFor(ctx.api, ctx.baseUrl, key, ctx.model, prompt, maxTokens, opts);
+  Object.assign(req.headers, ctx.adapter.requestHeaders?.(ctx.session) ?? {});
+  return req;
 }
 
 /**
@@ -241,7 +256,7 @@ async function httpJson(url, { method = "GET", headers = {}, body = null, timeou
 const excerpt = (r) => redact((r.json?.error?.message || r.json?.message || r.json?.msg || r.text || r.error || "").toString().replace(/\s+/g, " ").slice(0, 200));
 
 async function callOnce(ctx, prompt, maxTokens, timeoutMs) {
-  const req = requestFor(ctx.api, ctx.baseUrl, ctx.key, ctx.model, prompt, maxTokens, { effort: ctx.effortParam !== false });
+  const req = requestOf(ctx, ctx.key, prompt, maxTokens, { effort: ctx.effortParam !== false });
   const delays = [5000, 20000, 60000];
   for (let attempt = 0; ; attempt++) {
     const t0 = Date.now();
@@ -327,7 +342,7 @@ async function readAuto(ctx) {
       throw new MeterShapeError(ctx.adapter.provider, `\`${m.cli.bin}\` printed no JSON`);
     }
   } else {
-    const r = await httpJson(ctx.meterUrl, { headers: { accept: "application/json", ...m.headers(ctx.key) }, timeoutMs: 60000 });
+    const r = await httpJson(ctx.meterUrl, { headers: { accept: "application/json", ...m.headers(ctx.key), ...(ctx.adapter.requestHeaders?.(ctx.session) ?? {}) }, timeoutMs: 60000 });
     if (r.status === 401 || r.status === 403) throw new Error(`${ctx.adapter.provider} meter rejected the key in $${ctx.adapter.env} (HTTP ${r.status}): ${excerpt(r)}`);
     if (r.status === 429) {
       await sleep((r.retryAfter || 10) * 1000);
@@ -357,8 +372,10 @@ function choosePrimary(adapter, reading, override) {
   return ws.find((w) => windowDef(adapter, w).monthFactor) || ws[0];
 }
 
-/** Expected API $ per percentage point of a window, from the site's multiple. */
+/** Expected API $ per percentage point of a window: 1% of its stated $ allowance (dashboard $ = list $), else from the site's multiple. */
 function expectedUsdPerPp(ctx, w) {
+  const stated = ctx.allowance?.usd?.[w];
+  if (stated > 0) return stated / 100;
   const mf = windowDef(ctx.adapter, w).monthFactor;
   if (!ctx.ref?.subsidy || !ctx.fee?.feeUsd || !mf) return null;
   return (ctx.ref.subsidy * ctx.fee.feeUsd) / mf / 100;
@@ -380,9 +397,12 @@ function cmdPlans(a) {
   if (!ad) fail(`--provider ${Object.keys(ADAPTERS).join(" | ")}`);
   const site = loadSite(a);
   for (const p of plansFor(site, ad)) {
-    const fee = planFee(site, p);
-    const models = [...new Set(site.entries.filter((e) => e.plan === p && e.billing === "subscription").map((e) => e.baseModelId))].sort();
-    log(`${p}  ·  ${fee.currency === "CNY" ? `¥${fee.feeLocal} = ` : ""}$${f(fee.feeUsd)}/month  ·  models: ${models.join(", ")}`);
+    const fee = planFee(site, p, ad);
+    const onSite = [...new Set(site.entries.filter((e) => e.plan === p && e.billing === "subscription").map((e) => e.baseModelId))].sort();
+    const models = onSite.length ? onSite : ad.models || [];
+    const al = ad.planTable?.find((r) => r.plan === p);
+    const alText = al?.allowanceText ? `  ·  allowance ${al.allowanceText}` : "";
+    log(`${p}  ·  ${fee.currency === "CNY" ? `¥${fee.feeLocal} = ` : ""}$${f(fee.feeUsd)}/month${fee.firstMonthUsd != null ? ` ($${f(fee.firstMonthUsd)} first month)` : ""}${fee.notOnSite ? " (not on the site)" : ""}${alText}  ·  models: ${models.join(", ")}`);
   }
 }
 
@@ -394,8 +414,9 @@ async function cmdCheck(a) {
   log(`key $${ctx.adapter.env} ${ctx.key ? "set" : "not set"}`);
   if (!ctx.key) warn.push(`set ${ctx.adapter.env}`);
   if (ctx.model) log(`price ${ctx.siteModel}: ${ctx.price ? `$${ctx.price.input} / $${ctx.price.cachedInput} / $${ctx.price.output} per 1M (input / cached / output), ${ctx.price.source}${ctx.price.asOf ? `, as of ${ctx.price.asOf}` : ""}` : "none"}`);
-  if (ctx.fee) log(`plan ${ctx.fee.plan} · ${ctx.fee.currency === "CNY" ? `¥${ctx.fee.feeLocal} at ${ctx.fee.cnyPerUsd} CNY/USD = ` : ""}$${f(ctx.fee.feeUsd)}/month · site ${ctx.ref ? `${f(ctx.ref.subsidy)}× (${ctx.ref.id})` : `no ${ctx.siteModel} row`}`);
+  if (ctx.fee) log(`plan ${ctx.fee.plan} · ${ctx.fee.currency === "CNY" ? `¥${ctx.fee.feeLocal} at ${ctx.fee.cnyPerUsd} CNY/USD = ` : ""}$${f(ctx.fee.feeUsd)}/month · site ${ctx.ref ? `${f(ctx.ref.subsidy)}× (${ctx.ref.id})` : ctx.fee.notOnSite ? `not on the site (fee from ${ctx.fee.billingSource})` : `no ${ctx.siteModel} row`}`);
   else warn.push("pass --plan (see the plans command)");
+  if (ctx.allowance) log(`allowance ${Object.entries(ctx.allowance.usd).map(([w, usd]) => `${w} $${usd}`).join(" · ")} (stated for ${ctx.model}, ${ctx.allowance.source}) · plan window ${defaultWindow(ctx)}`);
   log(`meter ${ctx.mode} · ${ctx.mode === "manual" ? ctx.adapter.meter.dashboard : ctx.adapter.meter.cli ? `${ctx.cliBin} ${ctx.adapter.meter.cli.args.join(" ")}` : ctx.meterUrl}`);
   if (ctx.mode === "auto" && (ctx.key || ctx.adapter.meter.cli)) {
     try {
@@ -470,7 +491,7 @@ async function cmdSmoke(a) {
 
   let json = null;
   if (ctx.key) {
-    const req = requestFor(ctx.api, ctx.baseUrl, ctx.key, ctx.model, { system: "", user: Smoke.SMOKE_PROMPT }, 256);
+    const req = requestOf(ctx, ctx.key, { system: "", user: Smoke.SMOKE_PROMPT }, 256);
     if (ctx.api === "anthropic") delete req.body.system;
     else req.body.messages = req.body.messages.filter((m) => m.role !== "system");
     log(`smoke · ${ad.provider} · ${ctx.model} · one prompt: ${Smoke.SMOKE_PROMPT}`);
@@ -516,7 +537,7 @@ async function cmdSmoke(a) {
         const ws = Object.keys(r.windows);
         autoOk = ws.length > 0;
         if (autoOk) {
-          firstWindow = choosePrimary(ad, r, typeof a.window === "string" && ws.includes(a.window) ? a.window : null);
+          firstWindow = choosePrimary(ad, r, typeof a.window === "string" && ws.includes(a.window) ? a.window : ws.includes(defaultWindow(ctx)) ? defaultWindow(ctx) : null);
           const x = r.windows[firstWindow];
           first = { pct: x.used, resetsAt: x.resetsAt ?? null, mode: "auto" };
         }
@@ -535,7 +556,7 @@ async function cmdSmoke(a) {
   }
   if (autoOk) S.add("meter-manual", "skipped", "the automatic reading worked");
   else {
-    const w = typeof a.window === "string" ? a.window : ad.meter.primary;
+    const w = typeof a.window === "string" ? a.window : defaultWindow(ctx);
     const m = await smokeManual(ctx, w, capacity);
     if (!m) S.add("meter-manual", "skipped", "no reading typed");
     else S.add("meter-manual", m.ok ? "pass" : "fail", m.ok ? `manual: ${m.label} reading parsed (unit ${m.unit})` : `manual: three readings did not parse (unit ${m.unit})`);
@@ -549,7 +570,7 @@ async function cmdSmoke(a) {
   let json2 = null;
   if (json) {
     const reply = replyOf(ctx.api, json);
-    const req = requestFor(ctx.api, ctx.baseUrl, ctx.key, ctx.model, { system: "", user: Smoke.SMOKE_PROMPT }, 256);
+    const req = requestOf(ctx, ctx.key, { system: "", user: Smoke.SMOKE_PROMPT }, 256);
     if (ctx.api === "anthropic") delete req.body.system;
     req.body.messages = [{ role: "user", content: Smoke.SMOKE_PROMPT }, { role: "assistant", content: reply || "ok" }, { role: "user", content: Smoke.FOLLOW_UP_PROMPT }];
     log(`smoke · second call with the first exchange as context: ${Smoke.FOLLOW_UP_PROMPT}`);
@@ -645,7 +666,7 @@ async function cmdRun(a) {
 
   const prompt0 = promptOf(0);
   if (dry) {
-    const req = requestFor(ctx.api, ctx.baseUrl, `$${ad.env}`, ctx.model, prompt0, maxTokens, { effort: ctx.effortParam });
+    const req = requestOf(ctx, `$${ad.env}`, prompt0, maxTokens, { effort: ctx.effortParam });
     log(`dry run · ${ad.provider} · tag ${tag} · model ${ctx.model} · meter ${ctx.mode}${arm ? ` · arm ${arm}` : ""}`);
     log(`price     ${ctx.siteModel} $${ctx.price.input} / $${ctx.price.cachedInput} / $${ctx.price.output} per 1M (input / cached / output) · ${ctx.price.source}`);
     if (ctx.fee) log(`plan      ${ctx.fee.plan} · $${f(ctx.fee.feeUsd)}/month${ctx.fee.currency === "CNY" ? ` (¥${ctx.fee.feeLocal})` : ""} · site ${ctx.ref ? `${f(ctx.ref.subsidy)}×` : "none"}`);
@@ -654,7 +675,7 @@ async function cmdRun(a) {
     for (const [k, v] of Object.entries(req.headers)) log(`  ${k}: ${v}`);
     log(`  body: ${JSON.stringify({ ...req.body, system: "…", messages: "…" })}`);
     log(`meter     ${ctx.mode === "manual" ? `typed from ${ad.meter.dashboard}` : ad.meter.cli ? `${ctx.cliBin} ${ad.meter.cli.args.join(" ")}` : `GET ${ctx.meterUrl}`}`);
-    const w = typeof a.window === "string" ? a.window : ad.meter.primary;
+    const w = typeof a.window === "string" ? a.window : defaultWindow(ctx);
     const per = expectedUsdPerPp(ctx, w);
     log(`stop      ${stopLine(w)}${per ? ` · +${maxPct} pp ≈ $${f(per * maxPct)} of API usage` : ""} · max ${maxCalls} calls`);
     log(`pacing    ${ctx.mode === "manual" ? (everyOpt != null && everyOpt > 1 ? `manual reading every ${everyOpt} calls` : `manual reading after every call${everyOpt == null ? "; every 5 calls when the first reading shows decimals" : ""}`) : pollEvery > 1 ? `meter read every ${pollEvery} calls` : "meter read after every call"}`);
@@ -686,6 +707,7 @@ async function cmdRun(a) {
     price: ctx.price,
     fee: ctx.fee,
     siteRef: ctx.ref,
+    allowance: ctx.allowance,
     workload: arm ? { version: `arms-${ARM_WORKLOAD_VERSION}`, hash: armWorkloadHash() } : { version: WORKLOAD_VERSION, hash: workloadHash() },
     arm,
     ...(arm ? { set } : {}),
@@ -754,9 +776,9 @@ async function cmdRun(a) {
   if (ctx.mode === "auto") {
     const first = await read("first");
     run.readings.pop();
-    primary = choosePrimary(ad, first, primary);
+    primary = choosePrimary(ad, first, primary || (first.windows[defaultWindow(ctx)] ? defaultWindow(ctx) : null));
     log(`meter ${fmtReading(first)}`);
-  } else primary ||= ad.meter.primary;
+  } else primary ||= defaultWindow(ctx);
   run.primary = primary;
   await idle("before", idleMin);
   const startIdx = run.readings.length - 1;
@@ -923,6 +945,12 @@ function printSummary(r) {
     const u = c.usdPerPp;
     log(`whole cycles ${c.cycles} × ${c.cycleLength} calls · ${c.window} ${f(c.from.pct, 4)} → ${f(c.to.pct, 4)} · $${f(u.est, 6)} per point (95% fit precision for this workload, with between-cycle spread ${u.ci95 ? `${f(u.ci95[0], 6)}–${f(u.ci95[1], 6)}` : "—"})`);
   } else if (r.cycles) log(`whole cycles: ${r.cycles.reason}`);
+  if (r.allowance?.listPerDashboardUsd) {
+    const al = r.allowance;
+    const ci = (c, d = 2) => (c ? `${f(c[0], d)}–${f(c[1], d)}` : "—");
+    log(`dashboard $ → list-price $ ${f(al.listPerDashboardUsd.est, 3)} per dashboard $ (95% ${ci(al.listPerDashboardUsd.ci95, 3)}) on ${al.ratioWindow} · ${al.differs ? `differs by more than ±${Math.round(100 * al.tolerance)}%` : `within ±${Math.round(100 * al.tolerance)}%`}`);
+    for (const [w, x] of Object.entries(al.windows)) log(`allowance ${w.padEnd(8)} $${f(x.dashboardUsd)} dashboard = $${f(x.listUsd.est)} list price (95% ${ci(x.listUsd.ci95)}, ${x.source})`);
+  }
   if (r.subsidy) {
     const s = r.subsidy;
     const ci = (c) => (c ? `${f(c[0])}–${f(c[1])}` : "—");
@@ -1034,19 +1062,22 @@ export function estimates(site, { secondsPerCall = 20, outputTokens = 1200 } = {
   const tk = approxTokens();
   const rows = [];
   for (const ad of Object.values(ADAPTERS)) {
-    const w = ad.meter.primary;
-    const mf = windowDef(ad, w).monthFactor;
     for (const plan of plansFor(site, ad)) {
-      const fee = planFee(site, plan);
+      const fee = planFee(site, plan, ad);
       const cand = site.entries.filter((e) => e.plan === plan && Number.isFinite(e.subsidyMultiple) && priceFromSite(site, e.baseModelId));
-      if (!cand.length) continue;
       cand.sort((a, b) => (b.intelligenceIndex ?? -1) - (a.intelligenceIndex ?? -1) || (a.id < b.id ? -1 : 1));
-      const e = cand[0];
+      // plans not on the site: the first of the adapter's models with a site price and a stated allowance
+      const e = cand[0] || (ad.models || []).map((m) => ({ baseModelId: siteModelId(m), subsidyMultiple: null })).find((x) => priceFromSite(site, x.baseModelId) && planAllowance(ad, plan, x.baseModelId));
+      if (!e) continue;
+      // dollar-allowance plans: 1% of the stated $ of the window that runs out first; others: the site's multiple
+      const stated = planAllowance(ad, plan, e.baseModelId);
+      const w = allowancePrimary(ad, plan, e.baseModelId) || ad.meter.primary;
+      const mf = windowDef(ad, w).monthFactor;
       const p = priceFromSite(site, e.baseModelId);
       const shared = (0.05 * tk.shared * p.input + 0.95 * tk.shared * p.cachedInput + outputTokens * p.output) / 1e6;
       const unique = (tk.unique * p.input + outputTokens * p.output) / 1e6;
       const perCall = (2 * shared + unique) / 3;
-      const perPp = (e.subsidyMultiple * fee.feeUsd) / mf / 100;
+      const perPp = stated?.usd?.[w] > 0 ? stated.usd[w] / 100 : (e.subsidyMultiple * fee.feeUsd) / mf / 100;
       const usd = perPp * DEFAULT_MAX_PCT;
       const calls = Math.ceil(usd / perCall);
       const idle = ad.meter.default === "manual" ? 2 * 2 + 5 : 2 * 3 + 2;
@@ -1060,7 +1091,7 @@ function cmdEstimate(a) {
   const rows = estimates(loadSite(a));
   log("| Plan | Model | Site multiple | Meter use | API $ | Calls | Time |");
   log("|---|---|---|---|---|---|---|");
-  for (const r of rows) log(`| ${r.plan} | ${r.model} | ${f(r.subsidy, 1)}× | up to +${r.target}% of ${r.window} | $${f(r.usd)} | ${r.calls} | ${r.minutes < 90 ? `${r.minutes} min` : `${f(r.minutes / 60, 1)} h`} |`);
+  for (const r of rows) log(`| ${r.plan} | ${r.model} | ${r.subsidy == null ? "—" : `${f(r.subsidy, 1)}×`} | up to +${r.target}% of ${r.window} | $${f(r.usd)} | ${r.calls} | ${r.minutes < 90 ? `${r.minutes} min` : `${f(r.minutes / 60, 1)} h`} |`);
 }
 
 const HELP = `api-plan ${KIT_VERSION}

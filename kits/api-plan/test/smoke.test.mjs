@@ -132,6 +132,59 @@ test("Kimi, manual meter: one typed reading parsed, unit recorded, value not sto
   }
 });
 
+test("OpenDesign Go, manual meter: two-call exchange, two typed weekly readings, nothing private in the report", async () => {
+  const fake = await startFake({ kind: "opendesign", turnCache: true, price: { input: 1, cachedInput: 0.1, output: 4 }, beta: { weekly: 0.15 }, start: { weekly: 4.2 } });
+  const dir = scratch();
+  try {
+    const r = await smoke(["--provider", "opendesign", "--model", "glm-5.3-flash", "--plan", "OpenDesign Go", "--base-url", `${fake.url}/v1`], { env: { COROUTER_API_KEY: KEY }, dir, answers: ["4.20%", "4.31%"] });
+    assert.equal(r.code, 0, allOut(r));
+    const rep = reportOf(dir, "opendesign");
+    assert.equal(rep.plan, "OpenDesign Go");
+    assert.equal(rep.result, "works", JSON.stringify(rep.steps));
+    const s = byId(rep);
+    for (const id of ["key", "prompt", "usage", "model", "turn-usage", "meter-manual", "meter-moved"]) assert.equal(s[id].status, "pass", `${id}: ${s[id].reason}`);
+    assert.equal(s["meter-auto"].status, "skipped");
+    assert.match(s["meter-manual"].reason, /weekly reading parsed \(unit %\)/);
+    assert.match(r.stdout, /open-design\.ai\/cloud\/dashboard/);
+    const reqs = (await fake.get("/__requests")).filter((x) => x.method === "POST");
+    assert.equal(reqs.length, 2);
+    assert.deepEqual(reqs[1].roles, ["user", "assistant", "user"]);
+    assertReport(rep, { secrets: [KEY, LEAK, String(fake.port)], numbers: ["4.20", "4.31"], root: dir });
+    assertIssueUrl(r.stdout, rep);
+    assert.ok(!allOut(r).includes(KEY) && !allOut(r).includes(LEAK));
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("OpenCode Go, automatic usage meter: two-call exchange with the session header, two meter reads, field names only", async () => {
+  const fake = await startFake({ kind: "opencode", turnCache: true, price: { input: 1, cachedInput: 0.1, output: 4 }, beta: { monthly: 0.000001, weekly: 0.000001, "5h": 0.000001 }, start: { monthly: 20, weekly: 30, "5h": 10 } });
+  const dir = scratch();
+  try {
+    const r = await smoke(["--provider", "opencode", "--model", "kimi-k3", "--plan", "OpenCode Go", "--base-url", `${fake.url}/inference/go/openai/v1`, "--meter-url", `${fake.url}/inference/go/v1/usage`], { env: { OPENCODE_API_KEY: KEY }, dir });
+    assert.equal(r.code, 0, allOut(r));
+    const rep = reportOf(dir, "opencode");
+    assert.equal(rep.result, "works", JSON.stringify(rep.steps));
+    const s = byId(rep);
+    for (const id of ["key", "prompt", "usage", "model", "meter-auto", "meter-fields", "turn-usage"]) assert.equal(s[id].status, "pass", `${id}: ${s[id].reason}`);
+    assert.match(s["meter-auto"].reason, /parsed 5h, weekly, monthly \(unit %\)/);
+    assert.equal(s["meter-moved"].status, "pass", s["meter-moved"].reason);
+    assert.deepEqual(rep.fields.meter, ["account_email", "usage"]);
+    const all = await fake.get("/__requests");
+    const calls = all.filter((x) => x.method === "POST");
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every((x) => x.session && x.session === calls[0].session && x.userAgent === "ai-plan-value-api-plan-kit"));
+    assert.equal(all.filter((x) => x.path === "/inference/go/v1/usage").length, 2);
+    assertReport(rep, { secrets: [KEY, LEAK, String(fake.port), calls[0].session], numbers: ["20", "30"], root: dir });
+    assertIssueUrl(r.stdout, rep);
+    assert.ok(!allOut(r).includes(KEY) && !allOut(r).includes(LEAK));
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("Bailian through the bl CLI: meter fields from the CLI's JSON", async () => {
   const fake = await startFake({ kind: "bailian", price: { input: 1.5, cachedInput: 0.075, output: 4.5 }, beta: { monthly: 0.24, weekly: 0.05, "5h": 0.01 }, start: { monthly: 3, weekly: 5, "5h": 1 } });
   const dir = scratch();

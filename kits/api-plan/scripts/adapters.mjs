@@ -20,7 +20,7 @@
  * Sources: kits/METHODS.md, and per adapter below.
  */
 
-import { monthFactor } from "../../lib/windows.mjs";
+import { bindingWindow, monthFactor } from "../../lib/windows.mjs";
 
 export class MeterShapeError extends Error {
   constructor(provider, detail) {
@@ -48,6 +48,9 @@ export function toEpochS(v) {
   return Number.isFinite(t) ? Math.floor(t / 1000) : null;
 }
 const pctWindow = (used, resetsAt = null) => ({ used, capacity: 100, unit: "%", resetsAt });
+/** Model id as the allowance tables key it: vendor prefix dropped, lowercase, dots → hyphens (site.mjs siteModelId). */
+const modelKey = (m) => String(m || "").trim().replace(/^.*\//, "").toLowerCase().replace(/[.\s_]+/g, "-").replace(/:.*$/, "");
+const byModelKey = (table) => Object.fromEntries(Object.entries(table).map(([k, v]) => [modelKey(k), v]));
 
 // ---------------------------------------------------------------------------------------------
 // Parsers
@@ -262,6 +265,120 @@ export function parseMimo(json) {
   return { windows: { monthly: { used, capacity: total, unit: "credits", resetsAt: toEpochS(end) } } };
 }
 
+/**
+ * OpenCode Go: GET https://opencode.ai/inference/go/v1/usage with the Go key (documented,
+ * opencode.ai/docs/go): { usage: { rolling, weekly, monthly: { status, percent, resetsAt } } },
+ * percent a whole number, status "ok" or "rate-limited". rolling is the 5-hour window.
+ */
+export function parseOpencode(json) {
+  const u = json?.usage ?? json?.data?.usage;
+  if (!u || typeof u !== "object") throw new MeterShapeError("OpenCode Go", `no usage; top-level keys: ${keysOf(json)}`);
+  const windows = {};
+  for (const [src, name] of [["rolling", "5h"], ["weekly", "weekly"], ["monthly", "monthly"]]) {
+    const p = num(u[src]?.percent);
+    if (p != null) windows[name] = pctWindow(p, toEpochS(u[src].resetsAt));
+  }
+  if (!Object.keys(windows).length) throw new MeterShapeError("OpenCode Go", `usage has no rolling / weekly / monthly percent; fields: ${keysOf(u)}`);
+  return { windows };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dollar-allowance plans: stated $ per window and model
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * OpenDesign Go (go.open-design.ai, open-design.ai/model-credits, checked 2026-11-29). One Coding
+ * Plan allowance for every model, drawn at the model's multiplier. The plan card prints Go $18 per
+ * 5 hours, $55 per 7 days, $220 a month: the allowance at the cheapest multiplier (0.27×). The
+ * per-model "Monthly usage" column gives Go $60 on every 1× model, $15 on 4×, $120 on 0.5×, $220
+ * on 0.27×, so the 1× pool is $60 / $15 / $5 (inferred: 60 / 0.27 ≈ 220, 15 / 0.27 ≈ 55,
+ * 5 / 0.27 ≈ 18; Fei2411/real-api-pricing PR 257 reads it the same way). Stated $ for a model =
+ * min(card $, 1× pool ÷ multiplier). Plus, Pro, Max have a 7-day window only; their 7-day card
+ * figures ($74 / $90 / $150) do not all fit ÷ 0.27 (Pro and Max fit ÷ 0.5), so the 1× pools for
+ * them are the PR's ($20 / $45 / $75 weekly, $80 / $180 / $300 monthly) and the card caps them.
+ * The dashboard shows 5-hour and weekly limits as % (no monthly counter, PR 257 screenshots).
+ */
+const OPENDESIGN_MODELS = {
+  "deepseek-v4.1-flash": 0.5,
+  "deepseek-v4.1-flash-eco": 0.27,
+  "minimax-m3.1-flash": 1,
+  "mimo-v2.6-pro": 4,
+  "mimo-v2.6-flash": 4,
+  "deepseek-v4-pro": 1,
+  "deepseek-v4-flash": 1,
+  "glm-5.3-flash": 1,
+  "kimi-k2.7-code": 1,
+  "hy4-preview": 1,
+  "deepseek-v4-flash-vision-exp": 1,
+  "claude-haiku-5.5": 4,
+  "gpt-6-luna": 4,
+};
+const OPENDESIGN_MULTIPLIER = byModelKey(OPENDESIGN_MODELS);
+const OPENDESIGN_SOURCE = "https://open-design.ai/model-credits/ (card and per-model monthly usage, 2026-11-29); 1× pools: Fei2411/real-api-pricing PR 257";
+const opendesignPlan = (plan, usd, firstMonthUsd, base, card) => ({
+  plan,
+  usd,
+  firstMonthUsd,
+  notOnSite: true,
+  source: "https://go.open-design.ai/",
+  allowanceSource: OPENDESIGN_SOURCE,
+  allowanceText: `card ${Object.entries(card).map(([w, v]) => `${w} $${v}`).join(", ")}; 1× models ${Object.entries(base).map(([w, v]) => `${w} $${v}`).join(", ")}`,
+  allowanceFor: (m) => {
+    const k = OPENDESIGN_MULTIPLIER[m];
+    return k ? Object.fromEntries(Object.entries(base).map(([w, v]) => [w, Math.round(Math.min(card[w], v / k) * 100) / 100])) : null;
+  },
+});
+
+/**
+ * OpenCode Go (opencode.ai/docs/go, console/go and the `go.monthly_usage` field of
+ * opencode.ai/inference/go/v1/models, checked 2026-11-29). One allowance shared by the paid models;
+ * each model's monthly limit is what the plan covers on that model alone. 5-hour limit = 20% and
+ * weekly = 50% of the monthly allowance. Usage is counted at Go's own token prices. Go Teams = Go
+ * + $5 on every model.
+ */
+const OPENCODE_MODELS = {
+  // model: [Go, Go Plus] monthly limit in $
+  "deepseek-v4.1-flash": [100, 200],
+  "deepseek-v4-pro": [15, 60],
+  "glm-5.3": [200, 400],
+  "glm-5.3-flash": [60, 180],
+  "kimi-k2.7-code": [60, 180],
+  "kimi-k3": [15, 60],
+  "kimi-k3.1-pro": [60, 120],
+  "minimax-m3.1-flash": [20, 80],
+  "minimax-m3": [60, 180],
+  "mimo-v2.6-pro": [15, 60],
+  "mimo-v2.6-flash": [60, 120],
+  "hy4-preview": [30, 120],
+  hy4: [60, 240],
+  hy3: [60, 240],
+  "claude-haiku-5-5": [15, 60],
+  "gpt-6-luna": [15, 60],
+  "gpt-5.6-luna": [15, 60],
+  "grok-4.7": [15, 60],
+  "qwen4-max": [15, 60],
+  "qwen3.8-max": [15, 60],
+  "qwen3.8-flash": [30, 90],
+  "qwen3.7-plus": [60, 180],
+  "gemini-4-argon": [30, 120],
+  "step-5-preview": [15, 60],
+  "longcat-2.5": [60, 240],
+  "muse-spark-1.2-contributor": [60, 120],
+  "muse-spark-1.3-contributor": [60, 120],
+};
+const OPENCODE_MONTHLY = byModelKey(OPENCODE_MODELS);
+const OPENCODE_SHARE = { "5h": 0.2, weekly: 0.5, monthly: 1 };
+const opencodePlan = (plan, pick) => ({
+  plan,
+  source: "https://opencode.ai/docs/go/",
+  allowanceSource: "https://opencode.ai/docs/go/ (5h 20%, weekly 50% of monthly); per-model monthly limits from opencode.ai/console/go (2026-11-29)",
+  allowanceText: "per model: monthly limit, 5h 20%, weekly 50%",
+  allowanceFor: (m) => {
+    const row = OPENCODE_MONTHLY[m];
+    return row ? Object.fromEntries(Object.entries(OPENCODE_SHARE).map(([w, s]) => [w, Math.round(s * pick(row) * 100) / 100])) : null;
+  },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Adapters
 // ---------------------------------------------------------------------------------------------
@@ -450,9 +567,95 @@ export const ADAPTERS = {
       primary: "monthly",
     },
   },
+  opencode: {
+    id: "opencode",
+    provider: "OpenCode Go",
+    plans: ["Go", "Go Plus", "Go Teams"],
+    planTest: (p) => /^OpenCode Go\b/.test(p),
+    planTable: [opencodePlan("OpenCode Go", (r) => r[0]), opencodePlan("OpenCode Go Plus", (r) => r[1]), opencodePlan("OpenCode Go Teams", (r) => r[0] + 5)],
+    models: Object.keys(OPENCODE_MODELS),
+    env: "OPENCODE_API_KEY",
+    api: "openai",
+    // every API serves every Go model (opencode.ai/docs/console/harnesses)
+    base: { default: { openai: "https://opencode.ai/inference/go/openai/v1", anthropic: "https://opencode.ai/inference/go/anthropic" } },
+    // Go needs a stable session id and a non-generic user agent (opencode.ai/docs/go)
+    requestHeaders: (session) => ({ "x-opencode-session": session, "user-agent": "ai-plan-value-api-plan-kit" }),
+    meter: {
+      modes: ["auto", "manual"],
+      default: "auto",
+      endpoint: "documented",
+      url: { default: "https://opencode.ai/inference/go/v1/usage" },
+      headers: (key) => ({ Authorization: `Bearer ${key}` }),
+      parse: parseOpencode,
+      dashboard: "https://opencode.ai/console/go",
+      windows: { monthly: PCT("monthly", "monthly"), weekly: PCT("weekly", "weekly"), "5h": PCT("5h", "5-hour") },
+      primary: "monthly",
+      fallbackPrimary: "weekly",
+    },
+  },
+  opendesign: {
+    id: "opendesign",
+    provider: "OpenDesign Go",
+    plans: ["Go", "Go Plus", "Go Pro", "Go Max"],
+    planTest: (p) => /^OpenDesign Go\b/.test(p),
+    planTable: [
+      opendesignPlan("OpenDesign Go", 10, 8, { "5h": 5, weekly: 15, monthly: 60 }, { "5h": 18, weekly: 55, monthly: 220 }),
+      opendesignPlan("OpenDesign Go Plus", 20, 16, { weekly: 20, monthly: 80 }, { weekly: 74, monthly: 290 }),
+      opendesignPlan("OpenDesign Go Pro", 100, 80, { weekly: 45, monthly: 180 }, { weekly: 90, monthly: 660 }),
+      opendesignPlan("OpenDesign Go Max", 200, 160, { weekly: 75, monthly: 300 }, { weekly: 150, monthly: 1110 }),
+    ],
+    models: Object.keys(OPENDESIGN_MODELS),
+    // the key name in the official setup snippets (go.open-design.ai: Codex env_key, OpenCode {env:COROUTER_API_KEY})
+    env: "COROUTER_API_KEY",
+    api: "openai",
+    base: { default: { openai: "https://amr-link.open-design.ai/v1", anthropic: "https://amr-link.open-design.ai" } },
+    meter: {
+      // the community-documented quota route (amr-api.open-design.ai …/billing/coding-plan-usage) takes a
+      // browser session or a vela_ctrl_ key, not the sk-amr_ API key: manual only
+      modes: ["manual"],
+      default: "manual",
+      endpoint: "manual",
+      dashboard: "https://open-design.ai/cloud/dashboard",
+      windows: { weekly: PCT("weekly", "weekly"), "5h": PCT("5h", "5-hour") },
+      primary: "weekly",
+    },
+  },
 };
 
 export const adapterFor = (id) => ADAPTERS[String(id || "").toLowerCase()] || null;
+
+/** Peak / mixed / Day variants share one plan record. */
+const planGroup = (plan) => String(plan || "").replace(/\s*\((peak|mixed|Day)\)$/, "");
+
+/** The adapter's own record for a plan (planTable), or null. */
+export function planRecord(adapter, plan) {
+  return adapter?.planTable?.find((r) => r.plan === planGroup(plan)) || null;
+}
+
+/**
+ * { usd: { <window>: stated $ }, source } for a dollar-allowance plan and model (planTable
+ * allowanceFor), or null when the plan or model has no stated $ allowance.
+ */
+export function planAllowance(adapter, plan, model) {
+  const r = planRecord(adapter, plan);
+  const usd = r?.allowanceFor ? r.allowanceFor(modelKey(model)) : null;
+  return usd ? { usd, source: r.allowanceSource || r.source } : null;
+}
+
+/**
+ * Plan window of a dollar-allowance plan: the window that runs out first, i.e. the lowest stated $
+ * × month factor (windows.mjs bindingWindow), over the windows the meter shows; on a tie the
+ * smaller pool, which a run moves further per API $. Null when the plan states no $ allowance.
+ */
+export function allowancePrimary(adapter, plan, model) {
+  const a = planAllowance(adapter, plan, model);
+  if (!a) return null;
+  const c = Object.entries(a.usd)
+    .filter(([w]) => adapter.meter.windows[w])
+    .map(([w, usd]) => ({ window: w, usd, monthly: windowDef(adapter, w).monthFactor ? usd * windowDef(adapter, w).monthFactor : null }))
+    .sort((x, y) => x.usd - y.usd);
+  return bindingWindow(c)?.window ?? null;
+}
 
 /** Adapter whose plans include this site plan name, or null. */
 export const adapterForPlan = (plan) => Object.values(ADAPTERS).find((a) => a.planTest(plan)) || null;

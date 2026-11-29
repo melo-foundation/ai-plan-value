@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ADAPTERS, adapterFor, adapterForPlan, baseUrlFor, MeterShapeError, parseGlm, parseMinimax, parseBailian, parseDeeprelay, parseOllama, parseMimo, reconcileBailian, toEpochS, windowDef } from "../scripts/adapters.mjs";
+import { ADAPTERS, adapterFor, adapterForPlan, allowancePrimary, baseUrlFor, MeterShapeError, parseGlm, parseMinimax, parseBailian, parseDeeprelay, parseOllama, parseMimo, parseOpencode, planAllowance, reconcileBailian, toEpochS, windowDef } from "../scripts/adapters.mjs";
 import { MONTH_FACTORS } from "../../lib/windows.mjs";
-import { requestFor, usageFrom, parseManual, redact } from "../scripts/api-plan.mjs";
+import { requestFor, requestOf, usageFrom, parseManual, redact } from "../scripts/api-plan.mjs";
 import { promptAt, workloadHash, CYCLE } from "../workload/prompts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,7 +16,7 @@ const FX = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "meters.json")
 
 test("every adapter has an env var, a base URL, a meter mode, a dashboard and a primary window with a month factor", () => {
   const ids = Object.keys(ADAPTERS);
-  assert.deepEqual(ids.sort(), ["bailian", "deeprelay", "glm", "kimi", "mimo", "minimax", "ollama", "step"]);
+  assert.deepEqual(ids.sort(), ["bailian", "deeprelay", "glm", "kimi", "mimo", "minimax", "ollama", "opencode", "opendesign", "step"]);
   for (const ad of Object.values(ADAPTERS)) {
     assert.match(ad.env, /^[A-Z][A-Z0-9_]*_API_KEY$/, ad.id);
     assert.match(baseUrlFor(ad), /^https:\/\//, ad.id);
@@ -28,7 +28,8 @@ test("every adapter has an env var, a base URL, a meter mode, a dashboard and a 
   }
   assert.equal(ADAPTERS.kimi.meter.default, "manual");
   assert.equal(ADAPTERS.step.meter.default, "manual");
-  for (const id of ["glm", "minimax", "bailian", "deeprelay", "ollama", "mimo"]) assert.equal(ADAPTERS[id].meter.default, "auto", id);
+  assert.equal(ADAPTERS.opendesign.meter.default, "manual");
+  for (const id of ["glm", "minimax", "bailian", "deeprelay", "ollama", "mimo", "opencode"]) assert.equal(ADAPTERS[id].meter.default, "auto", id);
   assert.equal(ADAPTERS.glm.meter.endpoint, "undocumented");
 });
 
@@ -45,6 +46,10 @@ test("site plan names map to their adapter", () => {
     "Ollama Pro": "ollama",
     "Step Plan Plus (¥99)": "step",
     "MiMo Token Plan Lite (peak)": "mimo",
+    "OpenCode Go": "opencode",
+    "OpenCode Go Teams": "opencode",
+    "OpenDesign Go": "opendesign",
+    "OpenDesign Go Max": "opendesign",
   };
   for (const [plan, id] of Object.entries(cases)) assert.equal(adapterForPlan(plan)?.id, id, plan);
   assert.equal(adapterForPlan("Tencent Token Plan Lite"), null);
@@ -200,6 +205,52 @@ test("meter: MiMo credits and UTC period end", () => {
   const r = parseMimo(FX.mimo);
   assert.deepEqual(r.windows.monthly, { used: 4500000, capacity: 60000000, unit: "credits", resetsAt: Date.parse("2026-12-01T00:00:00Z") / 1000 });
   assert.throws(() => parseMimo({ object: "token_plan" }), MeterShapeError);
+});
+
+test("meter: OpenCode Go usage percent per window, rolling = 5h, ISO resets; unknown shape", () => {
+  const r = parseOpencode(FX.opencode);
+  assert.deepEqual(r.windows["5h"], { used: 12, capacity: 100, unit: "%", resetsAt: Date.parse("2026-11-29T14:00:00Z") / 1000 });
+  assert.equal(r.windows.weekly.used, 41);
+  assert.equal(r.windows.monthly.used, 100);
+  assert.throws(() => parseOpencode({ error: "x" }), MeterShapeError);
+  assert.throws(() => parseOpencode({ usage: { rolling: {} } }), MeterShapeError);
+});
+
+test("OpenCode Go and OpenDesign Go: endpoints, key variables, request headers, fees and stated $ per window and model", () => {
+  assert.equal(baseUrlFor(ADAPTERS.opencode), "https://opencode.ai/inference/go/openai/v1");
+  assert.equal(baseUrlFor(ADAPTERS.opencode, { api: "anthropic" }), "https://opencode.ai/inference/go/anthropic");
+  assert.equal(baseUrlFor(ADAPTERS.opendesign), "https://amr-link.open-design.ai/v1");
+  assert.equal(baseUrlFor(ADAPTERS.opendesign, { api: "anthropic" }), "https://amr-link.open-design.ai");
+  assert.equal(ADAPTERS.opencode.env, "OPENCODE_API_KEY");
+  assert.equal(ADAPTERS.opendesign.env, "COROUTER_API_KEY");
+  assert.equal(ADAPTERS.opencode.meter.url.default, "https://opencode.ai/inference/go/v1/usage");
+  assert.deepEqual(ADAPTERS.opencode.meter.headers("K"), { Authorization: "Bearer K" });
+  const ctx = { api: "openai", baseUrl: "https://h/v1", model: "kimi-k3", adapter: ADAPTERS.opencode, session: "s-1" };
+  const req = requestOf(ctx, "KEY", promptAt(0, "t"), 100);
+  assert.equal(req.url, "https://h/v1/chat/completions");
+  assert.equal(req.headers.authorization, "Bearer KEY");
+  assert.equal(req.headers["x-opencode-session"], "s-1");
+  assert.equal(req.headers["user-agent"], "ai-plan-value-api-plan-kit");
+  const a = requestOf({ ...ctx, api: "anthropic", baseUrl: "https://opencode.ai/inference/go/anthropic" }, "KEY", promptAt(0, "t"), 100);
+  assert.equal(a.url, "https://opencode.ai/inference/go/anthropic/v1/messages");
+  assert.equal(requestOf({ ...ctx, adapter: ADAPTERS.opendesign }, "KEY", promptAt(0, "t"), 100).headers["x-opencode-session"], undefined);
+  // OpenCode Go: monthly limit per model, 5h 20%, weekly 50%; Teams = Go + $5; the monthly window runs out first
+  assert.deepEqual(planAllowance(ADAPTERS.opencode, "OpenCode Go", "kimi-k3").usd, { "5h": 3, weekly: 7.5, monthly: 15 });
+  assert.deepEqual(planAllowance(ADAPTERS.opencode, "OpenCode Go Plus", "opencode-go/glm-5.3").usd, { "5h": 80, weekly: 200, monthly: 400 });
+  assert.deepEqual(planAllowance(ADAPTERS.opencode, "OpenCode Go Teams", "claude-haiku-5.5").usd, { "5h": 4, weekly: 10, monthly: 20 });
+  assert.equal(allowancePrimary(ADAPTERS.opencode, "OpenCode Go", "kimi-k3"), "monthly");
+  assert.equal(planAllowance(ADAPTERS.opencode, "OpenCode Go", "no-such-model"), null);
+  // OpenDesign Go: min(card $, 1× pool ÷ multiplier); weekly ties monthly (× 4) and is the smaller pool
+  assert.deepEqual(planAllowance(ADAPTERS.opendesign, "OpenDesign Go", "glm-5.3-flash").usd, { "5h": 5, weekly: 15, monthly: 60 });
+  assert.deepEqual(planAllowance(ADAPTERS.opendesign, "OpenDesign Go", "deepseek-v4.1-flash").usd, { "5h": 10, weekly: 30, monthly: 120 });
+  assert.deepEqual(planAllowance(ADAPTERS.opendesign, "OpenDesign Go", "deepseek-v4.1-flash-eco").usd, { "5h": 18, weekly: 55, monthly: 220 });
+  assert.deepEqual(planAllowance(ADAPTERS.opendesign, "OpenDesign Go", "gpt-6-luna").usd, { "5h": 1.25, weekly: 3.75, monthly: 15 });
+  assert.deepEqual(planAllowance(ADAPTERS.opendesign, "OpenDesign Go Pro", "deepseek-v4.1-flash-eco").usd, { weekly: 90, monthly: 660 });
+  assert.equal(allowancePrimary(ADAPTERS.opendesign, "OpenDesign Go", "glm-5.3-flash"), "weekly");
+  for (const [plan, usd, first] of [["OpenDesign Go", 10, 8], ["OpenDesign Go Plus", 20, 16], ["OpenDesign Go Pro", 100, 80], ["OpenDesign Go Max", 200, 160]]) {
+    const r = ADAPTERS.opendesign.planTable.find((x) => x.plan === plan);
+    assert.ok(r.notOnSite && r.usd === usd && r.firstMonthUsd === first && /^https:\/\//.test(r.source), plan);
+  }
 });
 
 test("toEpochS reads ms, s, ISO and space-separated UTC", () => {

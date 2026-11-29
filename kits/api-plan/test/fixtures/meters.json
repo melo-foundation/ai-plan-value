@@ -1,5 +1,5 @@
 {
-  "_about": "Meter responses in their recorded shapes. Sources: glm = zai-org/zai-coding-plugins query-usage.mjs + CodexBar Plugins/zai.js; minimax = CodexBar MiniMaxModelRemains.swift; bailian = CodexBar OneConsoleTokenPlanSnapshot.swift; deeprelay = deeprelay.ai/docs/cli/deeprelay_billing_subscription; ollama = docs.ollama.com/api/balance; mimo = mimo.mi.com/docs/en-US/api/asset/credits-get. Values are made up.",
+  "_about": "Meter responses in their recorded shapes. Sources: glm = zai-org/zai-coding-plugins query-usage.mjs + CodexBar Plugins/zai.js; minimax = CodexBar MiniMaxModelRemains.swift; bailian = CodexBar OneConsoleTokenPlanSnapshot.swift; deeprelay = deeprelay.ai/docs/cli/deeprelay_billing_subscription; ollama = docs.ollama.com/api/balance; mimo = mimo.mi.com/docs/en-US/api/asset/credits-get; opencode = opencode.ai/docs/go. Values are made up.",
   "glm": {
     "code": 200,
     "msg": "Operation successful",
@@ -93,5 +93,12 @@
     "quota": { "total_credits": 60000000, "used_credits": 4500000, "remaining_credits": 55500000 },
     "auto_renew": true,
     "claw_enabled": false
+  },
+  "opencode": {
+    "usage": {
+      "rolling": { "status": "ok", "percent": 12, "resetsAt": "2026-11-29T14:00:00Z" },
+      "weekly": { "status": "ok", "percent": 41, "resetsAt": "2026-11-30T00:00:00Z" },
+      "monthly": { "status": "rate-limited", "percent": 100, "resetsAt": "2026-12-15T09:00:00Z" }
+    }
   }
 }
