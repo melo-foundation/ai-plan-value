@@ -1,0 +1,276 @@
+{
+  "source": "AI Plan Value public/data/combined.json, entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
+  "asOf": "2026-11-28",
+  "fetchedAt": "2026-11-28T15:33:21.580Z",
+  "siteGeneratedAt": "2026-11-28T15:33:21.580Z",
+  "unit": "USD per 1M tokens",
+  "convention": "input_tokens includes cached_input_tokens (priced at cachedInput); uncached = input − cached (priced at input); output_tokens includes reasoning (priced at output)",
+  "models": {
+    "gpt-6.2-sol": {
+      "input": 2,
+      "cachedInput": 0.1,
+      "output": 10,
+      "asOf": "2026-11-28",
+      "baseModelId": "gpt-6-2-sol"
+    },
+    "gpt-6.1-sol": {
+      "input": 2,
+      "cachedInput": 0.1,
+      "output": 10,
+      "asOf": "2026-11-28",
+      "baseModelId": "gpt-6-1-sol"
+    },
+    "gpt-6.2-astra": {
+      "input": 8,
+      "cachedInput": 0.4,
+      "output": 40,
+      "asOf": "2026-11-28",
+      "baseModelId": "gpt-6-2-astra"
+    },
+    "gpt-6-astra": {
+      "input": 10,
+      "cachedInput": 1,
+      "output": 50,
+      "asOf": "2026-11-28",
+      "baseModelId": "gpt-6-astra"
+    }
+  },
+  "site": {
+    "gpt-6.2-sol": {
+      "id": "priors-repo::chatgpt-plus::gpt-6-2-sol",
+      "subsidy": 9.712,
+      "basis": "upstream",
+      "origin": "priors-repo",
+      "chain": [
+        "Priors medium, 2026-11-27"
+      ],
+      "siteValue": {
+        "id": "own-measurement::chatgpt-plus::gpt-6-2-sol",
+        "subsidy": 13.2188
+      }
+    },
+    "gpt-6.1-sol": {
+      "id": "chatgpt_plus::gpt-6.1-sol",
+      "subsidy": 14.9326,
+      "level": "high",
+      "sigma": 0.1,
+      "dataDate": "2026-11-09",
+      "chain": [
+        "2 accounts, 31 pp, 2026-11-09"
+      ],
+      "basis": "site"
+    },
+    "gpt-6.2-astra": {
+      "id": "priors-repo::chatgpt-plus::gpt-6-2-astra",
+      "subsidy": 7.656,
+      "level": "medium",
+      "sigma": 0.22,
+      "dataDate": "2026-11-27",
+      "chain": [
+        "Priors medium, 2026-11-27"
+      ],
+      "basis": "site"
+    },
+    "gpt-6-astra": {
+      "id": "chatgpt_plus::gpt-6-astra",
+      "subsidy": 11.6865,
+      "level": "medium",
+      "sigma": 0.2062,
+      "dataDate": "2026-09-11",
+      "chain": [
+        "2 accounts, 26 pp, 2026-09-11"
+      ],
+      "basis": "site"
+    },
+    "definition": "subsidyMultiple = monthlyTokens × listBlendedUsdPerMtok ÷ priceUsd; Fei2411 monthly = weekly pool × 4"
+  },
+  "sites": {
+    "ChatGPT Plus": {
+      "gpt-6.2-sol": {
+        "id": "priors-repo::chatgpt-plus::gpt-6-2-sol",
+        "subsidy": 9.712,
+        "basis": "upstream",
+        "origin": "priors-repo",
+        "chain": [
+          "Priors medium, 2026-11-27"
+        ],
+        "siteValue": {
+          "id": "own-measurement::chatgpt-plus::gpt-6-2-sol",
+          "subsidy": 13.2188
+        }
+      },
+      "gpt-6.1-sol": {
+        "id": "chatgpt_plus::gpt-6.1-sol",
+        "subsidy": 14.9326,
+        "level": "high",
+        "sigma": 0.1,
+        "dataDate": "2026-11-09",
+        "chain": [
+          "2 accounts, 31 pp, 2026-11-09"
+        ],
+        "basis": "site"
+      },
+      "gpt-6.2-astra": {
+        "id": "priors-repo::chatgpt-plus::gpt-6-2-astra",
+        "subsidy": 7.656,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-27",
+        "chain": [
+          "Priors medium, 2026-11-27"
+        ],
+        "basis": "site"
+      },
+      "gpt-6-astra": {
+        "id": "chatgpt_plus::gpt-6-astra",
+        "subsidy": 11.6865,
+        "level": "medium",
+        "sigma": 0.2062,
+        "dataDate": "2026-09-11",
+        "chain": [
+          "2 accounts, 26 pp, 2026-09-11"
+        ],
+        "basis": "site"
+      }
+    },
+    "ChatGPT Pro 10x": {
+      "gpt-6.2-sol": {
+        "id": "priors-repo::chatgpt-pro-10x::gpt-6-2-sol",
+        "subsidy": 19.424,
+        "level": "high",
+        "sigma": 0.1,
+        "dataDate": "2026-11-27",
+        "chain": [
+          "Priors high, 2026-11-27"
+        ],
+        "basis": "site"
+      },
+      "gpt-6.1-sol": {
+        "id": "priors-repo::chatgpt-pro-10x::gpt-6-1-sol",
+        "subsidy": 29.8652,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-09",
+        "chain": [
+          "Priors medium, 2026-11-09"
+        ],
+        "basis": "site"
+      },
+      "gpt-6.2-astra": {
+        "id": "priors-repo::chatgpt-pro-10x::gpt-6-2-astra",
+        "subsidy": 15.312,
+        "level": "high",
+        "sigma": 0.1,
+        "dataDate": "2026-11-27",
+        "chain": [
+          "Priors high, 2026-11-27"
+        ],
+        "basis": "site"
+      },
+      "gpt-6-astra": {
+        "id": "chatgpt_pro_10x::gpt-6-astra",
+        "subsidy": 26.754,
+        "level": "low",
+        "sigma": 0.4,
+        "dataDate": "2026-07-30~2026-10-30",
+        "chain": [
+          "GPT 5.6 Sol tokens × 0.295 (price ratio)",
+          "GPT 5.6 Sol Pro 10x: derived (official plan ratio)"
+        ],
+        "basis": "site"
+      }
+    },
+    "ChatGPT Pro 20x": {
+      "gpt-6.2-sol": {
+        "id": "priors-repo::chatgpt-pro-20x::gpt-6-2-sol",
+        "subsidy": 19.424,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-27",
+        "chain": [
+          "Priors medium, 2026-11-27"
+        ],
+        "basis": "site"
+      },
+      "gpt-6.1-sol": {
+        "id": "priors-repo::chatgpt-pro-20x::gpt-6-1-sol",
+        "subsidy": 29.8652,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-09",
+        "chain": [
+          "Priors medium, 2026-11-09"
+        ],
+        "basis": "site"
+      },
+      "gpt-6.2-astra": {
+        "id": "priors-repo::chatgpt-pro-20x::gpt-6-2-astra",
+        "subsidy": 15.312,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-27",
+        "chain": [
+          "Priors medium, 2026-11-27"
+        ],
+        "basis": "site"
+      },
+      "gpt-6-astra": {
+        "id": "chatgpt_pro_20x::gpt-6-astra",
+        "subsidy": 28.0182,
+        "level": "low",
+        "sigma": 0.4848,
+        "dataDate": "2026-09-07~2026-09-21",
+        "chain": [
+          "1 screenshot, 2026-09-21"
+        ],
+        "basis": "site"
+      }
+    },
+    "ChatGPT Pro 500": {
+      "gpt-6.2-sol": {
+        "id": "priors-repo::chatgpt-pro-500::gpt-6-2-sol",
+        "subsidy": 19.424,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-27",
+        "chain": [
+          "Priors medium, 2026-11-27"
+        ],
+        "basis": "site"
+      },
+      "gpt-6.1-sol": {
+        "id": "priors-repo::chatgpt-pro-500::gpt-6-1-sol",
+        "subsidy": 29.8652,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-09",
+        "chain": [
+          "Priors medium, 2026-11-09"
+        ],
+        "basis": "site"
+      },
+      "gpt-6.2-astra": {
+        "id": "priors-repo::chatgpt-pro-500::gpt-6-2-astra",
+        "subsidy": 15.312,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-11-27",
+        "chain": [
+          "Priors medium, 2026-11-27"
+        ],
+        "basis": "site"
+      },
+      "gpt-6-astra": {
+        "id": "priors-repo::chatgpt-pro-500::gpt-6-astra",
+        "subsidy": 23.373,
+        "level": "medium",
+        "sigma": 0.22,
+        "dataDate": "2026-09-07~2026-09-21",
+        "chain": [
+          "Priors medium, 2026-09-21"
+        ],
+        "basis": "site"
+      }
+    }
+  }
+}

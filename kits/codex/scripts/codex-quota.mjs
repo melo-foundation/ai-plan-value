@@ -51,7 +51,10 @@ const SCRATCH = process.env.CODEX_QUOTA_SCRATCH ? path.resolve(process.env.CODEX
 const LOCAL_DIR = path.join(KIT_DIR, "results");
 const RUNS_DIR = SCRATCH ? path.join(SCRATCH, "runs") : path.join(LOCAL_DIR, "runs");
 const RESULTS_DIR = SCRATCH ? path.join(SCRATCH, "results") : LOCAL_DIR;
-const PRICES_PATH = path.join(KIT_DIR, "prices.json");
+// Tests (CODEX_QUOTA_SCRATCH set) read test/fixtures/prices.json, so live price updates never change test outcomes; CODEX_QUOTA_PRICES overrides.
+const TEST_PRICES = path.join(KIT_DIR, "test", "fixtures", "prices.json");
+const PRICES_PATH =
+  process.env.CODEX_QUOTA_PRICES || (process.env.CODEX_QUOTA_SCRATCH && fs.existsSync(TEST_PRICES) ? TEST_PRICES : path.join(KIT_DIR, "prices.json"));
 const WORK_BASE = SCRATCH ? path.join(SCRATCH, "work") : path.join(os.homedir(), ".cache", "codex-quota-runs");
 const SESSIONS_DIR = path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "sessions");
 export const DEFAULT_MODEL = "gpt-6.2-sol";
