@@ -15,6 +15,8 @@ export function assertReport(report, { secrets = [], numbers = [], root = null }
   assert.match(report.date, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(["linux", "macos", "windows", "other"].includes(report.os));
   assert.ok(report.kitCommit === null || /^[0-9a-f]{4,40}$/.test(report.kitCommit));
+  // a branch download has no commit: the kit version is always there
+  assert.match(String(report.kitVersion), /^\d+\.\d+\.\d+$/, "no kitVersion in the report");
   for (const s of report.steps) {
     assert.ok(STATUSES.includes(s.status), JSON.stringify(s));
     assert.equal(typeof s.reason, "string");

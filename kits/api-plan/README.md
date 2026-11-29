@@ -7,7 +7,11 @@ Run the smoke check first; it uses one short prompt and one follow-up call and g
     export ZAI_API_KEY=<your key>
     node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3
 
-Use your provider's `--provider`, key variable and `--model` from the table below. On a manual meter, type the dashboard value at each `used:` prompt (two). Open the link it prints and press Create. The report is `kits/api-plan/results/smoke-<provider>-<date>.json`.
+Use your provider's `--provider`, key variable and `--model` from the table below. On a manual meter, type the dashboard value at each `used:` prompt (two). Open the link it prints and press Create. The report is `kits/api-plan/results/smoke-<provider>-<date>.json`. The smoke check makes API calls only and writes no work folder.
+
+Full measurement: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)), then send its result file. [Token weights](#token-weights) are optional and not part of it.
+
+Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glossary](../README.md#glossary).
 
 ## Requirements
 
@@ -16,7 +20,13 @@ Use your provider's `--provider`, key variable and `--model` from the table belo
 - Automatic Bailian runs: the `bl` CLI, logged in with `bl auth login` on the account that holds the plan.
 - Automatic DeepRelay runs: the `deeprelay` CLI, logged in on the account that holds the plan.
 - The primary window below 80% used at the start.
-- No other tool or device using the same plan until the run ends.
+
+## Where to run
+
+- Until the run ends, nothing else may use the plan or its key: no other tool, IDE, agent or device.
+- An AI tool on another subscription (e.g. Claude Code on a Claude plan) may run every command.
+- An AI tool that runs on this plan or key must not run `smoke` or `run`: it gives you the commands to run in a separate terminal.
+- `plans`, `estimate`, `analyse`, `weights` and `--dry-run` use no quota and may run anywhere.
 
 ## Providers
 
@@ -33,7 +43,7 @@ Use your provider's `--provider`, key variable and `--model` from the table belo
 | `opencode` | OpenCode Go, Go Plus, Go Teams | `OPENCODE_API_KEY` | automatic | `GET opencode.ai/inference/go/v1/usage` (documented) | https://opencode.ai/console/go | Untested |
 | `opendesign` | OpenDesign Go, Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
 
-Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at 10% of the limit on a whole-% meter (5% when the readings show decimals); at the cap it finishes a cycle that ends within +1%. Time: unknown until the first real run. Per-plan figures at the 5% cap (API $, calls, time):
+Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at 10% of the limit on a whole-% meter (5% when the readings show decimals); at the cap it finishes a cycle that ends within +1%. No real run yet; per-plan estimates at the 5% cap (API $, calls, time; double them at the 10% cap):
 
     node kits/api-plan/scripts/api-plan.mjs estimate
 
@@ -85,40 +95,44 @@ Or paste this into an AI coding tool:
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
-Plan: <plan name, e.g. GLM Coding Pro>
-Tool on that plan: <e.g. an API key>
+Plan: <plan name, e.g. ChatGPT Plus>
+Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/api-plan/README.md and follow it exactly. Do not edit the kit's files.
-3. Run the smoke check for my plan: one short prompt, one tiny tool task and a second meter reading; it takes a little longer and uses a few cents of quota. When it asks for a meter reading, ask me; it may ask twice. If a step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and do not start a full run until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the smoke check for my plan; it uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses` and show me its report link.
 Never print, log or store my keys.
 ```
 
-Set the key variable for your provider:
+Required: set the key variable for your provider:
 
     export ZAI_API_KEY=<your key>
 
-List the plan names your provider takes:
+Required: list the plan names your provider takes:
 
     node kits/api-plan/scripts/api-plan.mjs plans --provider glm
 
-Check the setup; it must end with `ok`:
+Required: check the setup; it must end with `ok`:
 
     node kits/api-plan/scripts/api-plan.mjs check --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)"
 
-Run the kit's tests:
+Optional: run the kit's tests (about 2 min, no quota):
 
     node --test kits/api-plan/test/*.test.mjs
 
-Print the request without spending quota:
+Optional: print the request without spending quota:
 
     node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --dry-run
 
 ## 2. Run
 
 Close every other tool, IDE, agent and device that uses the same plan until the run ends.
+
+Before the run, read the plan window's reset time (automatic meters: the `meter reading … (resets …)` line of `check`; manual meters: the dashboard) and your plan's `Time` from `estimate` (double it on a whole-% meter). Start only if the reset is further away than that time.
 
 Automatic meter:
 
@@ -178,7 +192,7 @@ Each run writes `kits/api-plan/results/<tag>.json` and prints a summary. To anal
 
 ## Token weights
 
-Measures the meter's weight for uncached input, cached input, cache writes, visible output and reasoning, each relative to its API price (uncached input = 1), per provider and model, on every window the meter reports.
+Optional; not part of the full measurement. Measures the meter's weight for uncached input, cached input, cache writes, visible output and reasoning, each relative to its API price (uncached input = 1), per provider and model, on every window the meter reports.
 
 Requirements: an automatic meter (not `kimi`, `step`, `opendesign` or `--manual`). Reasoning gets its own weight on OpenAI-style APIs only (`completion_tokens_details.reasoning_tokens`); on `--api anthropic` and `ollama` thinking counts as output.
 
@@ -202,7 +216,7 @@ On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is 
 
 Each arm stops at +8% of the plan window on a whole-% meter, +3% on a decimal one (+1% to finish a cycle), cap only. `--max-pct N` sets the points; `--window` picks the window. Four arms use 32% on whole-% meters, 12% otherwise; five arms 40% and 15%.
 
-One set is the arms run one after another on one account (`--set <id>`, default today's date). One set is required; a second is optional: run the arms again with new tags and another `--set`, then list every run in `weights`. To pool result files from several accounts or contributors:
+One set is the arms run one after another on one account (`--set <id>`, default today's date). `weights` needs one set; a second is optional: run the arms again with new tags and another `--set`, then list every run in `weights`. To pool result files from several accounts or contributors:
 
     node kits/api-plan/scripts/api-plan.mjs weights --pool weights-a.json,weights-b.json
 

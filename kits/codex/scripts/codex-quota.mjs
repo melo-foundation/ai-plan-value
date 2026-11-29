@@ -41,7 +41,7 @@ import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT,
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-const KIT_VERSION = "1.3.0";
+const KIT_VERSION = "1.4.0";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
 const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
@@ -345,6 +345,13 @@ function cmdCheck(a) {
   const wk = last?.rate?.windows?.weekly?.pct;
   const need = 2 * DEFAULT_MAX_PCT_WHOLE;
   if (wk != null && wk + need > DEFAULT_CEILING_PCT) warn.push(`weekly at ${wk}%: A + B use up to ${need} pp; start below ${DEFAULT_CEILING_PCT - need}%`);
+  // the README's reset step reads this line: a run that crosses the weekly reset is unusable
+  const resetS = last?.rate?.windows?.weekly?.resetsAt;
+  if (resetS) {
+    const left = resetS * 1000 - Date.now();
+    const h = Math.floor(left / 3600000);
+    log(left > 0 ? `weekly reset ${new Date(resetS * 1000).toLocaleString()} · in ${h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h ${Math.floor((left % 3600000) / 60000)} min`}` : "weekly reset passed since the last reading: run smoke for a fresh one");
+  }
   if (p) for (const [id, m] of Object.entries(p.models)) log(`prices ${id} $${m.input} / $${m.cachedInput} / $${m.output} per 1M (input / cached / output), as of ${m.asOf ?? p.asOf}`);
   else log("prices missing");
   if (!p) warn.push("prices.json missing");
@@ -1139,7 +1146,7 @@ async function cmdSmoke(a) {
   }
   if (base) fs.rmSync(base, { recursive: true, force: true });
 
-  const report = Smoke.buildReport({ kit: "codex", kitDir: KIT_DIR, adapter: "codex", toolVersion: v ? `codex-cli ${v}` : null, plan: planId, model, steps: S.steps, fields, critical: ["binary", "prompt"], clean });
+  const report = Smoke.buildReport({ kit: "codex", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: "codex", toolVersion: v ? `codex-cli ${v}` : null, plan: planId, model, steps: S.steps, fields, critical: ["binary", "prompt"], clean });
   const file = Smoke.writeReport(RESULTS_DIR, report);
   Smoke.printReport(report, file, log);
   if (report.result === "fails") process.exitCode = 1;
@@ -1150,7 +1157,11 @@ async function cmdSmoke(a) {
 // misses
 // ---------------------------------------------------------------------------------------------
 
-/** Task folders of the kit's own runs: the work folder and every run manifest's root. */
+/**
+ * Task folders of the kit's own runs: the work folder (runs, smoke's smoke-* folders, api-check's
+ * temp home) and every run manifest's root, each also by its real path (Codex may record the cwd
+ * of a symlinked ~/.cache resolved).
+ */
 function kitRoots() {
   const roots = [WORK_BASE];
   if (fs.existsSync(RUNS_DIR)) {
@@ -1163,7 +1174,14 @@ function kitRoots() {
       }
     }
   }
-  return [...new Set(roots)];
+  const real = (p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  return [...new Set([...roots, ...roots.map(real).filter(Boolean)])];
 }
 
 /**
@@ -1199,6 +1217,8 @@ function cmdMisses(a) {
   log(`\nwrote ${file}`);
   if (!report.overall.turns) log("no Codex turns with turn ids in this period: nothing to send");
   else {
+    const low = MS.lowSampleLine(report);
+    if (low) log(`\n${low}`);
     const { url, attach } = MS.missesIssueUrl(report);
     log(attach ? `\nOpen this link and attach ${path.basename(file)} (too long to fill in):` : "\nSend the report: open this link and press Create.");
     log(url);

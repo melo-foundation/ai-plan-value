@@ -618,7 +618,7 @@ async function cmdSmoke(a) {
   }
   if (lineReader) lineReader.close();
 
-  const report = Smoke.buildReport({ kit: "api-plan", kitDir: KIT_DIR, adapter: ad.id, toolVersion, plan: typeof a.plan === "string" ? a.plan : null, model: ctx.model, steps: S.steps, fields, critical: ["key", "prompt"], clean, secrets: [...SECRETS] });
+  const report = Smoke.buildReport({ kit: "api-plan", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion, plan: typeof a.plan === "string" ? a.plan : null, model: ctx.model, steps: S.steps, fields, critical: ["key", "prompt"], clean, secrets: [...SECRETS] });
   const file = Smoke.writeReport(RESULTS_DIR, report);
   Smoke.printReport(report, file, log);
   if (report.result === "fails") process.exitCode = 1;

@@ -6,12 +6,16 @@ Run the smoke check first; it uses one short prompt and one tiny tool task and g
 
     node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok"
 
-Use the `--harness`, `--plan` and required inputs from your tool's page. When asked, type the meter reading as in [Manual readings](#manual-readings); it asks again after the tool task. Open the link it prints and press Create. The report is `kits/harness/results/smoke-<harness>-<date>.json`.
+Use the `--harness`, `--plan` and required inputs from your tool's page. When asked, type the meter reading as in [Manual readings](#manual-readings); it asks again after the tool task. Open the link it prints and press Create. The report is `kits/harness/results/smoke-<harness>-<date>.json`. Its work folder is `~/.cache/harness-quota-runs/smoke-<random>/`, removed when the smoke check ends.
 
 | `smoke` option | Values | Default |
 |---|---|---|
 | `--manual` | on / off | off: the automatic meter where the harness has one |
 | `--task-timeout-min` | minutes | 10 |
+
+Full measurement: one arm A run (the default) with the command from your tool's page ([2. Run](#2-run)), then send its result file. `--arm B` is optional.
+
+Terms (pp, arm, cycle, tick, whole-% meter, `low_precision`): [glossary](../README.md#glossary).
 
 ## Tools
 
@@ -35,8 +39,14 @@ Use the `--harness`, `--plan` and required inputs from your tool's page. When as
 - A plan from your tool's page.
 - Node.js 20 or newer.
 - The harness installed and logged in with that plan's account.
-- A plain terminal, not one inside Claude Code, Codex or an IDE agent.
 - Meter below 80% at the start.
+
+## Where to run
+
+- Run `check`, `smoke` and `run` where no other copy of the harness runs: on Linux `smoke` and `run` stop with `close these first` while one does and `check` warns `close the processes listed above`; on macOS and Windows close it yourself.
+- Until the run ends, nothing else may use the plan's account: no other session of the harness, no other tool, no other device. Your tool's page lists the rest.
+- An AI tool on another subscription (e.g. Claude Code on a Claude plan) may run every command; on a typed-in meter it must type each reading into the running command.
+- `plans`, `analyse` and `--dry-run` use no quota and may run anywhere.
 
 ## 1. Set up
 
@@ -63,38 +73,42 @@ Or paste this into an AI coding tool:
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
-Plan: <plan name, e.g. SuperGrok>
-Tool on that plan: <e.g. Grok Build>
+Plan: <plan name, e.g. ChatGPT Plus>
+Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/harness/README.md and the page for my tool linked from its Tools table, and follow them exactly. Do not edit the kit's files.
-3. Run the smoke check for my plan: one short prompt, one tiny tool task and a second meter reading; it takes a little longer and uses a few cents of quota. When it asks for a meter reading, ask me; it may ask twice. If a step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and do not start a full run until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the smoke check for my plan; it uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses` and show me its report link.
 Never print, log or store my keys.
 ```
 
-Check the setup; it must end with `ok`:
+Required: check the setup; it must end with `ok`:
 
     node kits/harness/scripts/harness-quota.mjs check --harness antigravity --plan "Google AI Pro"
 
-Add `--auto-meter` to `check` to test the automatic meter (Antigravity CLI: on by default); it makes no model call.
+Optional: add `--auto-meter` to `check` to test the automatic meter (Antigravity CLI: on by default); it makes no model call.
 
-Run the kit's tests:
+Optional: run the kit's tests (about 1.5 min, no quota):
 
     node --test kits/harness/test/*.test.mjs
 
-Print the commands without spending quota:
+Optional: print the commands without spending quota:
 
     node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro" --dry-run
 
-List the plans with fee and site multiple:
+Optional: list the plans with fee and site multiple:
 
     node kits/harness/scripts/harness-quota.mjs plans --harness grok
 
 ## 2. Run
 
 Close every other session of the harness and every other tool on the same account until the run ends. Your tool's page lists the rest.
+
+Before the run, read the meter window's reset time (automatic meters: the `meter reading … · resets …` line of `check --auto-meter`; typed-in meters: the usage page your tool's page names). The run time is unknown until the first real run: start right after a reset, or with at least a day left on a weekly or monthly window. A run that crosses the reset ends with `window_reset`; rerun it.
 
 Run the command from your tool's page, with a tag:
 

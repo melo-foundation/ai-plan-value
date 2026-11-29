@@ -41,11 +41,26 @@ export const RESULTS = ["works", "partly", "fails"];
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
-/** Short commit of the checkout holding `dir`, or null outside git. */
+/** Top folder of a GitHub archive of one commit: ai-plan-value-<sha>. */
+const ARCHIVE_DIR_RE = /^ai-plan-value-([0-9a-f]{7,40})$/;
+
+/**
+ * Short commit of the kit's checkout. In a git checkout: HEAD, but only when the checkout is this
+ * repo (a tarball extracted inside some other repo must not report that repo's HEAD). Outside git:
+ * the commit in an archive's top folder name (ai-plan-value-<sha>, a download of one commit). A
+ * download of a branch (ai-plan-value-main) carries no commit: null; the report's kitVersion
+ * still says which kit ran.
+ */
 export function kitCommit(dir) {
-  const r = spawnSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
-  const s = r.status === 0 ? r.stdout.trim() : "";
-  return /^[0-9a-f]{4,40}$/.test(s) ? s : null;
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel", "--short", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
+  if (r.status === 0) {
+    const [top, s] = r.stdout.trim().split("\n").map((x) => x.trim());
+    if (top && fs.existsSync(path.join(top, "kits", "lib", "smoke.mjs")) && /^[0-9a-f]{4,40}$/.test(s || "")) return s;
+  }
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, "kits", "lib", "smoke.mjs"))) return path.basename(d).match(ARCHIVE_DIR_RE)?.[1].slice(0, 12) ?? null;
+    if (path.dirname(d) === d) return null;
+  }
 }
 
 export function osFamily(platform = process.platform) {
@@ -222,10 +237,11 @@ export function guard(obj, { secrets = [], home = os.homedir() } = {}) {
  * The report. `steps` from stepList(); `fields` { usage: [...], meter: [...] } names only.
  * `critical` step ids decide "fails"; `secrets` are strings that must not appear (keys).
  */
-export function buildReport({ kit, kitDir, adapter, toolVersion = null, plan = null, model = null, steps, fields = {}, flags = [], critical = [], clean, secrets = [] }) {
+export function buildReport({ kit, kitDir, kitVersion = null, adapter, toolVersion = null, plan = null, model = null, steps, fields = {}, flags = [], critical = [], clean, secrets = [] }) {
   const r = {
     schema: SMOKE_SCHEMA,
     kit,
+    kitVersion: kitVersion && /^\d+\.\d+\.\d+$/.test(kitVersion) ? kitVersion : null,
     kitCommit: kitCommit(kitDir),
     date: today(),
     adapter,
@@ -272,7 +288,9 @@ export function issueUrl(r, { limit = URL_LIMIT } = {}) {
 
 /** Summary lines, the report file and the issue link. */
 export function printReport(report, file, log = console.log) {
-  log(`\nsmoke · ${report.kit} · ${report.adapter}${report.plan ? ` · ${report.plan}` : ""}${report.model ? ` · ${report.model}` : ""} · ${report.result}`);
+  // the Codex kit's adapter is "codex": one name, not "codex · codex"
+  const who = report.adapter && report.adapter !== report.kit ? `${report.kit} · ${report.adapter}` : report.kit;
+  log(`\nsmoke · ${who}${report.plan ? ` · ${report.plan}` : ""}${report.model ? ` · ${report.model}` : ""} · ${report.result}`);
   for (const s of report.steps) log(`  ${s.status.padEnd(8)} ${s.id.padEnd(12)} ${s.reason}`);
   if (report.fields.usage.length) log(`  usage fields  ${report.fields.usage.join(", ")}`);
   if (report.fields.meter.length) log(`  meter fields  ${report.fields.meter.join(", ")}`);

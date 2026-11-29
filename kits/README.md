@@ -28,28 +28,32 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/README.md, pick the kit for my plan from its table, then read the page it links (a harness tool page: also kits/harness/README.md) and follow it exactly. Do not edit the kit's files.
-3. Run the smoke check for my plan: one short prompt, one tiny tool task and a second meter reading; it takes a little longer and uses a few cents of quota. When it asks for a meter reading, ask me; it may ask twice. If a step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and do not start a full run until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the smoke check for my plan; it uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses` and show me its report link.
 Never print, log or store my keys.
 ```
 
 Run the smoke check first; it uses one short prompt and one tiny tool task (the API plan kit: one follow-up call) and gives a report to send:
 
-    node kits/codex/scripts/codex-quota.mjs smoke --plan plus
-    node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok"
-    node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3
-    node kits/claude-code/scripts/quota-probe.mjs probe --ping
+| Kit | Smoke check | Report |
+|---|---|---|
+| Codex | `node kits/codex/scripts/codex-quota.mjs smoke --plan plus` | `kits/codex/results/smoke-codex-<date>.json` |
+| Harness | `node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok"` | `kits/harness/results/smoke-<harness>-<date>.json` |
+| API plan | `node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3` | `kits/api-plan/results/smoke-<provider>-<date>.json` |
+| Claude Code | `node kits/claude-code/scripts/quota-probe.mjs probe --ping` | none: it prints the meters it read |
 
-Open the link it prints and press Create. If it says the link is too long, open a [Kit check](https://github.com/melo-foundation/ai-plan-value/issues/new?template=kit-check.yml) issue and attach `kits/<kit>/results/smoke-<harness>-<date>.json`.
+Open the link it prints and press Create. If it says the link is too long, open a [Kit check](https://github.com/melo-foundation/ai-plan-value/issues/new?template=kit-check.yml) issue and attach the report file from the table.
 
-The last line is the Claude Code check: it prints the meters it read; send them in a Kit check issue.
+Claude Code: send the meters `probe --ping` prints in a [Kit check](https://github.com/melo-foundation/ai-plan-value/issues/new?template=kit-check.yml) issue.
 
 [Most needed](NEEDED.md): plans ranked by need for a measurement, with the model to measure first.
 
 [Methods](METHODS.md): where each plan's usage meter is and how a kit reads it.
 
-Every kit stops at ±10% precision over whole task cycles, or at 10% of the plan's limit (5% on meters that show decimals).
+Every kit stops at ±10% precision over whole task [cycles](#glossary), or at 10% of the plan's limit (5% on meters that show decimals).
 
 | Plans | Tool | Usage reading | Status |
 |---|---|---|---|
@@ -68,7 +72,7 @@ Every kit stops at ±10% precision over whole task cycles, or at 10% of the plan
 
 ¹ `--auto-meter` reads it automatically through an unofficial route.
 
-Codex users: run `node kits/codex/scripts/codex-quota.mjs misses` (no quota) and send the [cache miss share](codex/README.md#cache-misses) of your own work.
+Codex users: run `node kits/codex/scripts/codex-quota.mjs misses` (no quota) and send the [cache miss share](codex/README.md#cache-misses) of your own work once it counts 100 or more turns with follow-up calls.
 
 Wanted: an OpenAI API key holder to run the [API billing check](codex/README.md#api-billing-check-needs-api-credit-about-030) (about $0.30 of API credit).
 
@@ -77,3 +81,29 @@ Usage reading: automatic means the kit reads the meter itself; typed in means yo
 Published results: [data/quota-measurements/](../data/quota-measurements/).
 
 Send results by opening a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue with the result file attached.
+
+## Glossary
+
+**Percentage point (pp).** A percentage point is one unit of a usage meter that counts in percent, so a meter that goes from 22% to 23% has moved 1 pp. The kits report the API dollars behind each pp.
+
+**Smoke check.** The smoke check is a short test of the kit on your plan: one short prompt, then one tiny tool task (the API plan kit: one follow-up call) and a second meter reading. It uses a few cents of quota and tells you whether a full measurement will work.
+
+**Full measurement.** The full measurement is the set of runs a kit page names on its "Full measurement" line, and the result you send comes from it. Anything else on the page, such as token weights, is optional.
+
+**Arm.** An arm is one kind of workload, run on its own under its own tag. The Codex and harness kits have arm A (coding tasks) and arm B (prompts that reuse little cache), and the token-weight arms (`cache`, `input`, `output`, `reasoning`, `write`) each load mostly one kind of token.
+
+**Set.** A set is the token-weight arms run one after another on one account. A token-weight fit needs one set, and a second set from the same or another account makes it more precise.
+
+**Cycle.** A cycle is one pass through an arm's fixed list of tasks or calls: 20 tasks in arm A, 1 task in arm B, 24 calls in the API plan kit. The kits count whole cycles only, so every task in the list weighs the same in the result.
+
+**Tick.** A tick is a moment when the meter's shown value goes up by one step, for example from 22% to 23% on a whole-% meter. A measurement starts at the first tick and stops at a later tick, so the usage between the two is known to the meter's step.
+
+**Whole-% meter.** A whole-% meter shows usage in whole percent only (22%, 23%) with no decimals. On a whole-% meter the kits stop at 10% of the limit; on a meter that shows decimals they stop at 5%.
+
+**Typed-in meter.** A typed-in meter is one the kit cannot read by itself. You open the plan's usage page when the kit asks and type the number you see.
+
+**Holdout.** A holdout is a run that is kept out of a fit and used to test it. The fitted weights predict how far the holdout moved the meter, and the kit compares that prediction with the movement the meter showed.
+
+**Within-turn miss.** A turn is one prompt and every model call the agent makes to answer it. Each follow-up call in a turn sends the conversation so far again, and the part of that resent text the provider reports as not cached is a within-turn miss; the kits price it at the uncached input rate.
+
+**`low_precision`.** `low_precision` is a flag on a result whose run stopped at the cap before its estimate reached ±10%. The result is still valid and should be sent as it is; its interval is just wider.

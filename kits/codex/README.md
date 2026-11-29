@@ -6,7 +6,11 @@ Run the smoke check first; it uses one short prompt and one tiny tool task and g
 
     node kits/codex/scripts/codex-quota.mjs smoke --plan plus
 
-On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. Open the link it prints and press Create. The report is `kits/codex/results/smoke-codex-<date>.json`.
+On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. Open the link it prints and press Create. The report is `kits/codex/results/smoke-codex-<date>.json`. Its work folder is `~/.cache/codex-quota-runs/smoke-<random>/`, removed when the smoke check ends.
+
+Full measurement: run A, then run B, then `compare` ([2. Run](#2-run), [4. Result](#4-result)). [Token weights](#token-weights) and [Cache misses](#cache-misses) are optional and not part of it.
+
+Terms (pp, arm, cycle, tick, whole-% meter, holdout, within-turn miss, `low_precision`): [glossary](../README.md#glossary).
 
 ## Requirements
 
@@ -14,7 +18,13 @@ On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. Open the link it prints a
 - Node.js 20 or newer.
 - Codex CLI (`codex`) on your `PATH`, logged in with that ChatGPT account.
 - Weekly limit below 75% at the start.
-- A plain terminal, not one inside Codex, Claude Code or an IDE agent.
+
+## Where to run
+
+- Run `check`, `smoke`, `run` and `api-check` where no other Codex or pi process runs, on any subscription: on Linux `smoke`, `run` and `api-check` stop with `close these first` while one does and `check` warns `close the processes listed above`; on macOS and Windows close them yourself.
+- Until both runs end, use nothing else logged in with the same ChatGPT account: no other Codex session (CLI, IDE extension, desktop app, chatgpt.com Codex tasks) and no other tool.
+- An AI tool on another subscription that is not Codex or pi (e.g. Claude Code on a Claude plan) may run every command.
+- `misses`, `compare`, `analyse`, `weights`, `prices` and `--dry-run` use no quota and may run anywhere, Codex included.
 
 ## Plans
 
@@ -33,8 +43,8 @@ Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first we
 
 | Plan | Run | Uses | Tasks at a time | Takes |
 |---|---|---|---|---|
-| Plus | A | +10% of the weekly limit; 4 cycles, `low_precision` | 1 | 93 min (2026-11-27 run, replayed) |
-| Plus | B | +6%; ±10% reached | 1 | 43 min plus any 5-hour pause (2026-11-27 run, replayed) |
+| Plus | A | +10% of the weekly limit; 4 cycles, `low_precision` | 1 | 93 min (the 2026-11-27 run under this stop rule) |
+| Plus | B | +6%; ±10% reached | 1 | 43 min plus any 5-hour pause (the 2026-11-27 run under this stop rule) |
 | Pro 10x | A | up to +11% | 5 | unknown until the first real run |
 | Pro 10x | B | up to +11% | 6 | unknown until the first real run |
 | Pro 20x | A | up to +11% | 6 | unknown until the first real run |
@@ -76,28 +86,39 @@ Tool on that plan: <e.g. Codex CLI>
 Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
-2. Read kits/codex/README.md and follow it exactly. Do not edit the kit's files.
-3. Run the smoke check for my plan: one short prompt, one tiny tool task and a second meter reading; it takes a little longer and uses a few cents of quota. When it asks for a meter reading, ask me; it may ask twice. If a step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and do not start a full run until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-4. Ask me which subscription you yourself run on. If it is the plan being measured, stop and give me the full-run command to run in a separate terminal. Otherwise run the full measurement, then show me the result file and how to send it.
-5. If I use Codex for coding, also run `misses` and show me its report link.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the smoke check for my plan; it uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses` and show me its report link.
 Never print, log or store my keys.
 ```
 
-Check the setup; it must end with `ok` (Pro: add `--plan pro-20x` or your tier):
+Required: check the setup; it must end with `ok` (Pro: add `--plan pro-20x` or your tier):
 
     node kits/codex/scripts/codex-quota.mjs check
 
-Run the kit's tests:
+Optional: run the kit's tests (about 30 s, no quota):
 
     node --test kits/codex/test/*.test.mjs
 
-Print the commands without spending quota:
+Optional: print the commands without spending quota:
 
     node kits/codex/scripts/codex-quota.mjs run --arm A --dry-run
 
 ## 2. Run
 
 Close every other Codex session (CLI, IDE extension, desktop app, chatgpt.com Codex tasks) and every other tool logged in with the same ChatGPT account until both runs end.
+
+Before each run, run `check` and read its `weekly reset … · in …` line (no line: run the smoke check first). Start the run only if the reset is further away than the run's longest time:
+
+| Run | Longest time | Plus, 2026-11-27 |
+|---|---|---|
+| A | 3 h 15 min | 1 h 50 min |
+| B | 2 h 15 min | 1 h |
+| A and B back to back | 5 h 30 min | 2 h 45 min |
+
+Add up to 5 h to each when the 5-hour limit pauses a run (Plus).
 
 Run A first:
 
@@ -156,9 +177,9 @@ To analyse a run again:
 
 ## Token weights
 
-Measures the meter's weight for uncached input, cached input, visible output and reasoning, each relative to its API price (uncached input = 1), on the 5-hour and weekly windows.
+Optional; not part of the full measurement. Measures the meter's weight for uncached input, cached input, visible output and reasoning, each relative to its API price (uncached input = 1), on the 5-hour and weekly windows.
 
-One set is the four arms run one after another on one account. Start each arm with the 5-hour limit at 55% or less:
+A set is the four arms run one after another on one account. Start each arm with the 5-hour limit at 55% or less, and with the weekly reset further away than the arm's time below:
 
     node kits/codex/scripts/codex-quota.mjs run --arm cache --tag plus-cache1 --set plus1
     node kits/codex/scripts/codex-quota.mjs run --arm input --tag plus-input1 --set plus1
@@ -169,7 +190,7 @@ Fit them, with your A and B runs as holdouts:
 
     node kits/codex/scripts/codex-quota.mjs weights --runs plus-cache1,plus-input1,plus-output1,plus-reasoning1,plus-A1,plus-B1
 
-Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json>`. The result is `kits/codex/results/weights-<plan>-<model>.json`; send it. One set is required. A second set is optional: run the four arms again with new tags and `--set plus2`, then list all eight runs in `weights`.
+Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json>`. The result is `kits/codex/results/weights-<plan>-<model>.json`; send it. `weights` needs one set. A second set is optional: run the four arms again with new tags and `--set plus2`, then list all eight runs in `weights`.
 
 Each arm stops at +8% of the 5-hour limit (+1% to finish a cycle), cap only. Without a 5-hour limit (Pro) it stops at +3% of the weekly limit. `--arm-points N` sets the points.
 
@@ -230,11 +251,13 @@ To read rollouts straight from the sessions folder:
 
 ## Cache misses
 
-Uses no quota. Run:
+Optional; not part of the full measurement. Uses no quota and may run anywhere, Codex included. Run:
 
     node kits/codex/scripts/codex-quota.mjs misses
 
-It reads your Codex sessions from the last 30 days (`--days N`, or `--from 2026-11-01 --to 2026-11-30`), leaves out the kit's own runs, and prints the within-turn cache miss share overall, per model, per effort and per week. Open the link it prints and press Create.
+It reads your Codex sessions from the last 30 days (`--days N`, or `--from 2026-11-01 --to 2026-11-30`) and prints the within-turn cache miss share overall, per model, per effort and per week. It leaves out every kit session, smoke checks included: any session whose folder is under `~/.cache/codex-quota-runs/` or a run's task folder.
+
+Send the report only when the `overall` line counts 100 or more turns with follow-up calls (turns where Codex made 2 or more model calls). Below 100 it prints `low sample: N turns with follow-up calls, 100 needed` and flags the report `low_sample`. Otherwise open the link it prints and press Create.
 
 The report is `kits/codex/results/misses-<date>.json`. It holds counts, API $, shares, model and effort names and plan type only: no prompts, paths, session ids or account ids.
 
@@ -242,6 +265,7 @@ The report is `kits/codex/results/misses-<date>.json`. It holds counts, API $, s
 |---|---|
 | `no Codex sessions folder` | run `codex` once, or pass `--sessions-dir <folder>` |
 | `no Codex turns with turn ids in this period` | update the Codex CLI, use it, and run `misses` again |
+| `low sample: N turns with follow-up calls, 100 needed` | use Codex for more agentic work, or pass a larger `--days`, and run `misses` again |
 | `Open this link and attach …` | open the link and attach `misses-<date>.json` |
 
 ## API billing check (needs API credit, about $0.30)
@@ -271,6 +295,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `check`: `codex not found` | install the Codex CLI or pass `--codex <path>` |
 | `check`: `no ~/.codex/sessions` | run `codex` once and log in |
 | `check`: `close the processes listed above` | close them and run `check` again |
+| `check`: `weekly reset passed since the last reading` | run the smoke check, then `check` again |
 | `smoke`: `close these first (or pass --force)` | close the other Codex sessions and run `smoke` again |
 | `smoke`: `tool`, `sandbox` or `turn-calls` fails | install or change what the step's reason names, then run `smoke` again |
 | `smoke`: `partly` or `fails` | send the report as is |
@@ -304,7 +329,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<arm>` |
 | `--precision` | 95% half-width ÷ estimate of weekly $/pp to stop at | 0.1 |
 | `--max-pct` | weekly points since the start | 10 (whole-% meter), 5 (decimal readings) |
-| `--max-hours` | hours; applies once the weekly meter has moved 3 points | A 3, B 2, token-weight arms 2 |
+| `--max-hours` | hours; applies once the weekly meter has moved 3 points | A 3, B 2; token-weight arms: no hours stop |
 | `--parallel` | tasks at a time, 1–6 | per plan: see Values and Token weights |
 | `--ceiling-pct` | weekly % never to pass | 85 |
 | `--effort` | `low`, `medium`, `high`, `xhigh`, `max` | `medium`; `cache`, `input`, `output`: `low`; `reasoning`: `high` |

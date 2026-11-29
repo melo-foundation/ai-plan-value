@@ -862,7 +862,7 @@ async function cmdSmoke(a) {
   if (base) fs.rmSync(base, { recursive: true, force: true });
 
   const secrets = ["DEVIN_API_KEY", "KIMI_CODE_API_KEY", "MISTRAL_API_KEY", "DEVIN_ORG_ID"].map((k) => process.env[k]).filter(Boolean);
-  const report = Smoke.buildReport({ kit: "harness", kitDir: KIT_DIR, adapter: ad.id, toolVersion: version, plan, model, steps: S.steps, fields, flags, critical: ["binary", "prompt"], clean, secrets });
+  const report = Smoke.buildReport({ kit: "harness", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion: version, plan, model, steps: S.steps, fields, flags, critical: ["binary", "prompt"], clean, secrets });
   const hits = secretHits(report);
   if (hits.length) fail(`report not written: ${hits.map((h) => `${h.path} (${h.kind})`).join(", ")}`);
   const file = Smoke.writeReport(RESULTS_DIR, report);

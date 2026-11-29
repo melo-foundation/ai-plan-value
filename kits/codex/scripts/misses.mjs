@@ -22,6 +22,14 @@ import * as Smoke from "../../lib/smoke.mjs";
 export const MISSES_SCHEMA = "codex-quota.misses/1";
 export const MISSES_TEMPLATE = "cache-miss-share.yml";
 export const DEFAULT_DAYS = 30;
+/**
+ * Fewest turns with follow-up calls for a report worth sending. Only follow-up calls can miss, and
+ * a turn's calls share one cache, so the turn is the unit of the sample: at 100 turns the share of
+ * turns with a miss is known to about ±10 percentage points (95%, worst case p = 0.5), and a few
+ * long turns no longer decide the $-weighted share. Below it the report carries the low_sample
+ * flag and the command says to wait for more work.
+ */
+export const MIN_FOLLOW_UP_TURNS = 100;
 const NAME_RE = /^[a-z0-9][a-z0-9.-]{0,40}$/;
 const DAY = 86400000;
 
@@ -103,6 +111,7 @@ export function scanMisses({ sessions, prices, fromMs = null, toMs = null, exclu
   finish(overall);
   for (const g of [byModel, byEffort, byWeek]) for (const b of Object.values(g)) finish(b);
   const sorted = (g) => Object.fromEntries(Object.entries(g).sort(([a], [b]) => a.localeCompare(b)));
+  const sample = { turnsWithFollowUps: overall.turnsWithFollowUps, minimum: MIN_FOLLOW_UP_TURNS, enough: overall.turnsWithFollowUps >= MIN_FOLLOW_UP_TURNS };
   const planTypes = [...new Set(calls.map((e) => e.rate?.planType).filter((t) => typeof t === "string" && NAME_RE.test(t)))].sort();
   return roundAll({
     period: { from: fromMs != null ? new Date(fromMs).toISOString().slice(0, 10) : null, to: toMs != null ? new Date(toMs).toISOString().slice(0, 10) : null, days: fromMs != null && toMs != null ? Math.round((toMs - fromMs) / DAY) : null },
@@ -110,6 +119,8 @@ export function scanMisses({ sessions, prices, fromMs = null, toMs = null, exclu
     prices: { source: "kits/codex/prices.json", asOf: prices.asOf ?? null },
     definition: "within-turn miss = max(0, min(input, previous call's input in the same turn) − cached) on every call after a turn's first, at the uncached input price; share = miss $ ÷ API $ of priced calls; turns with follow-ups = turns of 2+ calls",
     scanned,
+    sample,
+    flags: sample.enough ? [] : ["low_sample"],
     overall,
     byModel: sorted(byModel),
     byEffort: sorted(byEffort),
@@ -152,6 +163,13 @@ export function missesIssueUrl(r, { limit = Smoke.URL_LIMIT } = {}) {
     if (url.length <= limit) return { url, attach: false, trimmed: v.trimmed ?? null };
   }
   return { url: `${Smoke.REPO_URL}/issues/new?${base.join("&")}`, attach: true, trimmed: null };
+}
+
+/** The low-sample warning line, or null when the sample is large enough. */
+export function lowSampleLine(r) {
+  const n = r.sample?.turnsWithFollowUps ?? r.overall?.turnsWithFollowUps ?? 0;
+  const min = r.sample?.minimum ?? MIN_FOLLOW_UP_TURNS;
+  return n >= min ? null : `low sample: ${n} turns with follow-up calls, ${min} needed; use Codex for more agentic work, or pass a larger --days, and run misses again`;
 }
 
 /** Summary lines of a misses report. */

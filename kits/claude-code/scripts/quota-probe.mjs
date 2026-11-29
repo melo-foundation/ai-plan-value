@@ -1252,8 +1252,14 @@ async function main() {
       } else log(`OAuth usage: ${o.error}`);
     }
     if (a.ping) {
-      const be = new SdkBackend({ model: a.model || "claude-haiku-5-5", effort: "low", claude: bin, "no-safe-mode": a["no-safe-mode"] }, fs.mkdtempSync(path.join(os.tmpdir(), "quota-probe-")));
-      const r = await be.send("read", { text: "Reply with the single word: ok", newSession: true, ping: true });
+      const pingDir = fs.mkdtempSync(path.join(os.tmpdir(), "quota-probe-"));
+      const be = new SdkBackend({ model: a.model || "claude-haiku-5-5", effort: "low", claude: bin, "no-safe-mode": a["no-safe-mode"] }, pingDir);
+      let r;
+      try {
+        r = await be.send("read", { text: "Reply with the single word: ok", newSession: true, ping: true });
+      } finally {
+        fs.rmSync(pingDir, { recursive: true, force: true });
+      }
       for (const b of ["5h", "7d"]) log(`${b} bar (rate_limit_event) ${r.meters[b]?.used_pct ?? "—"}% · resets ${r.meters[b]?.resets_at ?? "—"}`);
       log(`entrypoint ${r.entrypoint || "—"}`);
     }

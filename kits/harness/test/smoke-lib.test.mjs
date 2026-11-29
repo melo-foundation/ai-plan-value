@@ -98,14 +98,14 @@ test("report: flags are plain names; the prefill URL of a report with every step
   const ids = ["binary", "preflight", "login", "prompt", "usage", "model", "meter-auto", "meter-fields", "plan", "meter-manual", "tool", "sandbox", "turn-calls", "turn-usage", "misses", "meter-moved"];
   const steps = ids.map((id) => ({ id, status: "fail", reason: `${id} failed: ${"install the missing sandbox package and run smoke again ".repeat(4)}` }));
   const fields = { usage: Array.from({ length: 14 }, (_, i) => `usage_field_name_number_${i}`), meter: Array.from({ length: 14 }, (_, i) => `meter.field_name_${i}`) };
-  const report = Smoke.buildReport({ kit: "harness", kitDir: process.cwd(), adapter: "antigravity", toolVersion: "1.5.19", plan: "Google AI Ultra 20x", model: "gemini-4-neon", steps, fields, flags: ["meter_stuck", "bad flag!"], critical: ["binary"], clean });
+  const report = Smoke.buildReport({ kit: "harness", kitDir: process.cwd(), kitVersion: "1.1.0", adapter: "antigravity", toolVersion: "1.5.19", plan: "Google AI Ultra 20x", model: "gemini-4-neon", steps, fields, flags: ["meter_stuck", "bad flag!"], critical: ["binary"], clean });
   assert.deepEqual(report.flags, ["meter_stuck"]);
   const { url, attach } = Smoke.issueUrl(report);
   assert.equal(attach, false, `URL is ${url.length} characters with the report`);
   assert.ok(url.length <= Smoke.URL_LIMIT, String(url.length));
   assertReport(report);
   // reasons that URL-encode badly are cut shorter until the report fits
-  const dense = Smoke.buildReport({ kit: "harness", kitDir: process.cwd(), adapter: "antigravity", plan: "Google AI Ultra 20x", steps: ids.map((id) => ({ id, status: "fail", reason: "x y ".repeat(80) })), fields, clean });
+  const dense = Smoke.buildReport({ kit: "harness", kitDir: process.cwd(), kitVersion: "1.1.0", adapter: "antigravity", plan: "Google AI Ultra 20x", steps: ids.map((id) => ({ id, status: "fail", reason: "x y ".repeat(80) })), fields, clean });
   const d = Smoke.issueUrl(dense);
   assert.equal(d.attach, false);
   assert.ok(d.url.length <= Smoke.URL_LIMIT);

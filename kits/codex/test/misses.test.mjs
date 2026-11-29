@@ -120,6 +120,46 @@ test("misses: scans a sessions folder without calls; kit runs and sessions witho
       if (![dir, os.homedir()].includes(bad)) assert.ok(!r.stdout.includes(bad), `output contains ${bad}`);
     }
     assert.match(r.stdout, /template=cache-miss-share\.yml/);
+    assert.match(r.stdout, /low sample: 2 turns with follow-up calls, 100 needed/);
+    assert.deepEqual(rep.flags, ["low_sample"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("misses low sample: below 100 turns with follow-up calls → low_sample flag and a warning line; at 100 → neither", () => {
+  assert.equal(MS.MIN_FOLLOW_UP_TURNS, 100);
+  // n turns of two calls each (a first call and one follow-up) in one session
+  const sessionOf = (n) => RF.parseRolloutText(rollout({ calls: Array.from({ length: n }, (_, i) => [{ turn: `t${i}`, input: 10000, cached: 0 }, { turn: `t${i}`, input: 12000, cached: 9000 }]).flat() }), "x.jsonl");
+  const low = MS.scanMisses({ sessions: [sessionOf(99)], prices: PRICES });
+  assert.equal(low.overall.turnsWithFollowUps, 99);
+  assert.deepEqual(low.sample, { turnsWithFollowUps: 99, minimum: 100, enough: false });
+  assert.deepEqual(low.flags, ["low_sample"]);
+  assert.match(MS.lowSampleLine(low), /^low sample: 99 turns with follow-up calls, 100 needed/);
+  const ok = MS.scanMisses({ sessions: [sessionOf(100)], prices: PRICES });
+  assert.equal(ok.sample.enough, true);
+  assert.deepEqual(ok.flags, []);
+  assert.equal(MS.lowSampleLine(ok), null);
+});
+
+test("misses leaves out the smoke check's own sessions (ping and tool task)", () => {
+  const dir = tmp();
+  try {
+    const home = path.join(dir, "codex-home");
+    const scratch = path.join(dir, "scratch");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, "auth.json"), "{}");
+    const env = { ...process.env, CODEX_HOME: home, CODEX_QUOTA_SCRATCH: scratch, FAKE_CODEX_TURNS: "1" };
+    const s = spawnSync(process.execPath, [SCRIPT, "smoke", "--force", "--codex", FAKE, "--plan", "plus"], { encoding: "utf8", env, timeout: 60000 });
+    assert.equal(s.status, 0, s.stderr + s.stdout);
+    const r = spawnSync(process.execPath, [SCRIPT, "misses", "--sessions-dir", path.join(home, "sessions")], { encoding: "utf8", env, timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    const rep = JSON.parse(fs.readFileSync(path.join(scratch, "results", fs.readdirSync(path.join(scratch, "results")).find((f) => f.startsWith("misses-"))), "utf8"));
+    assert.ok(rep.scanned.sessionsInPeriod >= 2, JSON.stringify(rep.scanned));
+    assert.equal(rep.scanned.kitSessionsExcluded, rep.scanned.sessionsInPeriod, JSON.stringify(rep.scanned));
+    assert.equal(rep.scanned.sessionsCounted, 0);
+    assert.equal(rep.overall.calls, 0);
+    assert.match(r.stdout, /nothing to send/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

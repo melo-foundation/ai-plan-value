@@ -2472,27 +2472,83 @@ test("Source-disagreement lines are never shown on the site", () => {
   assert.match(text, /2 accounts/);
 });
 
-test("Every kit README has a copy-this-prompt block that stops before a full run on the measured plan", () => {
-  for (const rel of ["kits/README.md", "kits/codex/README.md", "kits/api-plan/README.md", "kits/harness/README.md", "kits/claude-code/README.md"]) {
-    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    assert.match(md, /Or paste this into an AI coding tool:/, rel);
-    assert.match(md, /If it is the plan being measured, stop and give me the full-run command/, rel);
-    assert.match(md, /Never print, log or store my keys\./, rel);
-  }
+const KIT_READMES = ["kits/README.md", "kits/codex/README.md", "kits/api-plan/README.md", "kits/harness/README.md", "kits/claude-code/README.md"];
+
+/** The ```text block after "Or paste this into an AI coding tool:", fences included, byte for byte. */
+function promptBlock(md, rel) {
+  const at = md.indexOf("Or paste this into an AI coding tool:");
+  assert.ok(at >= 0, `${rel}: no copy-this-prompt block`);
+  const open = md.indexOf("```text\n", at);
+  assert.ok(open > at, `${rel}: no \`\`\`text fence after the prompt line`);
+  assert.ok(md[open - 1] === "\n", `${rel}: the prompt fence is indented or not at a line start`);
+  const close = md.indexOf("\n```\n", open + 8);
+  assert.ok(close > open, `${rel}: prompt block not closed`);
+  return md.slice(open, close + 5);
+}
+
+test("Every kit README carries one canonical copy-this-prompt block, byte-identical", () => {
+  const blocks = Object.fromEntries(KIT_READMES.map((rel) => [rel, promptBlock(fs.readFileSync(path.join(ROOT, rel), "utf8"), rel)]));
+  const ref = blocks["kits/README.md"];
+  for (const [rel, b] of Object.entries(blocks)) assert.equal(b, ref, `${rel}: the prompt block differs from kits/README.md's`);
+  for (const rel of KIT_READMES) assert.equal(fs.readFileSync(path.join(ROOT, rel), "utf8").split("Or paste this into an AI coding tool:").length, 2, `${rel}: more than one prompt block`);
+  const steps = ref.split("\n").filter((l) => /^\d+\. /.test(l));
+  assert.deepEqual(steps.map((l) => l.split(".")[0]), ["1", "2", "3", "4", "5", "6"], "steps 1–6, numbered in order");
+  for (const want of [
+    "kits/README.md, pick the kit for my plan from its table",
+    "also read kits/harness/README.md",
+    "Do not edit the kit's files.",
+    "Ask me which subscription you yourself run on",
+    "\"Where to run\"",
+    "If you run on the plan being measured",
+    "give me each one to run in a separate terminal",
+    "a few cents of quota",
+    "only a kit with a typed-in meter asks for meter readings",
+    "`tool`",
+    "`sandbox`",
+    "`turn-calls`",
+    "what it says to install or change",
+    "run nothing else until the smoke check passes",
+    "A skipped `meter-moved` on a whole-% meter is not a failure",
+    "If kits/status.json lists my plan as untested, show me the result and the issue link",
+    "\"Full measurement\" line",
+    "reset-time check",
+    "If my plan uses Codex, also run `misses`",
+    "Never print, log or store my keys.",
+  ]) assert.ok(ref.includes(want), `prompt block lacks: ${want}`);
+  assert.ok(!/a little longer/.test(ref), "prompt block says \"a little longer\" without saying than what");
 });
 
-test("Every kit README's copy-this-prompt block has the same step 3 (extended smoke check)", () => {
-  const steps = {};
-  for (const rel of ["kits/README.md", "kits/codex/README.md", "kits/api-plan/README.md", "kits/harness/README.md", "kits/claude-code/README.md"]) {
+test("Every kit README defines its full measurement and its Where to run rule", () => {
+  for (const rel of KIT_READMES.slice(1)) {
     const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    const lines = md.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("3. Run the smoke check for my plan"));
-    assert.equal(lines.length, 1, `${rel}: ${lines.length} step-3 lines`);
-    steps[rel] = lines[0];
+    const full = md.split("\n").filter((l) => l.startsWith("Full measurement: "));
+    assert.equal(full.length, 1, `${rel}: ${full.length} "Full measurement:" lines`);
+    assert.match(full[0], /optional/, `${rel}: the full-measurement line does not say what is optional`);
+    assert.match(md, /^#{2,3} Where to run$/m, `${rel}: no Where to run section`);
+    assert.ok(!/A plain terminal, not one inside/.test(md), `${rel}: the old plain-terminal requirement is back`);
+    assert.ok(!/One set is required/.test(md), `${rel}: "One set is required" reads as if token weights were required`);
+    assert.match(md, /\]\(\.\.\/README\.md#glossary\)/, `${rel}: no link to the glossary`);
   }
-  const texts = [...new Set(Object.values(steps))];
-  assert.equal(texts.length, 1, `step 3 differs across kit READMEs:\n${Object.entries(steps).map(([r, t]) => `${r}: ${t}`).join("\n")}`);
-  const t = texts[0];
-  for (const want of ["one tiny tool task", "a second meter reading", "a few cents of quota", "it may ask twice", "`tool`", "`sandbox`", "`turn-calls`", "what it says to install or change", "do not start a full run until the smoke check passes", "A skipped `meter-moved` on a whole-% meter is not a failure", "If kits/status.json lists my plan as untested, show me the result and the issue link"]) assert.ok(t.includes(want), `step 3 lacks: ${want}`);
+  const cx = fs.readFileSync(path.join(ROOT, "kits/codex/README.md"), "utf8");
+  assert.match(cx, /^Full measurement: run A, then run B, then `compare`/m);
+  assert.match(cx, /weekly reset … · in …/, "codex: no reset-time step");
+  assert.match(cx, /100 or more turns with follow-up calls/, "codex: no misses sample minimum");
+  assert.match(cx, /smoke checks included/, "codex: misses does not say smoke sessions are left out");
+});
+
+test("kits/README.md has a glossary with every listed term, in full sentences", () => {
+  const md = fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8");
+  const at = md.indexOf("\n## Glossary\n");
+  assert.ok(at > 0, "no ## Glossary section");
+  const g = md.slice(at);
+  for (const term of ["Percentage point (pp)", "Arm", "Cycle", "Tick", "Whole-% meter", "Holdout", "Within-turn miss", "`low_precision`"]) {
+    const line = g.split("\n").find((l) => l.startsWith(`**${term}.**`));
+    assert.ok(line, `glossary lacks ${term}`);
+    const body = line.slice(term.length + 6).trim();
+    assert.match(body, /^[A-Z`].*\.$/, `${term}: not a full sentence`);
+    assert.ok(body.split(/\.\s/).length >= 1 && body.length > 40, `${term}: too short`);
+  }
+  for (const rel of KIT_READMES) assert.ok(!/\breplayed\b/.test(fs.readFileSync(path.join(ROOT, rel), "utf8")), `${rel}: "replayed" is not in the glossary`);
 });
 
 test("No committed file contains merge conflict markers", () => {

@@ -191,3 +191,30 @@ test("smoke rolloutTurnUsage: per-call last_token_usage sums to the final total;
   assert.equal(x.perCall.length, 2);
   assert.deepEqual(x.perTask, { uncached: 100, cached: 200, cacheWrite: 0, output: 25, reasoning: 6 });
 });
+
+test("smoke report: kitVersion always; kitCommit from git, from an ai-plan-value-<sha> archive folder, null for a branch download", async () => {
+  const S = await import("../../lib/smoke.mjs");
+  const s = setup();
+  try {
+    meterAt(s.home, 20.95);
+    const r = smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_CODEX_TURNS: "1" });
+    const rep = s.report();
+    assert.equal(rep.kitVersion, fs.readFileSync(SCRIPT, "utf8").match(/const KIT_VERSION = "([^"]+)"/)[1]);
+    assert.match(rep.kitCommit, /^[0-9a-f]{4,40}$/, "this checkout is a git checkout of the repo");
+    // the summary header names the kit once when the adapter is the kit
+    assert.match(r.stdout, /\nsmoke · codex · plus · gpt-6\.2-sol · works\n/);
+    assert.ok(!r.stdout.includes("codex · codex"));
+    // check prints the weekly reset from the smoke check's reading (the fake resets in 4 days)
+    const c = spawnSync(process.execPath, [SCRIPT, "check", "--codex", FAKE], { encoding: "utf8", timeout: 60000, env: { ...process.env, CODEX_HOME: s.home, CODEX_QUOTA_SCRATCH: s.scratch } });
+    assert.match(c.stdout, /\nweekly reset .+ · in (3 d 23 h|4 d 0 h)\n/, c.stdout);
+    for (const [top, want] of [["ai-plan-value-0123456789abcdef0123456789abcdef01234567", "0123456789ab"], ["ai-plan-value-main", null]]) {
+      const kit = path.join(s.root, top, "kits", "codex");
+      fs.mkdirSync(path.join(s.root, top, "kits", "lib"), { recursive: true });
+      fs.mkdirSync(kit, { recursive: true });
+      fs.writeFileSync(path.join(s.root, top, "kits", "lib", "smoke.mjs"), "");
+      assert.equal(S.kitCommit(kit), want, top);
+    }
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
