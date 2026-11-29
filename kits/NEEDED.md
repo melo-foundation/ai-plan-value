@@ -18,10 +18,10 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | 10 | MiniMax M Plan Explore (CN) | Any CLI / API | borrowed from MiniMax-M3.1-Flash on MiniMax M Plan Go (CN) (1 screenshot, Oct); low confidence | MiniMax-M3.1-Flash | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 11 | Cursor Pro+ | Cursor IDE | borrowed from Grok 4.6 on Cursor Ultra (1 account, Sept); older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
 | 12 | Droid Max | Factory Droid CLI | 23 of 24 models borrowed; GPT-6 Astra from Claude Opus 5.5 (1 account, Sept); Claude Opus 5.5: 1 account, Sept; 13 of 24 models low confidence; 21 of 24 models older than 60 days | Claude Opus 5.5 | [Kit: Factory Droid, meter typed by hand](harness/factory.md) · untested |
-| 13 | Kimi Max | Any CLI / API | borrowed from K3.1 Pro (1 account, Nov); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 14 | Kimi Plus | Any CLI / API | borrowed from K3.1 Pro (1 account, Oct); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 15 | Kimi Pro | Any CLI / API | borrowed from K3.1 Pro (1 account, Oct); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
-| 16 | Kimi Ultra | Any CLI / API | borrowed from K3.1 Pro (1 account, Nov); 1 of 2 models low confidence | Kimi K3 | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 13 | Kimi Max | Any CLI / API | borrowed from Kimi K3 (1 account, Nov); 1 of 2 models low confidence | Kimi K3.1 Pro | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 14 | Kimi Plus | Any CLI / API | borrowed from Kimi K3 (1 account, Oct); 1 of 2 models low confidence | Kimi K3.1 Pro | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 15 | Kimi Pro | Any CLI / API | borrowed from Kimi K3 (1 account, Oct); 1 of 2 models low confidence | Kimi K3.1 Pro | [Kit: API plans (manual)](api-plan/README.md) · untested |
+| 16 | Kimi Ultra | Any CLI / API | borrowed from Kimi K3 (1 account, Nov); 1 of 2 models low confidence | Kimi K3.1 Pro | [Kit: API plans (manual)](api-plan/README.md) · untested |
 | 17 | Droid Pro | Factory Droid CLI | 1 tweet, Sept; low confidence; older than 60 days | Claude Opus 5.5 | [Kit: Factory Droid, meter typed by hand](harness/factory.md) · untested |
 | 18 | Cursor Ultra (Fast) | Cursor IDE | 1 screenshot, Sept; low confidence; older than 60 days | Grok 4.6 | No kit yet |
 | 19 | SuperGrok Lite | Grok Web / App | 1 account, July; low confidence; older than 60 days | Grok 4.6 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
@@ -69,7 +69,6 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | 61 | Cursor Ultra | Cursor IDE | 1 account, Sept; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
 | 62 | Mistral Vibe Pro | Le Chat / Vibe | DeepSeek V4.1 Flash 1017: Priors, 1 user, Nov; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: Mistral Vibe, meter typed by hand](harness/mistral.md) · untested |
 | 63 | OpenCode Go Plus | OpenCode / API | Grok 4.7: Priors, Sept; 1 of 19 models low confidence; 5 of 19 models older than 60 days | Grok 4.7 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 64 | OpenCode Go Teams | OpenCode / API | Grok 4.7: Priors, Sept; 1 of 19 models low confidence; 5 of 19 models older than 60 days | Grok 4.7 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 65 | Devin Pro | Devin Agent | Claude Haiku 5.5: 1 account, Oct; 1 of 5 models low confidence | Claude Haiku 5.5 | [Kit: Devin, meter typed by hand](harness/devin.md) · untested |
+| 64 | Devin Pro | Devin Agent | Claude Haiku 5.5: 1 account, Oct; 1 of 5 models low confidence | Claude Haiku 5.5 | [Kit: Devin, meter typed by hand](harness/devin.md) · untested |
 
 Known from the price, no measurement needed: GitHub Copilot Max, GitHub Copilot Pro, GitHub Copilot Pro+, Ollama Team.
