@@ -225,3 +225,4 @@
 {"t":"deploy","d":"2026-11-29T05:41:11.644Z","counts":{"high":880,"medium":1005,"low":620,"speculative":128},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
 {"d":"2026-11-29","id":"Droid Max|nemotron-3-ultra","v":10.388,"s":0.5249,"lo":5.301,"hi":20.36,"k":["S4","reading","T45","M3far"],"x":1}
 {"t":"deploy","d":"2026-11-29T07:30:16.755Z","counts":{"high":880,"medium":1005,"low":620,"speculative":128},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
+{"t":"deploy","d":"2026-11-29T07:55:13.407Z","counts":{"high":880,"medium":1005,"low":620,"speculative":128},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
