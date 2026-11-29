@@ -302,7 +302,7 @@ function subsidySources(r) {
     const base = r.subsidy / miss.f;
     const s = runs.shares || [];
     const shares = s.length > 1 && s.length <= 4 ? `${s.slice(0, -1).map(pct).join(", ")} and ${pct(s.at(-1))}` : `${pct(runs.lo)} to ${pct(runs.hi)}`;
-    const top = miss.top === "upstream" ? `${miss.source}'s measurement` : "the largest share we measured";
+    const top = miss.top === "upstream" ? `the value from ${miss.source}` : "the largest share we measured";
     sub.push(
       `Coding-agent work gets ${fmtMult(r.subsidy)} here, in a range from ${fmtMult(base * miss.lo)} with no uncounted input to ${fmtMult(base * miss.hi)} at ${top}.`,
       `The limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${shares} of the API cost in our ${runs.runs} coding runs.`,

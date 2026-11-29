@@ -225,6 +225,31 @@ Upstream measurement of the same cell (`entry.replaced`):
 - GPT-6.1 Sol: Fei2411 14.93× (2 accounts, 31 pp, 2026-11-09, workload not stated) is shown; top 14.93 ÷ 9.53 = 1.567, σ_X 0.175, agent and turn range 9.53–14.93×. Task, CursorBench and per 1M tokens: 9.53×.
 - GPT-6.2 Sol (Priors 9.712×) and GPT-6.2 Astra (Priors 7.656×): not shown.
 
+### Sibling plans (ChatGPT Pro)
+
+Rows: same family and model as a measured cell, a direct upstream value that is a whole multiple (ratio ≥ 2) of the measured plan's upstream value. On 2026-11-29: ChatGPT Pro 10x / 20x / 500 × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra, ratio 2 (29.87 ÷ 14.93, 19.42 ÷ 9.71, 15.31 ÷ 7.66).
+
+```
+subsidyMultiple = ratio × the measured plan's token subsidy
+agent, turn     = the measured plan's miss step: same u, factor, range and σ_X
+```
+
+| Upstream value on the sibling plan | Sources | Chain | σ_S |
+|---|---|---|---|
+| more than ×1.3 from ratio × ours | its own line, `replaced.shown: true`; tops the agent and turn range | S4 + P1, marked † | √(0.2² + 0.25²) = 0.32 |
+| within ×1.3, graded tighter than 0.32 | not shown, `planRatio.confirmedBy` | the upstream chain | the upstream grade |
+| within ×1.3, otherwise | not shown | S4 + P1, marked † | 0.32 |
+
+| Model | Pro subsidy | Upstream on Pro | Shown | Agent and turn range |
+|---|---|---|---|---|
+| GPT-6.2 Sol | 19.18× | Priors 19.42× | no | 19.18–26.27× |
+| GPT-6.1 Sol | 19.06× | Priors 29.87× (2026-11-09) | yes | 19.06–29.87× |
+| GPT-6.2 Astra | 14.94× | Priors 15.31× | no | 14.94–20.46× |
+
+- σ_W: 0.073, as on the measured cells.
+- Data: `entry.planRatio { from, ratio, confirmedBy }`, `entry.replaced`, `stats.reliability.ownMeasurements.planRatios[] { cell, from, ratio, subsidy, previous, previousId, shown, confirmed }`.
+- Pro rows of other models: unchanged.
+
 ### Build
 
 - A cell in `chatgpt-plus-token-weights.json` `cells[]` sets every metric of its plan × model rows. A cell with result files only: the file with `appliesTo.default` sets `subsidyMultiple`; each file sets `subsidyByMode[metric]` for its `appliesTo.modes`.

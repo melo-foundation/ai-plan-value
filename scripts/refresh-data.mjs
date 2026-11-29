@@ -4362,6 +4362,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const ownWorkloadGaps = [];
   let ownTokenWeights = null; // { file, sigma, cells: Map("plan|siteModelId" → cell) }
   let ownMisses = null; // REL.missSummary of the miss-share file, plus its file name
+  const ownTokenCells = []; // measured token cells, for their sibling plans: { plan, modelId, subsidy, upstream, lines, ... }
   {
     const files = fs.existsSync(QUOTA_MEASUREMENTS_DIR)
       ? fs.readdirSync(QUOTA_MEASUREMENTS_DIR).filter((f) => f.endsWith(".json")).sort()
@@ -4460,9 +4461,61 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         }));
         e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines, ...(replaced.shown ? { shown: true } : {}) };
         e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...ownLines] });
+        if (tokenCell) ownTokenCells.push({ plan: e.plan, modelId: e.modelId, subsidy: byMode.task, upstream: prev, lines, date, accounts, srcKind, contaminatedModes, ownMeasurement: e.ownMeasurement, sourceNote: e.sourceNote });
         ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, previousId: replaced.id, byMode, contaminatedModes, extrapolation: e._own.extrap, ...(tokenCell ? { tokenSubsidy: byMode.task } : {}) });
       }
       log(`Own quota measurement ${k}: ${tokenCell ? `token subsidy ${byMode.task}` : JSON.stringify(byMode)} on ${targets.length} row(s)`);
+    }
+    // Sibling plans of a measured token cell (same family and model, a direct upstream value that is a
+    // whole multiple of the measured plan's upstream value): plan ratio × our token subsidy in every
+    // metric. The upstream value stays in the sources when it is more than ×1.3 away; when it agrees,
+    // the row keeps the upstream grade if that is the tighter one.
+    ownMeasurementStats.planRatios = [];
+    const NAMES = { fei2411: "Fei2411", "priors-repo": "Priors" };
+    for (const cell of ownTokenCells) {
+      const family = cell.plan.split(" ")[0];
+      for (const e of entries) {
+        if (e.billing !== "subscription" || e._drop || e.unmetered || e.origin === "own-measurement" || e.plan.split(" ")[0] !== family || e.modelId !== cell.modelId) continue;
+        if (!e._chain || REL.chainDerived(e._chain) || !(e.subsidyMultiple > 0)) continue;
+        const ratio = Math.round(e.subsidyMultiple / cell.upstream);
+        if (ratio < 2 || Math.abs(e.subsidyMultiple / cell.upstream - ratio) > 0.01) continue;
+        const prev = e.subsidyMultiple;
+        const S = REL.r4(ratio * cell.subsidy);
+        const shown = Math.abs(Math.log(prev / S)) > Math.log(1.3);
+        const name = NAMES[e.origin] || "Another source";
+        const replaced = { id: e.id.replace(/@.*/, ""), origin: e.origin, subsidy: prev, lines: e._chain.lines ?? [], ...(shown ? { shown: true } : {}) };
+        const derived = [
+          { k: cell.srcKind, s: REL.STEP_SIGMA[cell.srcKind], t: `${cell.accounts} account${cell.accounts === 1 ? "" : "s"}, own logs, ${cell.plan}` },
+          { k: "P1", s: REL.STEP_SIGMA.P1, t: `${cell.plan} × ${ratio}` },
+        ];
+        const confirmed = !shown && e._chain.s < REL.qsum(...derived.map((x) => x.s));
+        const times = ratio === 2 ? "twice" : `${ratio} times`;
+        const lines = [
+          `${times[0].toUpperCase()}${times.slice(1)} our ${cell.plan} measurement: every source gives this plan ${times} the ${cell.plan.replace(/^\S+ /, "")} value per dollar.`,
+          ...cell.lines.slice(1),
+          ...(shown ? [`${name} lists ${prev.toFixed(prev >= 10 ? 1 : 2)}× for this plan${/\d{4}-\d{2}-\d{2}$/.test(replaced.lines[0] || "") ? ` as of ${replaced.lines[0].slice(-10)}` : ""} and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`] : []),
+        ];
+        e._own = { contaminatedModes: cell.contaminatedModes, extrap: {}, token: true, upstream: shown ? prev : null, upstreamName: name };
+        const idRest = e.id.replace(/^[^:]+::/, "");
+        e.id = `own-measurement::${idRest.includes("::") ? idRest : `${e.plan.toLowerCase().replace(/[^a-z0-9]+/g, "-")}::${idRest}`}`;
+        e.origin = "own-measurement";
+        e.isPreliminary = false;
+        e.estimateType = null;
+        e.confidence = "medium";
+        e.subsidyMultiple = S;
+        e.subsidyByMode = Object.fromEntries(COST_MODES.map((m) => [m, S]));
+        if (e.listBlendedUsdPerMtok > 0) e.realUsdPerMtok = e.listBlendedUsdPerMtok / S;
+        e.monthlyTokens = null;
+        e.dataDate = cell.date;
+        e.sourceNote = cell.sourceNote;
+        e.decisionNote = null;
+        e.preliminary = null;
+        e.ownMeasurement = cell.ownMeasurement;
+        e.planRatio = { from: cell.plan, ratio, ...(confirmed ? { confirmedBy: replaced.id } : {}) };
+        e.replaced = replaced;
+        e._chain = REL.makeChain({ steps: confirmed ? e._chain.steps : derived, lines });
+        ownMeasurementStats.planRatios.push({ cell: `${e.plan}|${e.modelId}`, id: e.id, from: cell.plan, ratio, subsidy: S, previous: prev, previousId: replaced.id, shown, confirmed });
+      }
     }
     if (ownTokenWeights) ownMeasurementStats.tokenWeights = { file: ownTokenWeights.file, status: ownTokenWeights.status, sets: ownTokenWeights.sets, sigma: ownTokenWeights.sigma, cells: [...ownTokenWeights.cells.keys()] };
   }
@@ -5257,8 +5310,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     rel.level = level;
     rel.sigma = REL.r4(sigma);
     if (real != null) {
-      rel.lo = Number((real * Math.exp(-REL.Z80 * sigma)).toPrecision(4));
-      rel.hi = Number((real * Math.exp(REL.Z80 * sigma)).toPrecision(4));
+      rel.lo = Number((real * Math.exp((d?.task ?? 0) - REL.Z80 * sigma)).toPrecision(4));
+      rel.hi = Number((real * Math.exp((d?.task ?? 0) + REL.Z80 * sigma)).toPrecision(4));
     }
     e.rel = rel;
     levelCounts[level]++;

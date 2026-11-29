@@ -31,19 +31,19 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | 23 | Cursor Ultra (Other Models) | Cursor IDE | 1 tweet, Oct; low confidence | Claude Opus 5.5 | No kit yet |
 | 24 | X Plus | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
 | 25 | X Ultra | Grok Web / App | Grok 4.7: Priors, Sept; 1 of 2 models low confidence; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
-| 26 | Ollama Max | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 27 | Ollama Pro | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 28 | ChatGPT Pro 20x | Codex / Web | 2 of 8 models borrowed; GPT-5.6 Terra from GPT 5.6 Sol (1 gateway panel, Sept); GPT-6 Astra: 1 screenshot, Sept; 3 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) · untested |
+| 26 | ChatGPT Pro 20x | Codex / Web | 3 of 8 models borrowed; GPT-6.1 Sol from Twice our ChatGPT Plus measurement: every source gives this plan twice the Plus value per dollar. (1 account, Nov); 3 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6.1 Sol | [Kit: Codex](codex/README.md) · untested |
+| 27 | Ollama Max | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 28 | Ollama Pro | Any CLI / API | no measurement, official quota table only; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 29 | OpenCode Go | OpenCode / API | no measurement, official quota table only; 1 of 19 models low confidence | Claude Haiku 5.5 | Not needed (sold as $ at API prices) |
-| 30 | Command Code Max 10× | Command Code CLI | no measurement, official quota table only | Muse Wonder | Not needed (sold as $ at API prices) |
-| 31 | MiniMax M Plan Go (CN) | Any CLI / API | 1 screenshot, Oct; low confidence | MiniMax-M3.1-Flash | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 32 | 阿里云百炼 Token Plan Essential (¥79) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 33 | 阿里云百炼 Token Plan Pro (¥312) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 34 | 阿里云百炼 Token Plan Standard (¥139) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 35 | GLM Coding Lite ¥118 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 36 | GLM Coding Max ¥1078 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 37 | GLM Coding Pro ¥538 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
-| 38 | ChatGPT Pro 10x | Codex / Web | 3 of 8 models borrowed; GPT-6 Astra from GPT 5.6 Sol; 2 of 8 models low confidence; 2 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) · untested |
+| 30 | ChatGPT Pro 10x | Codex / Web | 4 of 8 models borrowed; GPT-6.1 Sol from Twice our ChatGPT Plus measurement: every source gives this plan twice the Plus value per dollar. (1 account, Nov); 2 of 8 models low confidence; 2 of 8 models older than 60 days | GPT-6.1 Sol | [Kit: Codex](codex/README.md) · untested |
+| 31 | Command Code Max 10× | Command Code CLI | no measurement, official quota table only | Muse Wonder | Not needed (sold as $ at API prices) |
+| 32 | MiniMax M Plan Go (CN) | Any CLI / API | 1 screenshot, Oct; low confidence | MiniMax-M3.1-Flash | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 33 | 阿里云百炼 Token Plan Essential (¥79) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 34 | 阿里云百炼 Token Plan Pro (¥312) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 35 | 阿里云百炼 Token Plan Standard (¥139) | Any CLI / API | no measurement, official quota table only | DeepSeek V4.1 Flash 1017 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 36 | GLM Coding Lite ¥118 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 37 | GLM Coding Max ¥1078 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
+| 38 | GLM Coding Pro ¥538 | Any CLI / API | no measurement, official quota table only | GLM-5.3 | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 39 | MiMo Token Plan Lite | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 40 | MiMo Token Plan Max | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
 | 41 | MiMo Token Plan Pro | Any CLI / API | no measurement, official quota table only | MiMo-V2.6-Pro | [Kit: API plans (automatic)](api-plan/README.md) · untested |
@@ -64,9 +64,9 @@ Pick a plan you pay for, measure the model in **Measure first**, and send the re
 | 56 | Google AI Ultra 5x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/antigravity.md) · untested |
 | 57 | ChatGPT Plus | Codex / Web | 1 of 8 models borrowed; GPT-5.6 Terra from GPT 5.6 Sol (1 account, July); GPT-6 Astra: 2 accounts, Sept; 1 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) |
 | 58 | SuperGrok | Grok Web / App | Grok 4.7: 1 account, Sept; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
-| 59 | Cursor Pro | Cursor IDE | 1 account, Aug; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
-| 60 | Cursor Ultra | Cursor IDE | 1 account, Sept; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
-| 61 | ChatGPT Pro 500 | Codex / Web | GPT-6 Astra: Priors, Sept; 1 of 8 models low confidence; 4 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) · untested |
+| 59 | ChatGPT Pro 500 | Codex / Web | 1 of 8 models borrowed; GPT-6.1 Sol from Twice our ChatGPT Plus measurement: every source gives this plan twice the Plus value per dollar. (1 account, Nov); 1 of 8 models low confidence; 4 of 8 models older than 60 days | GPT-6.1 Sol | [Kit: Codex](codex/README.md) · untested |
+| 60 | Cursor Pro | Cursor IDE | 1 account, Aug; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
+| 61 | Cursor Ultra | Cursor IDE | 1 account, Sept; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
 | 62 | Mistral Vibe Pro | Le Chat / Vibe | DeepSeek V4.1 Flash 1017: Priors, 1 user, Nov; 1 of 6 models low confidence | DeepSeek V4.1 Flash 1017 | [Kit: Mistral Vibe, meter typed by hand](harness/mistral.md) · untested |
 | 63 | OpenCode Go Plus | OpenCode / API | Grok 4.7: Priors, Sept; 1 of 19 models low confidence; 5 of 19 models older than 60 days | Grok 4.7 | Not needed (sold as $ at API prices) |
 | 64 | OpenCode Go Teams | OpenCode / API | Grok 4.7: Priors, Sept; 1 of 19 models low confidence; 5 of 19 models older than 60 days | Grok 4.7 | Not needed (sold as $ at API prices) |

@@ -3019,7 +3019,7 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
   assert.equal(runs.runs, MISS_SUM.runs);
   assert.ok(near(runs.lo, REL.r4(MISS_SUM.lo), 1e-9) && near(runs.hi, REL.r4(MISS_SUM.hi), 1e-9), `stats miss range ${runs.lo}–${runs.hi}`);
   assert.equal(runs.apiBilling, OWN_MISS.apiBilling);
-  assert.equal(runs.rows, ownRows.filter((e) => e.cacheMiss).length);
+  assert.equal(runs.rows, entries.filter((e) => e.cacheMiss).length);
   const pct = (x) => `${Math.round(x * 100)}%`;
   assert.deepEqual(runs.shares, MISS_SUM.shares.map(REL.r4));
   // GPT-6.1 Sol: Fei's two-account value stays in the sources and tops the agent / turn range.
@@ -3063,7 +3063,7 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
         if (cf) {
           const base = S / cf.f;
           const shares = MISS_SUM.shares.map(pct);
-          const top = missTopOf(r).top === "upstream" ? `${UPSTREAM_NAME[r.replaced.origin]}'s measurement` : "the largest share we measured";
+          const top = missTopOf(r).top === "upstream" ? `the value from ${UPSTREAM_NAME[r.replaced.origin]}` : "the largest share we measured";
           assert.equal(src.slice(n).join("\n"), [
             `Coding-agent work gets ${fmtX(S)} here, in a range from ${fmtX(base)} with no uncounted input to ${fmtX(base * cf.hi)} at ${top}.`,
             `The limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${shares.slice(0, -1).join(", ")} and ${shares.at(-1)} of the API cost in our ${MISS_SUM.runs} coding runs.`,
@@ -3103,27 +3103,93 @@ test("Codex kit prices.json: each measured Plus cell's reference is the upstream
   }
 });
 
-test("Own measurement: Pro plans, other models and every non-ChatGPT plan keep their own values", () => {
+// Sibling plans of the measured cells: ChatGPT Pro rows of the same models.
+const PRO_ROWS = entries.filter((e) => e.planRatio);
+const plusTwinOf = (e) => entries.find((p) => p.plan === e.planRatio.from && p.modelId === e.modelId);
+
+test("Own measurement: ChatGPT Pro rows of the measured models are the plan ratio × the Plus value in every metric", () => {
+  const stats = relStats.ownMeasurements.planRatios;
+  assert.deepEqual([...new Set(PRO_ROWS.map((e) => `${e.plan}|${e.baseModelId}`))].sort(), stats.map((x) => x.cell).sort());
+  for (const cell of OWN_CELLS) {
+    const plans = [...new Set(PRO_ROWS.filter((e) => e.baseModelId === cell.siteModelId).map((e) => e.plan))].sort();
+    assert.deepEqual(plans, [...new Set(entries.filter((e) => /^ChatGPT Pro/.test(e.plan)).map((e) => e.plan))].sort(), `${cell.siteModelId}: Pro plans with the ratio`);
+  }
+  for (const e of PRO_ROWS) {
+    const plus = plusTwinOf(e);
+    const cell = ownCellOf(plus);
+    assert.ok(plus && cell, `${e.id}: no Plus twin`);
+    const k = e.planRatio.ratio;
+    // The ratio is the one the sources themselves use: upstream value on this plan ÷ upstream value on Plus.
+    assert.ok(Number.isInteger(k) && near(e.replaced.subsidy / plus.replaced.subsidy, k, 1e-2), `${e.id}: ratio ${k} vs upstream ${e.replaced.subsidy} / ${plus.replaced.subsidy}`);
+    assert.equal(e.origin, "own-measurement");
+    assert.ok(near(e.subsidyMultiple, REL.r4(k * plus.subsidyMultiple), 1e-9), `${e.id} subsidyMultiple ${e.subsidyMultiple}`);
+    for (const m of OWN_MODES) {
+      assert.ok(near(e.subsidyByMode[m], k * plus.subsidyByMode[m], 1e-3), `${e.id} ${m}: ${e.subsidyByMode[m]} ≠ ${k} × ${plus.subsidyByMode[m]}`);
+      assert.ok(near(e.rel.w[m], plus.rel.w[m], 1e-9), `${e.id} w.${m}`);
+      // Same miss step, point and range as Plus (× the ratio).
+      assert.equal(Boolean(e.cacheMiss?.[m]), Boolean(plus.cacheMiss?.[m]), `${e.id} ${m}: miss step`);
+      if (e.cacheMiss?.[m]) {
+        for (const f of ["f", "hi", "share", "top"]) assert.ok(e.cacheMiss[m][f] === plus.cacheMiss[m][f] || near(e.cacheMiss[m][f], plus.cacheMiss[m][f], 1e-3), `${e.id} cacheMiss.${m}.${f}`);
+        assert.ok(near(e.rel.x[m], plus.rel.x[m], 1e-3) && near(e.rel.d[m], plus.rel.d[m], 1e-3), `${e.id} ${m}: range step`);
+        if (e.replaced.shown) assert.ok(near((e.subsidyByMode[m] / e.cacheMiss[m].f) * e.cacheMiss[m].hi, e.replaced.subsidy, 1e-3), `${e.id} ${m}: range top is not the upstream value on this plan`);
+      }
+    }
+    // Upstream value on this plan: shown when more than ×1.3 from the ratio × ours; else it confirms the row.
+    const far = Math.abs(Math.log(e.replaced.subsidy / e.subsidyMultiple)) > Math.log(1.3);
+    assert.equal(Boolean(e.replaced.shown), far, `${e.id} replaced.shown`);
+    const ch = chains[e.rel.chain];
+    const derived = REL.qsum(REL.STEP_SIGMA.S4, REL.STEP_SIGMA.P1);
+    if (far || !e.planRatio.confirmedBy) {
+      assert.deepEqual(ch.steps.map((x) => x.k), ["S4", "P1"], `${e.id} steps`);
+      assert.ok(near(e.rel.s, REL.r4(derived), 1e-9) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
+    } else {
+      assert.equal(e.planRatio.confirmedBy, e.replaced.id);
+      assert.ok(e.rel.s < derived, `${e.id}: confirming grade ${e.rel.s} is not the tighter one`);
+    }
+    assert.equal(ch.lines[0], `${k === 2 ? "Twice" : `${k} times`} our ChatGPT Plus measurement: every source gives this plan ${k === 2 ? "twice" : `${k} times`} the Plus value per dollar.`);
+    assert.equal(ch.lines[1], `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`);
+    assert.equal(ch.lines.length, far ? 3 : 2, ch.lines.join(" | "));
+    if (far) assert.equal(ch.lines[2], `${UPSTREAM_NAME[e.replaced.origin]} lists ${fmtX(e.replaced.subsidy)} for this plan as of ${e.replaced.lines[0].slice(-10)} and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`);
+  }
+  assert.ok(PRO_ROWS.some((e) => e.replaced.shown) && PRO_ROWS.some((e) => e.planRatio.confirmedBy), "expected one shown and one confirming upstream value");
+  // Page: Pro real cost = Plus real cost × (API cost ratio) ÷ plan ratio, in every metric.
+  for (const m of OWN_MODES) {
+    const app = appWithData();
+    app.state.costMode = m;
+    const byId = new Map(app.getAllEntriesResolved().map((r) => [r.id, r]));
+    for (const e of PRO_ROWS) {
+      const r = byId.get(e.id);
+      const p = byId.get(plusTwinOf(e).id);
+      assert.ok(near(r.subsidy, e.planRatio.ratio * p.subsidy, 1e-3), `${m}: ${e.id} subsidy ${r.subsidy} ≠ ${e.planRatio.ratio} × ${p.subsidy}`);
+      const src = app.subsidySources(r);
+      assert.equal(src.some((l) => /not confirmed/.test(l)), MISS_MODES.includes(m) && API_OF[m](e) > 0, `${m}: ${e.id} miss sentences`);
+      for (const l of src) assert.ok(!/\bpp\b|σ|\bS4\b|\bP1\b|lucky/.test(l), `jargon in source line: ${l}`);
+    }
+  }
+});
+
+test("Own measurement: other models' Pro rows and every non-ChatGPT plan keep their own values", () => {
   const own = entries.filter((e) => e.subsidyByMode || e.origin === "own-measurement" || e.ownMeasurement || e.cacheMiss);
-  assert.deepEqual([...new Set(own.map((e) => `${e.plan}|${e.baseModelId}`))].sort(), OWN_CELLS.map((c) => `${c.plan}|${c.siteModelId}`).sort());
+  assert.deepEqual(
+    [...new Set(own.map((e) => `${e.plan}|${e.baseModelId}`))].sort(),
+    [...OWN_CELLS.map((c) => `${c.plan}|${c.siteModelId}`), ...new Set(PRO_ROWS.map((e) => `${e.plan}|${e.baseModelId}`))].sort()
+  );
   for (const e of entries.filter((x) => !/^ChatGPT\b/.test(x.plan))) {
-    assert.ok(!e.cacheMiss && !e.subsidyByMode && !e.ownMeasurement, `${e.id}: a ChatGPT measurement on another plan`);
+    assert.ok(!e.cacheMiss && !e.subsidyByMode && !e.ownMeasurement && !e.planRatio, `${e.id}: a ChatGPT measurement on another plan`);
     assert.ok(!chains[e.rel.chain].lines.some((l) => /Our measurement|every kind of token/.test(l)), `${e.id} cites our measurement`);
   }
   // Their token-mix σ is the vendor's own, not the ChatGPT terms.
   const ws = REL.tokenWeightSigma(OWN_TOKEN);
   for (const e of entries.filter((x) => /^(Cursor|GitHub Copilot|GLM)\b/.test(x.plan) && x.billing === "subscription" && !x.unmetered)) assert.ok(near(e.rel.w.task, 0.05, 1e-9) && e.rel.w.task !== ws, `${e.id} w.task ${e.rel.w.task}`);
   for (const e of entries.filter((x) => /^(Google AI|SuperGrok|Kimi|MiniMax)\b/.test(x.plan) && x.billing === "subscription" && !x.unmetered)) assert.ok(near(e.rel.w.task, 0.15, 1e-9), `${e.id} w.task ${e.rel.w.task}`);
-  // Pro plans never borrow from the Plus measurement (they are Priors-direct or a transfer from their own plan).
-  for (const cell of OWN_CELLS) {
-    const pro = entries.filter((e) => /^ChatGPT Pro/.test(e.plan) && e.baseModelId === cell.siteModelId);
-    assert.ok(pro.length > 0, `Pro ${cell.siteModelId} rows missing`);
-    for (const e of pro) {
-      assert.ok(!e.subsidyByMode && !e.cacheMiss, `${e.id} took the Plus per-metric values`);
-      assert.ok(!chains[e.rel.chain].lines.some((l) => /Our measurement/.test(l)), `${e.id} cites our measurement`);
-      const anchors = chains[e.rel.chain].anchors || [];
-      assert.ok(!anchors.some((a) => /own-measurement/.test(a)), `${e.id} anchored on the Plus measurement`);
-    }
+  // Pro rows of models we have not measured on Plus keep their upstream value and chain.
+  const measured = new Set(OWN_CELLS.map((c) => c.siteModelId));
+  const otherPro = entries.filter((e) => /^ChatGPT Pro/.test(e.plan) && !measured.has(e.baseModelId));
+  assert.ok(otherPro.length > 30, `${otherPro.length} other Pro rows`);
+  for (const e of otherPro) {
+    assert.ok(!e.subsidyByMode && !e.cacheMiss && !e.planRatio && e.origin !== "own-measurement", `${e.id} took the Plus measurement`);
+    assert.ok(!chains[e.rel.chain].lines.some((l) => /our ChatGPT Plus measurement/.test(l)), `${e.id} cites our measurement`);
+    assert.ok(!(chains[e.rel.chain].anchors || []).some((x) => /own-measurement/.test(x)), `${e.id} anchored on the Plus measurement`);
   }
   // Page side: rows without subsidyByMode get subsidyMultiple × billing scale × mix factors in every metric.
   const rawById = new Map(entries.map((e) => [e.id, e]));
