@@ -2474,23 +2474,46 @@ test("Source-disagreement lines are never shown on the site", () => {
 
 const KIT_READMES = ["kits/README.md", "kits/codex/README.md", "kits/api-plan/README.md", "kits/harness/README.md", "kits/claude-code/README.md"];
 
-/** The ```text block after "Or paste this into an AI coding tool:", fences included, byte for byte. */
-function promptBlock(md, rel) {
-  const at = md.indexOf("Or paste this into an AI coding tool:");
-  assert.ok(at >= 0, `${rel}: no copy-this-prompt block`);
+const PROMPT_INTRO = "Or paste one of these into an AI coding tool.";
+
+/** The ```text block after the first line starting with `label` past `from`, fences included, byte for byte. */
+function promptBlock(md, rel, label, from = 0) {
+  const at = md.indexOf(`\n${label}`, from);
+  assert.ok(at >= 0, `${rel}: no "${label}" copy-this-prompt block`);
   const open = md.indexOf("```text\n", at);
-  assert.ok(open > at, `${rel}: no \`\`\`text fence after the prompt line`);
+  assert.ok(open > at, `${rel}: no \`\`\`text fence after "${label}"`);
   assert.ok(md[open - 1] === "\n", `${rel}: the prompt fence is indented or not at a line start`);
   const close = md.indexOf("\n```\n", open + 8);
   assert.ok(close > open, `${rel}: prompt block not closed`);
-  return md.slice(open, close + 5);
+  return { text: md.slice(open, close + 5), end: close + 5 };
 }
 
-test("Every kit README carries one canonical copy-this-prompt block, byte-identical", () => {
-  const blocks = Object.fromEntries(KIT_READMES.map((rel) => [rel, promptBlock(fs.readFileSync(path.join(ROOT, rel), "utf8"), rel)]));
-  const ref = blocks["kits/README.md"];
-  for (const [rel, b] of Object.entries(blocks)) assert.equal(b, ref, `${rel}: the prompt block differs from kits/README.md's`);
-  for (const rel of KIT_READMES) assert.equal(fs.readFileSync(path.join(ROOT, rel), "utf8").split("Or paste this into an AI coding tool:").length, 2, `${rel}: more than one prompt block`);
+/** A README's two prompt blocks: Standard, then Full, right after PROMPT_INTRO. */
+function promptBlocks(md, rel) {
+  const at = md.indexOf(PROMPT_INTRO);
+  assert.ok(at >= 0, `${rel}: no copy-this-prompt blocks`);
+  const std = promptBlock(md, rel, "Standard (", at);
+  const full = promptBlock(md, rel, "Full (", std.end);
+  assert.ok(!md.slice(full.end).includes("```text\nMeasure my AI subscription"), `${rel}: more than two prompt blocks`);
+  return { std: std.text, full: full.text };
+}
+
+test("Every kit README carries the two canonical copy-this-prompt blocks, Standard and Full, byte-identical, differing only in step 5", () => {
+  const blocks = Object.fromEntries(KIT_READMES.map((rel) => [rel, promptBlocks(fs.readFileSync(path.join(ROOT, rel), "utf8"), rel)]));
+  const { std: ref, full: refFull } = blocks["kits/README.md"];
+  for (const [rel, b] of Object.entries(blocks)) {
+    assert.equal(b.std, ref, `${rel}: the Standard prompt block differs from kits/README.md's`);
+    assert.equal(b.full, refFull, `${rel}: the Full prompt block differs from kits/README.md's`);
+  }
+  for (const rel of KIT_READMES) assert.equal(fs.readFileSync(path.join(ROOT, rel), "utf8").split(PROMPT_INTRO).length, 2, `${rel}: more than one prompt intro`);
+  const a = ref.split("\n");
+  const b = refFull.split("\n");
+  assert.equal(a.length, b.length);
+  const differ = a.map((l, i) => (l === b[i] ? null : l.split(".")[0])).filter((x) => x != null);
+  assert.deepEqual(differ, ["5"], "the Standard and Full blocks differ in step 5 only");
+  assert.match(a.find((l) => l.startsWith("5. ")), /standard measurement as the kit page's "Standard:" line/);
+  assert.match(b.find((l) => l.startsWith("5. ")), /full measurement as the kit page's "Full:" line/);
+  assert.match(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), new RegExp(`${PROMPT_INTRO.replace(".", "\\.")}\n\nStandard: one run, about 10% of the plan's limit\. Full: .*about 20%`), "kits/README.md: no one-line choice above the blocks");
   const steps = ref.split("\n").filter((l) => /^\d+\. /.test(l));
   assert.deepEqual(steps.map((l) => l.split(".")[0]), ["1", "2", "3", "4", "5", "6"], "steps 1–6, numbered in order");
   for (const want of [
@@ -2510,7 +2533,7 @@ test("Every kit README carries one canonical copy-this-prompt block, byte-identi
     "run nothing else until the smoke check passes",
     "A skipped `meter-moved` on a whole-% meter is not a failure",
     "If kits/status.json lists my plan as untested, show me the result and the issue link",
-    "\"Full measurement\" line",
+    "\"Standard:\" line",
     "reset-time check",
     "If my plan uses Codex, also run `misses`; if it prints a link, show it to me.",
     "Run the kit page's required setup check, then the smoke check",
@@ -2519,19 +2542,25 @@ test("Every kit README carries one canonical copy-this-prompt block, byte-identi
   assert.ok(!/a little longer/.test(ref), "prompt block says \"a little longer\" without saying than what");
 });
 
-test("Every kit README defines its full measurement and its Where to run rule", () => {
+test("Every kit README defines its standard and full measurements, the files each sends, and its Where to run rule", () => {
   for (const rel of KIT_READMES.slice(1)) {
     const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    const full = md.split("\n").filter((l) => l.startsWith("Full measurement: "));
-    assert.equal(full.length, 1, `${rel}: ${full.length} "Full measurement:" lines`);
-    assert.match(full[0], /optional/, `${rel}: the full-measurement line does not say what is optional`);
+    assert.ok(!/^Full measurement: /m.test(md), `${rel}: the old "Full measurement:" line is back`);
+    for (const level of ["Standard", "Full"]) {
+      const lines = md.split("\n").filter((l) => l.startsWith(`${level}: `));
+      assert.equal(lines.length, 1, `${rel}: ${lines.length} "${level}:" lines`);
+      assert.match(lines[0], /about \d+% of/, `${rel}: the ${level} line gives no quota share`);
+    }
+    const send = md.slice(md.search(/^## (Send your result|Submit)$/m));
+    assert.match(send, /Standard: .*\n?.*Full: /, `${rel}: the send section does not say which files each level sends`);
     assert.match(md, /^#{2,3} Where to run$/m, `${rel}: no Where to run section`);
     assert.ok(!/A plain terminal, not one inside/.test(md), `${rel}: the old plain-terminal requirement is back`);
     assert.ok(!/One set is required/.test(md), `${rel}: "One set is required" reads as if token weights were required`);
     assert.match(md, /\]\(\.\.\/README\.md#glossary\)/, `${rel}: no link to the glossary`);
   }
   const cx = fs.readFileSync(path.join(ROOT, "kits/codex/README.md"), "utf8");
-  assert.match(cx, /^Full measurement: run A, then run B, then `compare`/m);
+  assert.match(cx, /^Standard: run A /m);
+  assert.match(cx, /^Full: run A, then run B, then `compare --latest`/m);
   assert.match(cx, /weekly reset … · in …/, "codex: no reset-time step");
   assert.match(cx, /100 or more turns with follow-up calls/, "codex: no misses sample minimum");
   assert.match(cx, /smoke checks included/, "codex: misses does not say smoke sessions are left out");

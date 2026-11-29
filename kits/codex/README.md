@@ -8,7 +8,11 @@ Run the smoke check first; it uses one short prompt and one tiny tool task and g
 
 On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/codex/results/smoke-codex-<date>.json`. Its work folder is `~/.cache/codex-quota-runs/smoke-<random>/`, removed when the smoke check ends.
 
-Full measurement: run A, then run B, then `compare` ([2. Run](#2-run), [4. Result](#4-result)). [Token weights](#token-weights) and [Cache misses](#cache-misses) are optional and not part of it.
+Standard: run A ([2. Run](#2-run)), about 10% of the weekly limit; its result holds the plan's subsidy and the within-turn miss share.
+
+Full: run A, then run B, then `compare --latest` ([2. Run](#2-run), [4. Result](#4-result)), about 20% of the weekly limit.
+
+[Token weights](#token-weights) and [Cache misses](#cache-misses) are optional and not part of either.
 
 Terms (pp, arm, cycle, tick, whole-% meter, holdout, within-turn miss, `low_precision`): [glossary](../README.md#glossary).
 
@@ -22,7 +26,7 @@ Terms (pp, arm, cycle, tick, whole-% meter, holdout, within-turn miss, `low_prec
 ## Where to run
 
 - Run `check`, `smoke`, `run` and `api-check` where no other Codex or pi process runs, on any subscription: on Linux `smoke`, `run` and `api-check` stop with `close these first` while one does and `check` warns `close the processes listed above`; on macOS and Windows close them yourself.
-- Until both runs end, use nothing else logged in with the same ChatGPT account: no other Codex session (CLI, IDE extension, desktop app, chatgpt.com Codex tasks) and no other tool.
+- Until the last run ends, use nothing else logged in with the same ChatGPT account: no other Codex session (CLI, IDE extension, desktop app, chatgpt.com Codex tasks) and no other tool.
 - An AI tool on another subscription that is not Codex or pi (e.g. Claude Code on a Claude plan) may run every command.
 - `misses`, `compare`, `analyse`, `weights`, `prices` and `--dry-run` use no quota and may run anywhere, Codex included.
 
@@ -39,9 +43,12 @@ Pass `--plan` on Pro: its `plan_type` (`pro`, `prolite` or `promax`) does not na
 
 ## Values
 
-Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first weekly tick and counts whole workload cycles (run A: 20 tasks; run B: 1). It stops at a weekly tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10% of the weekly limit (whole-% meter; +5% if the meter shows decimals). At the cap it finishes the current cycle if that ends within +1%, else stops; the estimate is then the one at the last tick after a completed cycle, flagged `low_precision`. A run also stops at `--max-hours` (A 3, B 2) once the weekly meter has moved 3 points.
+Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first weekly tick and counts whole workload cycles: 20 tasks in run A; in run B each task is a one-task cycle. It stops at a weekly tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10 pp of the weekly limit (whole-% meter; +5 pp if the meter shows decimals), plus up to 1 pp to finish a cycle. A cycle that would not end within that 1 pp is cut at the cap; the estimate is then the one at the last tick after a completed cycle, flagged `low_precision`. A run also stops at `--max-hours` (A 3, B 2) once the weekly meter has moved 3 points.
 
-A run uses at most +11% of the weekly limit (+6% on a decimal meter): the cap and +1% to finish a cycle.
+| Measurement | Weekly limit used, whole-% meter | Decimal meter |
+|---|---|---|
+| Standard (run A) | about 10 pp, at most 11 pp | about 5 pp, at most 6 pp |
+| Full (runs A and B) | about 20 pp, at most 22 pp | about 10 pp, at most 12 pp |
 
 | Plan | Tasks at a time, A | Longest time, A | Tasks at a time, B | Longest time, B | Longest time, A and B back to back |
 |---|---|---|---|---|---|
@@ -79,7 +86,9 @@ cd ai-plan-value-main
 
 Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip), extract it, and open a terminal in the `ai-plan-value-main` folder.
 
-Or paste this into an AI coding tool:
+Or paste one of these into an AI coding tool.
+
+Standard (about 10% of the weekly limit):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -91,7 +100,24 @@ Model: <model id, or "default">
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+Never print, log or store my keys.
+```
+
+Full (about 20% of the weekly limit):
+
+```text
+Measure my AI subscription with the AI Plan Value kit.
+Plan: <plan name, e.g. ChatGPT Plus>
+Tool on that plan: <e.g. Codex CLI>
+Model: <model id, or "default">
+
+1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -104,34 +130,35 @@ Optional: run the kit's tests (about 30 s, no quota):
 
     node --test kits/codex/test/*.test.mjs
 
-Optional: print the commands without spending quota:
+Optional: print the commands and the tag the run will use, without spending quota:
 
     node kits/codex/scripts/codex-quota.mjs run --arm A --dry-run
 
+Its `tag` line reads `plus-A1 (free)`, or `(used)` with the free tag to pass.
+
 ## 2. Run
 
-Close every other Codex session (CLI, IDE extension, desktop app, chatgpt.com Codex tasks) and every other tool logged in with the same ChatGPT account until both runs end.
+Close every other Codex session (CLI, IDE extension, desktop app, chatgpt.com Codex tasks) and every other tool logged in with the same ChatGPT account until the last run ends.
 
 Before each run, run `check` and read its `weekly reset … · in …` line (no line: run the smoke check first). Start the run only if the reset is further away than the run's longest time in [Values](#values); on Plus add 5 h per run for the 5-hour pause.
 
-Run A first:
+Run A (standard and full):
 
-    node kits/codex/scripts/codex-quota.mjs run --arm A --tag plus-A1
+    node kits/codex/scripts/codex-quota.mjs run --arm A
 
-Then run B:
+Then run B (full only):
 
-    node kits/codex/scripts/codex-quota.mjs run --arm B --tag plus-B1
+    node kits/codex/scripts/codex-quota.mjs run --arm B
 
-On Pro, add your tier and name the tags after it:
+On Pro, add your tier, e.g. `--plan pro-20x`.
 
-    node kits/codex/scripts/codex-quota.mjs run --arm A --plan pro-20x --tag pro20-A1
-    node kits/codex/scripts/codex-quota.mjs run --arm B --plan pro-20x --tag pro20-B1
+Each run takes the next free tag of its plan and arm (`plus-A1`, then `plus-A2`, …; Pro 20x: `pro-20x-A1`) and prints it with its result file on its first lines (`run <tag> · …`, `result <file>`) and its last line (`run <tag> · result <file>`).
 
 Press `Ctrl-C` once to stop after the current tasks and analyse up to that point; press it again to quit at once.
 
 Task folders: `~/.cache/codex-quota-runs/<tag>/`. Logs and manifest: `kits/codex/results/runs/<tag>/`. Result: `kits/codex/results/<tag>.json`.
 
-If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names (e.g. `plus-A2`), or add `--overwrite` to delete all three and run the tag again.
+With `--tag <tag>`, if any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--overwrite` to delete all three and run the tag again.
 
 ## 3. Watch
 
@@ -150,15 +177,15 @@ Plans without a 5-hour window show no `5h` column.
 
 ## 4. Result
 
-Each run writes `kits/codex/results/<tag>.json` and prints a summary. Compare the two runs:
+Each run writes `kits/codex/results/<tag>.json` and prints a summary. Full measurement: compare the newest A and B results of the plan and model:
 
-    node kits/codex/scripts/codex-quota.mjs compare kits/codex/results/plus-A1.json kits/codex/results/plus-B1.json
+    node kits/codex/scripts/codex-quota.mjs compare --latest
 
-This writes `kits/codex/results/compare-plus-A1-vs-plus-B1.json`.
+It prints the two result files it used (`A …`, `B …`) and the compare file it wrote (`wrote kits/codex/results/compare-<A tag>-vs-<B tag>.json`). On Pro add `--plan pro-20x`; for another model add `--model <slug>`.
 
-To analyse a run again:
+To analyse a run again, with the tag the run printed:
 
-    node kits/codex/scripts/codex-quota.mjs analyse --run plus-A1
+    node kits/codex/scripts/codex-quota.mjs analyse --run <tag>
 
 | Line | Value |
 |---|---|
@@ -173,22 +200,22 @@ To analyse a run again:
 
 ## Token weights
 
-Optional; not part of the full measurement. Measures the meter's weight for uncached input, cached input, visible output and reasoning, each relative to its API price (uncached input = 1), on the 5-hour and weekly windows.
+Optional; not part of the standard or full measurement. Measures the meter's weight for uncached input, cached input, visible output and reasoning, each relative to its API price (uncached input = 1), on the 5-hour and weekly windows.
 
 A set is the four arms run one after another on one account. Start each arm with the 5-hour limit at 55% or less, and with the weekly reset further away than the arm's time below:
 
-    node kits/codex/scripts/codex-quota.mjs run --arm cache --tag plus-cache1 --set plus1
-    node kits/codex/scripts/codex-quota.mjs run --arm input --tag plus-input1 --set plus1
-    node kits/codex/scripts/codex-quota.mjs run --arm output --tag plus-output1 --set plus1
-    node kits/codex/scripts/codex-quota.mjs run --arm reasoning --tag plus-reasoning1 --set plus1
+    node kits/codex/scripts/codex-quota.mjs run --arm cache --set plus1
+    node kits/codex/scripts/codex-quota.mjs run --arm input --set plus1
+    node kits/codex/scripts/codex-quota.mjs run --arm output --set plus1
+    node kits/codex/scripts/codex-quota.mjs run --arm reasoning --set plus1
 
-Fit them, with your A and B runs as holdouts:
+Fit them with the tags the runs printed, with your A and B runs (or A alone) as holdouts:
 
     node kits/codex/scripts/codex-quota.mjs weights --runs plus-cache1,plus-input1,plus-output1,plus-reasoning1,plus-A1,plus-B1
 
-Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json>`. The result is `kits/codex/results/weights-<plan>-<model>.json`; send it. `weights` needs one set. A second set is optional: run the four arms again with new tags and `--set plus2`, then list all eight runs in `weights`.
+Runs kept in another folder: add `--runs-dir <folder holding <tag>/manifest.json>`. The result is `kits/codex/results/weights-<plan>-<model>.json`; send it. `weights` needs one set. A second set is optional: run the four arms again with `--set plus2`, then list all eight runs in `weights`.
 
-Each arm stops at +8% of the 5-hour limit (+1% to finish a cycle), cap only. Without a 5-hour limit (Pro) it stops at +3% of the weekly limit. `--arm-points N` sets the points.
+Each arm stops at +8 pp of the 5-hour limit, plus up to 1 pp to finish a cycle, cap only. Without a 5-hour limit (Pro) it stops at +3 pp of the weekly limit, plus up to 1 pp to finish a cycle. `--arm-points N` sets the points.
 
 | Plan | Per arm | Per set |
 |---|---|---|
@@ -227,17 +254,17 @@ The result is `kits/codex/results/weights-<plan>-<model>-pooled.json`.
 
 | Message or flag | Do |
 |---|---|
-| `cached N% of input: below 80%` (cache arm) | press `Ctrl-C`, rerun with `--cache-mode fresh` and a new `--tag` |
+| `cached N% of input: below 80%` (cache arm) | press `Ctrl-C`, rerun with `--cache-mode fresh` |
 | `cache_low` | same |
 | `run <tag> not found` | pass `--runs-dir <folder holding <tag>/manifest.json>` |
 | `5h at N%: start a weight arm at 55% or less` | run after the 5-hour reset |
-| `run_short`, `window_unusable` (warning or error) | rerun that arm with `--arm-points 12` and a new `--tag` |
+| `run_short`, `window_unusable` (warning or error) | rerun that arm with `--arm-points 12` |
 | `window_unusable` (info, weekly) | send the result as is |
 | `single_set`, `arm_low_precision`, `precision … not reached` | send the result as is |
 | `results on different plans` or `models` | pool one plan and model at a time |
 | arms of one set with different `set` ids | pass `--set <id>` to `weights` |
 | `arm_impure`, `holdout_miss`, `windows_differ`, `weight_unidentified` | send the result as is |
-| `run_contaminated` | rerun that arm with a new `--tag` |
+| `run_contaminated` | rerun that arm |
 
 `weights --fit plus-A1` fits the `within-turn miss` weight from run A. Without it the weight is held at 0 and flagged `miss_weight_held`; send the result as is. Every run in the result lists `misses` (tokens, API $, share of API $).
 
@@ -247,7 +274,7 @@ To read rollouts straight from the sessions folder:
 
 ## Cache misses
 
-Optional; not part of the full measurement. Uses no quota and may run anywhere, Codex included. Run:
+Optional; not part of the standard or full measurement. Uses no quota and may run anywhere, Codex included. Run:
 
     node kits/codex/scripts/codex-quota.mjs misses
 
@@ -305,8 +332,8 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `low_precision` | send the result as is |
 | `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--overwrite` to delete that run and start it again |
 | `no price for <model>` | run the `prices` command it prints |
-| `meter_jump`, `meter_moved_idle` | close everything else using the account; rerun with a new `--tag` |
-| `other_codex_session` | close that session; rerun with a new `--tag` |
+| `meter_jump`, `meter_moved_idle` | close everything else using the account; rerun |
+| `other_codex_session` | close that session; rerun |
 | `window_reset` on weekly | rerun inside one week |
 | `window_unusable` on weekly | rerun with a larger `--max-pct` or `--max-hours` |
 | `window_missing` | send the result as is |
@@ -322,7 +349,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--cache-mode` | `resume`, `fresh` | `resume` |
 | `--plan` | `plus`, `pro-10x`, `pro-20x`, `pro-500` | from `plan_type`; required on Pro |
 | `--model` | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-6-astra` | `gpt-6.2-sol` |
-| `--tag` | letters, digits, `.` `_` `-` | `<date>-<arm>` |
+| `--tag` | letters, digits, `.` `_` `-` | first free `<plan>-<arm>N`, e.g. `plus-A1` |
 | `--precision` | 95% half-width ÷ estimate of weekly $/pp to stop at | 0.1 |
 | `--max-pct` | weekly points since the start | 10 (whole-% meter), 5 (decimal readings) |
 | `--max-hours` | hours; applies once the weekly meter has moved 3 points | A 3, B 2; token-weight arms: no hours stop |
@@ -337,6 +364,8 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--overwrite` | delete the run, work folder and result of a used `--tag` and start it again | off |
 | `--dry-run` | print commands only | off |
 
+`compare` takes two result files, or `--latest` with `--plan` (default: the plan of the newest A or B result) and `--model` (default `gpt-6.2-sol`), and `--out <file>`.
+
 `analyse` also takes `--dir <folder of rollout-*.jsonl, searched recursively>` or `--from <ISO> --to <ISO>`, with `--root <dir>`, `--plan`, `--model`, `--effort`, `--out <file>`.
 
 `weights` takes `--runs <tags or folders>`, `--holdout <tags>` (default: every run that is not a token-weight arm), `--fit <tags>` (runs to fit that are not token-weight arms), `--runs-dir <folders>`, `--sessions-dir <folder>` (default `~/.codex/sessions`), `--plan`, `--model`, `--boot` (400), `--seed` (1), `--out <file>`.
@@ -347,6 +376,9 @@ Refresh `kits/codex/prices.json` from the site data:
 
 ## Send your result
 
-Open a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue and attach both result files and the compare file, e.g. `kits/codex/results/plus-A1.json`, `plus-B1.json` and `compare-plus-A1-vs-plus-B1.json`.
+Open a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue and attach:
+
+- Standard: the file on run A's `result` line.
+- Full: the files on run A's and run B's `result` lines, and the file on the `wrote` line of `compare --latest`.
 
 After a token-weight fit, also attach `kits/codex/results/weights-<plan>-<model>.json`.

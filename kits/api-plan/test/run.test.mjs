@@ -373,7 +373,7 @@ test("the old pacing options fail with what to pass instead", async () => {
       assert.match(r.stderr, new RegExp(`${old[0]} is gone: the run stops at --precision \\(default 0\\.1\\) or --max-pct points of the plan's window \\(default 10 on whole-percent meters, 5 otherwise\\)`));
     }
     const d = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--dry-run"], { env: { ZAI_API_KEY: "" }, dir });
-    assert.match(d.stdout, /stop +±10% over whole 24-call cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\) of weekly · ceiling 85%/);
+    assert.match(d.stdout, /stop +±10% over whole 24-call cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\) of weekly, plus up to 1 pp to finish a cycle · ceiling 85%/);
     assert.match(d.stdout, /pacing +meter read after every call/);
     const k = await kit(["run", "--provider", "kimi", "--model", "kimi-k3", "--plan", "Kimi Allegretto", "--dry-run"], { env: { KIMI_API_KEY: "" }, dir });
     assert.match(k.stdout, /pacing +manual reading after every call; every 5 calls when the first reading shows decimals/);
@@ -481,6 +481,46 @@ test("run: a used tag is refused with the next free one, before any call", async
       assert.equal(r.code, 1);
       assert.match(r.stderr, /run glm1 exists: pass --tag glm2, or --overwrite to delete run glm1 and start it again/);
       assert.ok(fs.existsSync(path.join(dir, "results", "runs", "glm1")));
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run without --tag: the provider, plan and arm's next free tag, printed with the result file at the start and the end; the dry run shows a used tag as run refuses it", async () => {
+  const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.06, "5h": 0.03 }, start: { weekly: 20.3, "5h": 4.1 } });
+  const dir = scratch();
+  const PLAN = ["--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)"];
+  try {
+    fs.mkdirSync(path.join(dir, "results", "runs", "glm-coding-lite-118-mixed-run1"), { recursive: true });
+    const used = await kit(["run", ...PLAN, "--tag", "glm-coding-lite-118-mixed-run1", "--dry-run"], { env: { ZAI_API_KEY: KEY }, dir });
+    assert.equal(used.code, 0, used.stderr);
+    assert.match(used.stdout, /^tag +glm-coding-lite-118-mixed-run1 \(used\) · run glm-coding-lite-118-mixed-run1 exists: pass --tag glm-coding-lite-118-mixed-run2, or --overwrite to delete run glm-coding-lite-118-mixed-run1 and start it again$/m);
+    assert.match((await kit(["run", ...PLAN, "--dry-run"], { env: { ZAI_API_KEY: KEY }, dir })).stdout, /^tag +glm-coding-lite-118-mixed-run2 \(free\)$/m);
+    assert.match((await kit(["run", ...PLAN, "--arm", "cache", "--dry-run"], { env: { ZAI_API_KEY: KEY }, dir })).stdout, /^tag +glm-coding-lite-118-mixed-cache1 \(free\)$/m);
+    const r = await kit(["run", ...PLAN, "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST], { env: { ZAI_API_KEY: KEY }, dir });
+    assert.equal(r.code, 0, r.stderr + r.stdout);
+    const file = path.join(dir, "results", "glm-coding-lite-118-mixed-run2.json");
+    assert.match(r.stdout, /^run glm-coding-lite-118-mixed-run2 · /m);
+    assert.ok(r.stdout.includes(`\nresult   ${file}\n`), "result file at the start");
+    assert.ok(r.stdout.trimEnd().endsWith(`run glm-coding-lite-118-mixed-run2 · result ${file}`), r.stdout.slice(-300));
+    assert.equal(resultOf(dir, "glm-coding-lite-118-mixed-run2").tag, "glm-coding-lite-118-mixed-run2");
+  } finally {
+    await fake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("README and dry run state the cap's finishing slack in the same words (CAP_SLACK_TEXT)", async () => {
+  const { CAP_SLACK_TEXT } = await import("../../lib/stop.mjs");
+  const md = fs.readFileSync(path.join(here, "..", "README.md"), "utf8");
+  assert.ok(md.includes(CAP_SLACK_TEXT), "README");
+  assert.ok(!/within \+1%|\(\+1% to finish/.test(md), "README keeps an old cap wording");
+  const dir = scratch();
+  try {
+    for (const arm of [[], ["--arm", "cache"]]) {
+      const d = await kit(["run", "--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", ...arm, "--dry-run"], { env: { ZAI_API_KEY: KEY }, dir });
+      assert.ok(d.stdout.includes(CAP_SLACK_TEXT), d.stdout);
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

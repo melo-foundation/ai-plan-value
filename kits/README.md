@@ -19,7 +19,11 @@ cd ai-plan-value-main
 
 Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip), extract it, and open a terminal in the `ai-plan-value-main` folder.
 
-Or paste this into an AI coding tool:
+Or paste one of these into an AI coding tool.
+
+Standard: one run, about 10% of the plan's limit. Full: the standard run and one more check, about 20% (API plan kit: about 42%).
+
+Standard (about 10% of the plan's limit):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -31,7 +35,24 @@ Model: <model id, or "default">
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+Never print, log or store my keys.
+```
+
+Full (about 20% of the plan's limit; API plan kit: about 42%):
+
+```text
+Measure my AI subscription with the AI Plan Value kit.
+Plan: <plan name, e.g. ChatGPT Plus>
+Tool on that plan: <e.g. Codex CLI>
+Model: <model id, or "default">
+
+1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -88,13 +109,13 @@ Send results by opening a [Quota measurement](https://github.com/melo-foundation
 
 **Smoke check.** The smoke check is a short test of the kit on your plan: one short prompt, then one tiny tool task (the API plan kit: one follow-up call) and a second meter reading. It uses a few cents of quota and tells you whether a full measurement will work.
 
-**Full measurement.** The full measurement is the set of runs a kit page names on its "Full measurement" line, and the result you send comes from it. Anything else on the page, such as token weights, is optional.
+**Standard and full measurement.** The standard measurement is the run a kit page names on its "Standard:" line, and the full measurement adds the check on its "Full:" line; you send the result files of the one you ran. Anything else on the page, such as the Codex token weights, is optional.
 
 **Arm.** An arm is one kind of workload, run on its own under its own tag. The Codex and harness kits have arm A (coding tasks) and arm B (prompts that reuse little cache), and the token-weight arms (`cache`, `input`, `output`, `reasoning`, `write`) each load mostly one kind of token.
 
 **Set.** A set is the token-weight arms run one after another on one account. A token-weight fit needs one set, and a second set from the same or another account makes it more precise.
 
-**Cycle.** A cycle is one pass through an arm's fixed list of tasks or calls: 20 tasks in arm A, 1 task in arm B, 24 calls in the API plan kit. The kits count whole cycles only, so every task in the list weighs the same in the result.
+**Cycle.** A cycle is one pass through an arm's fixed list of tasks or calls: 20 tasks in arm A, 24 calls in the API plan kit. In arm B each task is a cycle of its own (a one-task cycle), so a precision stop in arm B needs at least 2 tasks after the first tick. The kits count whole cycles only, so every task in the list weighs the same in the result.
 
 **Tick.** A tick is a moment when the meter's shown value goes up by one step, for example from 22% to 23% on a whole-% meter. A measurement starts at the first tick and stops at a later tick, so the usage between the two is known to the meter's step.
 

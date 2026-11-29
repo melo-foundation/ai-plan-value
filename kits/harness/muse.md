@@ -63,4 +63,4 @@ Status: Untested
 |---|---|
 | `Muse Code needs --contributor on \| off` | pass the contributor mode set in Muse Code `/settings` |
 | `META_API_KEY is set` | unset it and log in with the plan's account |
-| `Subscription quota exhausted` in Muse Code `stderr` | the 5-hour allowance ran out: rerun after its reset with a new `--tag` |
+| `Subscription quota exhausted` in Muse Code `stderr` | the 5-hour allowance ran out: rerun after its reset |

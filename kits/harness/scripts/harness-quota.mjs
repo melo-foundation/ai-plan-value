@@ -30,7 +30,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, getAdapter } from "./adapters/index.mjs";
 import { acuTasks, analyse, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
-import { DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, manualEvery, maxPctFor, capText, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
+import { CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, manualEvery, maxPctFor, capText, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
 import { stopCheck } from "../../lib/cycles.mjs";
 import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
@@ -38,7 +38,7 @@ import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/si
 import { hhmm, nowIso, otherProcesses, parseArgs, redact, sleep, splitJsonStream, sq, whichBin } from "./lib/util.mjs";
 import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../../codex/workload/tasks.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
-import { claimTag } from "../../lib/tags.mjs";
+import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
 import { siteUsdPerPp, stuckMeter } from "./lib/stuck.mjs";
 
 /**
@@ -262,8 +262,11 @@ async function cmdRun(a) {
   const meterTimeoutMs = Number(a["meter-timeout-s"] ?? 90) * 1000;
   if (!(precision > 0 && precision < 1)) fail("--precision: a fraction between 0 and 1, e.g. 0.1");
   for (const [k, v] of Object.entries({ every, "max-pct": maxPct, "ceiling-pct": ceilingPct, "idle-min": idleMin, "task-timeout-min": timeoutMs, "max-tasks": maxTasks })) if (!(v >= 0) || (k !== "idle-min" && !(v > 0))) fail(`--${k}: a positive number`);
-  const tag = typeof a.tag === "string" ? a.tag : `${new Date().toISOString().slice(0, 10)}-${ad.id}-${arm}`;
-  if (!/^[\w.-]+$/.test(tag)) fail("--tag: letters, digits, . _ - only");
+  if (a.tag != null && (typeof a.tag !== "string" || !/^[\w.-]+$/.test(a.tag))) fail("--tag: letters, digits, . _ - only");
+  const tagPaths = (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)];
+  // without --tag: the harness, plan and arm's first free tag (antigravity-google-ai-pro-A1, …-A2, …)
+  const tag = a.tag || freeTag(tagBase(ad.id, plan, arm), tagPaths);
+  const resultFile = path.join(RESULTS_DIR, `${tag}.json`);
   const runDir = path.join(RUNS_DIR, tag);
   const logDir = path.join(runDir, "logs");
   const workRoot = path.join(WORK_BASE, tag);
@@ -278,7 +281,7 @@ async function cmdRun(a) {
   const fineWindow = autoRequested && ad.meter.fineWindow && ad.meter.fineWindow !== window ? ad.meter.fineWindow : null;
   // a precision stop waits for one full cycle of arm A's tasks
   const cycleLength = arm === "A" ? TASKS_A.length : 1;
-  const stopLine = `${precisionText(precision, "meter", cycleLength)}, or ${decimalKnown ? `+${maxPct} pp` : capText(maxOpt)} of the ${window} meter · ceiling ${ceilingPct}%${fineWindow ? ` · ${fineWindow} meter reported` : ""}`;
+  const stopLine = `${precisionText(precision, "meter", cycleLength)}, or ${decimalKnown ? `+${maxPct} pp` : capText(maxOpt)} of the ${window} meter, ${CAP_SLACK_TEXT} · ceiling ${ceilingPct}%${fineWindow ? ` · ${fineWindow} meter reported` : ""}`;
   const meterWhere = ad.meter.manual.where + (ad.meter.manual.url ? ` (${ad.meter.manual.url})` : "");
 
   if (a["dry-run"]) {
@@ -289,8 +292,10 @@ async function cmdRun(a) {
     log(`meter      ${autoRequested ? `auto: ${ad.meter.auto.route}; manual if it fails` : `manual: ${meterWhere}`} · ${ad.meter.unit} · window ${window}`);
     log(`stop       ${stopLine}`);
     log(`pacing     ${autoRequested || every === 1 ? "reading after every task" : `reading every ${every} tasks`} · idle check ${idleMin} min before and after`);
+    log(`tag        ${tagLine(tag, tagPaths, !!a.overwrite)}`);
     log(`work dir   ${workRoot}`);
     log(`run dir    ${runDir}`);
+    log(`result     ${resultFile}`);
     log(`workload   v${WORKLOAD_VERSION} ${workloadHash()}${arm === "B" ? ` · ${B_ROWS} CSV rows per prompt` : ` · ${TASKS_A.length} tasks, repeated until the stop`}`);
     for (let n = 0; n < 3; n++) {
       const t = taskAt(n);
@@ -308,7 +313,7 @@ async function cmdRun(a) {
     return;
   }
 
-  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)], overwrite: !!a.overwrite, fail, log });
+  claimTag({ tag, pathsOf: tagPaths, overwrite: !!a.overwrite, fail, log });
   const version = harnessVersion(ad, bin, a);
   if (!version) fail(ad.bin == null ? `${ad.name}: ${ad.install}` : `${bin} not found: ${ad.install}, or pass --bin <path>`);
   const procs = otherProcesses(ad.procMatch);
@@ -352,6 +357,7 @@ async function cmdRun(a) {
   log(`stop     ${stopLine}`);
   log(`work dir ${workRoot}`);
   log(`run dir  ${runDir}`);
+  log(`result   ${resultFile}`);
   log(`meter    ${mode === "auto" ? `auto (${ad.meter.auto.route})` : `manual: ${meterWhere}`}`);
 
   process.on("SIGINT", () => {
@@ -590,6 +596,7 @@ async function cmdRun(a) {
     log(`\nstopped: ${m.stopReason}`);
     if (m.stopRule && !m.stopRule.reached && m.tasks.length) log(`low precision: ${m.stopRule.halfWidth == null ? "no 95% interval" : `±${Math.round(m.stopRule.halfWidth * 1000) / 10}%`} at the stop; target ±${Math.round(precision * 100)}%`);
     analyseAndWrite({ run: tag, site: a.site });
+    log(`run ${tag} · result ${resultFile}`);
   }
 }
 
@@ -969,7 +976,7 @@ run options
   --task-timeout-min  per task (default 25)
   --max-tasks         default 200
   --arm               A coding tasks (default) | B low-cache prompts
-  --tag               run name (default <date>-<harness>-<arm>)
+  --tag               run name (default: the first free <harness>-<plan>-<arm>N)
   --bin               harness binary
   --site              combined.json (default public/data/combined.json)
   --gemini-sandbox    docker | podman | sandbox-exec (Gemini CLI)

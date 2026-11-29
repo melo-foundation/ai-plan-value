@@ -34,12 +34,12 @@ import { fileURLToPath } from "node:url";
 import { ADAPTERS, adapterFor, allowancePrimary, baseUrlFor, planAllowance, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
 import { analyseRun, apiStop, RUN_SCHEMA, typedResolution } from "./fit.mjs";
-import { ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, capText, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, capText, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { WORKLOAD_CYCLE, promptAt, WORKLOAD_VERSION, workloadHash, approxTokens } from "../workload/prompts.mjs";
 import { API_ARM_CYCLE, API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
-import { claimTag } from "../../lib/tags.mjs";
+import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 export const KIT_VERSION = "1.1.0";
@@ -636,8 +636,11 @@ async function cmdRun(a) {
   if (arm === "write" && ctx.api !== "anthropic") fail("--arm write needs the Anthropic API (--api anthropic): OpenAI-style APIs do not bill cache writes");
   if (arm && ctx.mode === "manual") fail(`--arm ${arm} needs an automatic meter: ${ad.provider} is read by hand`);
   ctx.effortParam = !a["no-effort"];
-  const tag = typeof a.tag === "string" ? a.tag : `${new Date().toISOString().slice(0, 10)}-${ad.id}${arm ? `-${arm}` : ""}`;
-  if (!/^[\w.-]+$/.test(tag)) fail("--tag: letters, digits, . _ - only");
+  if (a.tag != null && (typeof a.tag !== "string" || !/^[\w.-]+$/.test(a.tag))) fail("--tag: letters, digits, . _ - only");
+  const tagPaths = (t) => [path.join(RUNS_DIR, t), path.join(RESULTS_DIR, `${t}.json`)];
+  // without --tag: the provider, plan and arm's first free tag (glm-coding-lite-118-mixed-run1, …-cache1, …)
+  const tag = a.tag || freeTag(tagBase(ad.id, ctx.fee?.plan, arm ?? "run"), tagPaths);
+  const resultFile = path.join(RESULTS_DIR, `${tag}.json`);
   const maxTokens = numOpt(a, "max-tokens", arm ? ARM_MAX_TOKENS[arm] : 4000);
   const promptOf = (n) => (arm ? armPromptAt(arm, n, tag) : promptAt(n, tag));
   const idleMin = numOpt(a, "idle-min", ctx.mode === "manual" ? 2 : 3);
@@ -659,7 +662,7 @@ async function cmdRun(a) {
   const everyOpt = a.every != null ? Math.max(1, Math.round(numOpt(a, "every", 1))) : null;
   // a precision stop waits for one full cycle of the workload's prompt profiles (the arms repeat one shape)
   const cycleLength = arm ? API_ARM_CYCLE[arm] ?? 1 : WORKLOAD_CYCLE;
-  const stopLine = (w) => (arm ? `${maxOpt != null ? `+${maxOpt} pp` : `+${ARM_POINTS_WHOLE} pp (+${ARM_POINTS_DECIMAL} on a decimal meter)`} of ${w}, cap only · ceiling ${ceilingPct}%` : `${precisionText(precision, "meter", cycleLength, "call")}, or ${capText(maxOpt)} of ${w} · ceiling ${ceilingPct}%`);
+  const stopLine = (w) => (arm ? `${maxOpt != null ? `+${maxOpt} pp` : `+${ARM_POINTS_WHOLE} pp (+${ARM_POINTS_DECIMAL} on a decimal meter)`} of ${w}, ${CAP_SLACK_TEXT}, cap only · ceiling ${ceilingPct}%` : `${precisionText(precision, "meter", cycleLength, "call")}, or ${capText(maxOpt)} of ${w}, ${CAP_SLACK_TEXT} · ceiling ${ceilingPct}%`);
   const callTimeoutMs = numOpt(a, "call-timeout-s", 300) * 1000;
   const capacityOpt = a.capacity != null ? numOpt(a, "capacity", null) : null;
   const dry = !!a["dry-run"];
@@ -682,11 +685,14 @@ async function cmdRun(a) {
     log(`pacing    ${ctx.mode === "manual" ? (everyOpt != null && everyOpt > 1 ? `manual reading every ${everyOpt} calls` : `manual reading after every call${everyOpt == null ? "; every 5 calls when the first reading shows decimals" : ""}`) : pollEvery > 1 ? `meter read every ${pollEvery} calls` : "meter read after every call"}`);
     if (arm) log(`workload  arms v${ARM_WORKLOAD_VERSION} ${armWorkloadHash()} · ${arm} · ~${Math.round((prompt0.system.length + prompt0.user.length) / 4)} input tokens · max_tokens ${maxTokens}${prompt0.effort && ctx.effortParam ? ` · effort ${prompt0.effort}` : ""}`);
     else log(`workload  v${WORKLOAD_VERSION} ${workloadHash()} · shared, shared, unique · ~${approxTokens().shared} / ~${approxTokens().unique} input tokens · max_tokens ${maxTokens}`);
+    log(`tag       ${tagLine(tag, tagPaths, !!a.overwrite)}`);
+    log(`run dir   ${runDir}`);
+    log(`result    ${resultFile}`);
     log("\nNo calls made.");
     return;
   }
 
-  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(RESULTS_DIR, `${t}.json`)], overwrite: !!a.overwrite, fail, log });
+  claimTag({ tag, pathsOf: tagPaths, overwrite: !!a.overwrite, fail, log });
   if (!ctx.key) fail(`set ${ad.env} to the plan's API key`);
   if (!ctx.fee) fail(`--plan <name>; run: node kits/api-plan/scripts/api-plan.mjs plans --provider ${ad.id}`);
   fs.mkdirSync(runDir, { recursive: true });
@@ -729,6 +735,7 @@ async function cmdRun(a) {
   save();
   log(`run ${tag} · ${ad.provider} · ${ctx.model} · plan ${ctx.fee.plan} · meter ${ctx.mode}`);
   log(`run file ${path.join(runDir, "run.json")}`);
+  log(`result   ${resultFile}`);
 
   process.on("SIGINT", () => {
     interrupted++;
@@ -910,6 +917,7 @@ async function cmdRun(a) {
   save();
   if (lineReader) lineReader.close();
   analyseAndWrite({ run: tag });
+  log(`run ${tag} · result ${resultFile}`);
 }
 
 function analyseAndWrite(a) {
@@ -1119,7 +1127,7 @@ run options
   --set <id>          --arm: set id in the run record (default today's date, UTC)
   --ceiling-pct N     never pass N% of a monthly or weekly window (default ${DEFAULT_CEILING_PCT})
   --every N           calls between manual readings (default 1; 5 when the first reading shows decimals)
-  --tag <tag>         run name (default <date>-<provider>)
+  --tag <tag>         run name (default: the first free <provider>-<plan>-<arm or run>N)
   --region <r>        cn | intl | sgp (per adapter)
   --api <style>       openai | anthropic | ollama
   --base-url <url>    API base URL

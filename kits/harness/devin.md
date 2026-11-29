@@ -90,5 +90,5 @@ Status: Untested
 |---|---|
 | `set DEVIN_API_KEY (cog_…) and DEVIN_ORG_ID` | set both, or drop `--devin-api` |
 | `HTTP 401`, `HTTP 403` | create a new token with session access, or drop `--devin-api` |
-| `no_acus`, `acus_missing` | type each session's ACUs; rerun with a new `--tag` |
+| `no_acus`, `acus_missing` | type each session's ACUs; rerun |
 | `Devin has no automatic meter` | run without `--auto-meter` |

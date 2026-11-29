@@ -33,9 +33,9 @@
 
 import * as RF from "../codex/scripts/rollout-fit.mjs";
 import { splitEpochs } from "./epochs.mjs";
-import { DEFAULT_PRECISION, maxPctFor, relHalfWidth, usedPp } from "./stop.mjs";
+import { CAP_SLACK_PP, DEFAULT_PRECISION, maxPctFor, relHalfWidth, usedPp } from "./stop.mjs";
 
-export const CAP_SLACK_PP = 1;
+export { CAP_SLACK_PP };
 /**
  * Cycles a precision stop needs: 2, so that the interval carries a between-cycle term. On the
  * real Plus run A (GPT-6.2 Sol), one cycle gave 14.04× ±4.5% (fit only) against 13.22× for the

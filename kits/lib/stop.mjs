@@ -29,6 +29,15 @@ export const DEFAULT_MAX_PCT = 5;
 /** Cap for whole-percent meters (ChatGPT weekly, whole-% dashboards): two whole cycles need the room. */
 export const DEFAULT_MAX_PCT_WHOLE = 10;
 
+/**
+ * Points past the cap a run may go to finish the current cycle (kits/lib/cycles.mjs cycleDecide).
+ * One constant for the rule, the dry-run stop lines (CAP_SLACK_TEXT) and the README wording (a
+ * test compares them).
+ */
+export const CAP_SLACK_PP = 1;
+/** The cap's finishing slack as every stop line and README states it. */
+export const CAP_SLACK_TEXT = `plus up to ${CAP_SLACK_PP} pp to finish a cycle`;
+
 /** Cap for the stop line: "+3 pp" for --max-pct 3; "+10 pp (+5 on a decimal meter)" by default. */
 export function capText(option) {
   return option != null ? `+${option} pp` : `+${DEFAULT_MAX_PCT_WHOLE} pp (+${DEFAULT_MAX_PCT} on a decimal meter)`;
@@ -105,7 +114,7 @@ export function lowPrecisionDetail(rule) {
 
 /** Stop rule record kept in a run manifest; update() copies a decide() result into it. */
 export function ruleRecord({ precision, maxPct, window, fineWindow = null, cycleLength = null, capOnly = false, extra = {} }) {
-  return { rule: capOnly ? "fixed budget (cap only)" : "tick-aligned whole cycles", precision, maxPct, capSlackPp: 1, minCycles: 2, cycleLength, window, fineWindow, ...(capOnly ? { capOnly: true } : {}), ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
+  return { rule: capOnly ? "fixed budget (cap only)" : "tick-aligned whole cycles", precision, maxPct, capSlackPp: CAP_SLACK_PP, minCycles: 2, cycleLength, window, fineWindow, ...(capOnly ? { capOnly: true } : {}), ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, stopWindow: null, fine: [] };
 }
 /**
  * stopWindow: the window the rule ran on (the plan window for subsidy runs; for token-weight arms

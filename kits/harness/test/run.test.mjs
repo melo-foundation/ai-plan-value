@@ -194,7 +194,7 @@ test("run, decimal automatic meter: stops at ±10% over 2 whole 20-task cycles, 
   assert.ok(res.run.tasks >= 40, `${res.run.tasks} tasks: a precision stop waits for 2 whole 20-task cycles`);
   assert.ok(res.cycles?.usable && res.cycles.cycles >= 2, JSON.stringify(res.cycles));
   assert.ok(!codes(res).includes("low_precision"));
-  assert.match(r.stdout, /stop {5}±10% over whole 20-task cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\) of the weekly meter · ceiling 85%/);
+  assert.match(r.stdout, /stop {5}±10% over whole 20-task cycles \(2\+\), at a meter tick, or \+10 pp \(\+5 on a decimal meter\) of the weekly meter, plus up to 1 pp to finish a cycle · ceiling 85%/);
   assert.equal(res.precision.maxPct, 5, "decimal readings: the 5 pp cap");
 });
 
@@ -267,4 +267,33 @@ test("run: a used tag is refused with the next free one, before the harness is s
   const o = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", path.join(s.root, "no-grok"), "--tag", "gr1", "--overwrite"], { env: s.env, meter: s.meter });
   assert.match(o.stdout, /run gr1 deleted \(--overwrite\): .*gr1\.json/);
   assert.ok(!fs.existsSync(path.join(s.scratch, "results", "gr1.json")));
+});
+
+test("run without --tag: the harness, plan and arm's next free tag, printed with the result file at the start and the end; the dry run shows a used tag as run refuses it", async () => {
+  const s = setup("tag-default", "grok", 30);
+  fs.mkdirSync(path.join(s.scratch, "results"), { recursive: true });
+  fs.writeFileSync(path.join(s.scratch, "results", "grok-supergrok-A1.json"), "{}");
+  const dry = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "grok-supergrok-A1", "--dry-run"], { env: s.env, meter: s.meter });
+  assert.equal(dry.code, 0, dry.stderr);
+  assert.match(dry.stdout, /^tag +grok-supergrok-A1 \(used\) · run grok-supergrok-A1 exists: pass --tag grok-supergrok-A2, or --overwrite to delete run grok-supergrok-A1 and start it again$/m);
+  const free = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--dry-run"], { env: s.env, meter: s.meter });
+  assert.match(free.stdout, /^tag +grok-supergrok-A2 \(free\)$/m);
+  assert.match((await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--arm", "B", "--bin", s.bin, "--dry-run"], { env: s.env, meter: s.meter })).stdout, /^tag +grok-supergrok-B1 \(free\)$/m);
+  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--auto-meter", "--max-pct", "3", ...common], { env: s.env, meter: s.meter });
+  assert.equal(r.code, 0, r.stderr + r.stdout);
+  const file = path.join(s.scratch, "results", "grok-supergrok-A2.json");
+  assert.match(r.stdout, /^run grok-supergrok-A2 · Grok Build /m);
+  assert.ok(r.stdout.includes(`\nresult   ${file}\n`), "result file at the start");
+  assert.ok(r.stdout.trimEnd().endsWith(`run grok-supergrok-A2 · result ${file}`), r.stdout.slice(-300));
+  assert.ok(fs.existsSync(file));
+});
+
+test("README and dry run state the cap's finishing slack in the same words (CAP_SLACK_TEXT)", async () => {
+  const { CAP_SLACK_TEXT } = await import("../../lib/stop.mjs");
+  const md = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.ok(md.includes(CAP_SLACK_TEXT), "README");
+  assert.ok(!/within \+1 point|\+1% to finish/.test(md), "README keeps an old cap wording");
+  const s = setup("tag-cap", "grok", 30);
+  const dry = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--dry-run"], { env: s.env, meter: s.meter });
+  assert.ok(dry.stdout.includes(CAP_SLACK_TEXT), dry.stdout);
 });

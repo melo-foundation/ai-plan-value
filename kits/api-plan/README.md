@@ -9,7 +9,9 @@ Run the smoke check first; it uses one short prompt and one follow-up call and g
 
 Use your provider's `--provider`, key variable and `--model` from the table below. On a manual meter, type the dashboard value at each `used:` prompt (two). On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/api-plan/results/smoke-<provider>-<date>.json`. The smoke check makes API calls only and writes no work folder.
 
-Full measurement: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)), then send its result file. [Token weights](#token-weights) are optional and not part of it.
+Standard: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)): about 10% of the plan window (5% on a decimal meter).
+
+Full: the mixed run, then one [token-weight](#token-weights) set with the mixed run as holdout: about 42% of the plan window (17% on a decimal meter; 50% and 20% with `--arm write`). Needs an automatic meter.
 
 Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glossary](../README.md#glossary).
 
@@ -43,7 +45,7 @@ Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glo
 | `opencode` | OpenCode Go, Go Plus, Go Teams | `OPENCODE_API_KEY` | automatic | `GET opencode.ai/inference/go/v1/usage` (documented) | https://opencode.ai/console/go | Untested |
 | `opendesign` | OpenDesign Go, Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
 
-Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at 10% of the limit on a whole-% meter (5% when the readings show decimals); at the cap it finishes a cycle that ends within +1%. No real run yet; per-plan estimates at the 5% cap (API $, calls, time; double them at the 10% cap):
+Starts at the first tick of the plan window and counts whole 24-call workload cycles. Stops at a tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10 pp of the limit on a whole-% meter (+5 pp when the readings show decimals), plus up to 1 pp to finish a cycle. No real run yet; per-plan estimates at the 5% cap (API $, calls, time; double them at the 10% cap):
 
     node kits/api-plan/scripts/api-plan.mjs estimate
 
@@ -91,7 +93,9 @@ cd ai-plan-value-main
 
 Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip), extract it, and open a terminal in the `ai-plan-value-main` folder.
 
-Or paste this into an AI coding tool:
+Or paste one of these into an AI coding tool.
+
+Standard (about 10% of the plan window; 5% on a decimal meter):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -103,7 +107,24 @@ Model: <model id, or "default">
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+Never print, log or store my keys.
+```
+
+Full (about 42% of the plan window; 17% on a decimal meter):
+
+```text
+Measure my AI subscription with the AI Plan Value kit.
+Plan: <plan name, e.g. ChatGPT Plus>
+Tool on that plan: <e.g. Codex CLI>
+Model: <model id, or "default">
+
+1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -124,7 +145,7 @@ Optional: run the kit's tests (about 2 min, no quota):
 
     node --test kits/api-plan/test/*.test.mjs
 
-Optional: print the request without spending quota:
+Optional: print the request and the tag the run will use, without spending quota:
 
     node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --dry-run
 
@@ -136,11 +157,13 @@ Before the run, read the plan window's reset time (automatic meters: the `meter 
 
 Automatic meter:
 
-    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --tag glm-lite-1
+    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)"
 
 Manual meter:
 
-    node kits/api-plan/scripts/api-plan.mjs run --provider kimi --model kimi-k3 --plan "Kimi Allegretto" --tag kimi-allegretto-1
+    node kits/api-plan/scripts/api-plan.mjs run --provider kimi --model kimi-k3 --plan "Kimi Allegretto"
+
+Each run takes the next free tag of its provider, plan and arm (`glm-coding-lite-118-mixed-run1`, then `…-run2`; token-weight arms `…-cache1` and so on) and prints its result file on its first lines (`result <file>`) and its last line (`run <tag> · result <file>`).
 
 At each `meter>` prompt, open the dashboard and type the window's value with every digit it shows:
 
@@ -157,7 +180,7 @@ Press `Ctrl-C` once to stop after the current call and analyse up to that point;
 
 Run file: `kits/api-plan/results/runs/<tag>/run.json`. Result: `kits/api-plan/results/<tag>.json`.
 
-If either exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--overwrite` to delete both and run the tag again.
+With `--tag <tag>`, if either exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--overwrite` to delete both and run the tag again.
 
 ## 3. Watch
 
@@ -176,7 +199,7 @@ One line per call:
 
 Each run writes `kits/api-plan/results/<tag>.json` and prints a summary. To analyse a run again:
 
-    node kits/api-plan/scripts/api-plan.mjs analyse --run glm-lite-1
+    node kits/api-plan/scripts/api-plan.mjs analyse --run <tag>
 
 | Line | Value |
 |---|---|
@@ -194,17 +217,17 @@ Each run writes `kits/api-plan/results/<tag>.json` and prints a summary. To anal
 
 ## Token weights
 
-Optional; not part of the full measurement. Measures the meter's weight for uncached input, cached input, cache writes, visible output and reasoning, each relative to its API price (uncached input = 1), per provider and model, on every window the meter reports.
+Part of the full measurement; not of the standard one. Measures the meter's weight for uncached input, cached input, cache writes, visible output and reasoning, each relative to its API price (uncached input = 1), per provider and model, on every window the meter reports.
 
 Requirements: an automatic meter (not `kimi`, `step`, `opendesign` or `--manual`). Reasoning gets its own weight on OpenAI-style APIs only (`completion_tokens_details.reasoning_tokens`); on `--api anthropic` and `ollama` thinking counts as output.
 
-Run the arms one after another, then fit them with a mixed run as holdout:
+Run the arms one after another, then fit them with the tags the runs printed and the mixed run as holdout:
 
-    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm cache --tag glm-cache1
-    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm input --tag glm-input1
-    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm output --tag glm-output1
-    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm reasoning --tag glm-reasoning1
-    node kits/api-plan/scripts/api-plan.mjs weights --runs glm-cache1,glm-input1,glm-output1,glm-reasoning1,glm-lite-1
+    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm cache
+    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm input
+    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm output
+    node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)" --arm reasoning
+    node kits/api-plan/scripts/api-plan.mjs weights --runs <cache tag>,<input tag>,<output tag>,<reasoning tag>,<mixed run tag>
 
 On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is `kits/api-plan/results/weights-<plan>-<model>.json`.
 
@@ -216,9 +239,9 @@ On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is 
 | `reasoning` | a short puzzle, number-only answer | 16000 | `reasoning_effort: high` (OpenAI); `thinking` (Anthropic); `think: true` (Ollama) |
 | `write` | a unique ≈ 30k-token system prompt with `cache_control` (Anthropic API only) | 16 | none |
 
-Each arm stops at +8% of the plan window on a whole-% meter, +3% on a decimal one (+1% to finish a cycle), cap only. `--max-pct N` sets the points; `--window` picks the window. Four arms use 32% on whole-% meters, 12% otherwise; five arms 40% and 15%.
+Each arm stops at +8 pp of the plan window on a whole-% meter, +3 pp on a decimal one, plus up to 1 pp to finish a cycle, cap only. `--max-pct N` sets the points; `--window` picks the window. Four arms use 32% on whole-% meters, 12% otherwise; five arms 40% and 15%.
 
-One set is the arms run one after another on one account (`--set <id>`, default today's date). `weights` needs one set; a second is optional: run the arms again with new tags and another `--set`, then list every run in `weights`. To pool result files from several accounts or contributors:
+One set is the arms run one after another on one account (`--set <id>`, default today's date). `weights` needs one set; a second is optional: run the arms again with another `--set`, then list every run in `weights`. To pool result files from several accounts or contributors:
 
     node kits/api-plan/scripts/api-plan.mjs weights --pool weights-a.json,weights-b.json
 
@@ -228,7 +251,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `--arm write needs the Anthropic API` | add `--api anthropic` where the provider has one, or skip the write arm |
 | HTTP 400 on `output` or `reasoning` | rerun that arm with `--no-effort` |
 | `cache_low` | send the result as is |
-| `run_short`, `window_unusable` | rerun that arm with a larger `--max-pct` and a new `--tag` |
+| `run_short`, `window_unusable` | rerun that arm with a larger `--max-pct` |
 | `single_set`, `arm_low_precision`, `precision … not reached` | send the result as is |
 | `arm_impure`, `holdout_miss`, `windows_differ` | send the result as is |
 | `results on different plans` or `models` | pool one provider, plan and model at a time |
@@ -252,13 +275,13 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `--target is gone`, `--usd-target is gone` | drop the option; use `--max-pct` or `--precision` |
 | `low_precision` | send the result as is; on a manual meter, for a tighter result rerun with `--every 1` if you passed a larger `--every` |
 | `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--overwrite` to delete that run and start it again |
-| `meter_moved_idle`, `meter_jump` | close everything else using the plan; rerun with a new `--tag` |
+| `meter_moved_idle`, `meter_jump` | close everything else using the plan; rerun |
 | `window_reset` (error) | rerun inside one window |
 | `window_unusable` | rerun with a larger `--max-pct` |
 | `model_mismatch` | pass `--expect-model <name the responses carry>` if it is an alias; otherwise send the result as is |
 | `no_usage` | send the result as is |
 | `dashboard_usd_differs` | send the result as is |
-| `allowance_unmeasured` | rerun with a larger `--max-pct` and a new `--tag` |
+| `allowance_unmeasured` | rerun with a larger `--max-pct` |
 
 ## Options
 
@@ -267,7 +290,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `--provider` | `kimi`, `glm`, `minimax`, `bailian`, `deeprelay`, `ollama`, `step`, `mimo`, `opencode`, `opendesign` | none |
 | `--model` | the model name the provider's API takes | none |
 | `--plan` | a name from `plans` | none |
-| `--tag` | letters, digits, `.` `_` `-` | `<date>-<provider>` (`-<arm>` with `--arm`) |
+| `--tag` | letters, digits, `.` `_` `-` | first free `<provider>-<plan>-<arm or run>N`, e.g. `glm-coding-lite-118-mixed-run1` |
 | `--arm` | `cache`, `input`, `output`, `reasoning`, `write` | none (mixed workload) |
 | `--no-effort` | omit the effort field on `output` and `reasoning` | off |
 | `--manual` | type the meter from the dashboard | automatic where the table says so |
@@ -296,6 +319,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 
 ## Send your result
 
-Open a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue, pick harness `API plan kit`, and attach `kits/api-plan/results/<tag>.json`.
+Open a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue, pick harness `API plan kit`, and attach:
 
-After a token-weight fit, also attach `kits/api-plan/results/weights-<plan>-<model>.json`.
+- Standard: the file on the mixed run's `result` line.
+- Full: that file and `kits/api-plan/results/weights-<plan>-<model>.json` from `weights`.

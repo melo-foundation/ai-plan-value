@@ -10,7 +10,7 @@
  *   node kits/codex/scripts/codex-quota.mjs analyse --run <tag> | --dir <folder> | --from <ISO> --to <ISO> [options]
  *   node kits/codex/scripts/codex-quota.mjs weights --runs <tag>,<tag>,… [--runs-dir <folder>] [options]
  *   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
- *   node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json>
+ *   node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json> | --latest [--plan <plan>] [--model <slug>]
  *   node kits/codex/scripts/codex-quota.mjs prices [--site <combined.json>] [--models a,b]
  *   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> --to <date>]   (no calls)
  *   node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N]   (OPENAI_API_KEY, temporary CODEX_HOME)
@@ -33,12 +33,12 @@ import * as RF from "./rollout-fit.mjs";
 import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../workload/tasks.mjs";
 import { PLANS, PLAN_IDS, DEFAULT_PLAN_ID, planById, planFee, resolvePlan } from "./plans.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
-import { claimTag } from "../../lib/tags.mjs";
+import { claimTag, freeTag, tagLine, tagPart } from "../../lib/tags.mjs";
 import { ARM_CYCLE, WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPrompt, cacheFirst, cacheFresh } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
 import * as MS from "./misses.mjs";
 import * as AC from "./api-check.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -371,6 +371,9 @@ function cmdCheck(a) {
     log(`plan ${plan.name} · ${fee != null ? `$${fee}/month` : "no fee"}`);
     if (fee == null) warn.push(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
   }
+  // the tags `run` without --tag takes next (Plus until a reading or --plan names the plan, as in `run`)
+  const tagPlan = plan || (a.plan ? null : planById(DEFAULT_PLAN_ID));
+  if (tagPlan) log(`next tags ${["A", "B"].map((arm) => freeTag(`${tagPart(tagPlan.id)}-${arm}`, tagPaths)).join(" · ")}`);
   const wk = last?.rate?.windows?.weekly?.pct;
   const need = 2 * DEFAULT_MAX_PCT_WHOLE;
   if (wk != null && wk + need > DEFAULT_CEILING_PCT) warn.push(`weekly at ${wk}%: A + B use up to ${need} pp; start below ${DEFAULT_CEILING_PCT - need}%`);
@@ -567,6 +570,9 @@ const lastRate = (sessions) => lastRateEvent(sessions)?.rate || null;
 
 const numOpt = (a, k) => (a[k] == null ? null : Number(a[k]));
 
+/** Every path a run tag uses: run folder, work folder, result file (kits/lib/tags.mjs). */
+const tagPaths = (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)];
+
 function saveManifest(dir, m) {
   fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
 }
@@ -605,10 +611,7 @@ async function cmdRun(a) {
   if (asked.maxHours != null && !(asked.maxHours > 0)) fail("--max-hours: a number above 0");
   // a path is made absolute: resumed calls start in the stream's folder
   const bin = typeof a.codex === "string" ? (a.codex.includes("/") ? path.resolve(a.codex) : a.codex) : "codex";
-  const tag = a.tag || `${new Date().toISOString().slice(0, 10)}-${arm}`;
-  if (!/^[\w.-]+$/.test(tag)) fail("--tag: letters, digits, . _ - only");
-  const runDir = path.join(RUNS_DIR, tag);
-  const workRoot = path.join(WORK_BASE, tag);
+  if (a.tag != null && (typeof a.tag !== "string" || !/^[\w.-]+$/.test(a.tag))) fail("--tag: letters, digits, . _ - only");
   const dry = !!a["dry-run"];
   const taskAt = (n) => {
     if (cfg.weights) {
@@ -643,6 +646,11 @@ async function cmdRun(a) {
     fail(err.message);
   }
   if (planFee(plan) == null) fail(`${plan.name}: no monthly fee in scripts/billing-periods.mjs`);
+  // without --tag: the plan and arm's first free tag (plus-A1, plus-A2, …)
+  const tag = a.tag || freeTag(`${tagPart(plan.id)}-${arm}`, tagPaths);
+  const runDir = path.join(RUNS_DIR, tag);
+  const workRoot = path.join(WORK_BASE, tag);
+  const resultFile = path.join(RESULTS_DIR, `${tag}.json`);
   let pace = pacing({ arm, plan, model, prices, ...asked });
   // arms A and B: only the weekly meter decides; Plus's 5h meter is reported. Weight arms: a fixed
   // budget on the 5h meter (weekly where the plan has none), the other meter reported
@@ -650,8 +658,8 @@ async function cmdRun(a) {
   const cycleLength = arm === "A" ? TASKS_A.length : cfg.weights ? ARM_CYCLE[arm] ?? 1 : 1;
   const stopText = (fine) =>
     cfg.weights
-      ? `+${pace.armPoints} pp of the ${pace.stopWindow} meter (+1 to finish a cycle) · ceiling ${maxWeekly}% weekly${fine ? ` · ${pace.stopWindow === "5h" ? "weekly" : "5h"} meter reported` : ""}`
-      : `${precisionText(precision, "weekly meter", cycleLength)}, or +${maxPct} pp of the weekly meter, or ${pace.maxHours} h · ceiling ${maxWeekly}%${fine ? " · 5h meter reported" : ""}`;
+      ? `+${pace.armPoints} pp of the ${pace.stopWindow} meter, ${CAP_SLACK_TEXT} · ceiling ${maxWeekly}% weekly${fine ? ` · ${pace.stopWindow === "5h" ? "weekly" : "5h"} meter reported` : ""}`
+      : `${precisionText(precision, "weekly meter", cycleLength)}, or +${maxPct} pp of the weekly meter, ${CAP_SLACK_TEXT}, or ${pace.maxHours} h · ceiling ${maxWeekly}%${fine ? " · 5h meter reported" : ""}`;
   const paceLine = (p, fine) =>
     `plan       ${plan.name} · $${planFee(plan)}/month · ${p.usdPerPp ? `site $${p.usdPerPp.toFixed(2)}/weekly pp` : "no site value"}\n` +
     `stop       ${stopText(fine)}\n` +
@@ -664,8 +672,10 @@ async function cmdRun(a) {
     log(`dry run · arm ${arm} (${cfg.label}) · tag ${tag} · model ${model} · effort ${effort}`);
     log(paceLine(pace, plan.id === "plus"));
     log(`prices     ${model} $${price.input} / $${price.cachedInput} / $${price.output} per 1M (input / cached / output), as of ${price.asOf ?? prices.asOf}`);
+    log(`tag        ${tagLine(tag, tagPaths, !!a.overwrite)}`);
     log(`work dir   ${workRoot}`);
     log(`run dir    ${runDir}`);
+    log(`result     ${resultFile}`);
     if (cfg.weights) log(`workload   arms v${ARM_WORKLOAD_VERSION} ${armWorkloadHash()} · ${cfg.label}${arm === "cache" ? ` · ${cacheMode}` : ""}`);
     else log(`workload   v${WORKLOAD_VERSION} ${workloadHash()}${arm === "B" ? ` · ${B_ROWS} CSV rows per prompt` : ` · ${TASKS_A.length} tasks, repeated in rounds until the stop`}`);
     log(`\nidle check (before and after): ping, ${settleMin} min, ping, ${idleMin} min, ping`);
@@ -696,7 +706,7 @@ async function cmdRun(a) {
     return;
   }
 
-  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)], overwrite: !!a.overwrite, fail, log });
+  claimTag({ tag, pathsOf: tagPaths, overwrite: !!a.overwrite, fail, log });
   const v = codexVersion(bin);
   if (!v) fail(`codex not found (${bin})`);
   const procs = otherAgentProcesses();
@@ -737,6 +747,7 @@ async function cmdRun(a) {
   log(`run ${tag} · arm ${arm} (${cfg.label}) · ${model} ${effort}`);
   log(`work dir ${workRoot}`);
   log(`run dir  ${runDir}`);
+  log(`result   ${resultFile}`);
 
   process.on("SIGINT", () => {
     interrupted++;
@@ -953,6 +964,7 @@ async function cmdRun(a) {
   for (const s of all.filter((s) => RF.isUnder(s.cwd, workRoot))) fs.copyFileSync(s.file, path.join(dest, path.basename(s.file)));
   log(`\nstopped: ${m.stopReason}`);
   analyseAndWrite({ run: tag });
+  log(`run ${tag} · result ${resultFile}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1537,9 +1549,42 @@ function printSummary(r) {
 // compare
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * compare --latest: the newest arm A and arm B result files in `dir` for one plan and model (by
+ * the run's first call, else generatedAt). plan: a plan id, or null for the plan of the newest A
+ * or B result of the model. Returns { plan, model, a, b } with file paths (null when none).
+ */
+export function latestPair(dir, { plan = null, model = DEFAULT_MODEL } = {}) {
+  const rows = [];
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    if (!f.endsWith(".json")) continue;
+    let r;
+    try {
+      r = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+    } catch {
+      continue;
+    }
+    if (r?.schema !== RF.RESULT_SCHEMA || !["A", "B"].includes(r.arm) || r.model !== model) continue;
+    rows.push({ file: path.join(dir, f), arm: r.arm, plan: r.plan, at: Date.parse(r.run?.start ?? r.generatedAt ?? "") || 0 });
+  }
+  rows.sort((x, y) => y.at - x.at || y.file.localeCompare(x.file));
+  const p = plan ?? rows[0]?.plan ?? null;
+  const pick = (arm) => rows.find((x) => x.arm === arm && x.plan === p)?.file ?? null;
+  return { plan: p, model, a: pick("A"), b: pick("B") };
+}
+
 function cmdCompare(a) {
-  const [fa, fb] = a._.slice(1);
-  if (!fa || !fb) fail("usage: compare <result-a.json> <result-b.json>");
+  let [fa, fb] = a._.slice(1);
+  if (a.latest) {
+    if (fa || fb) fail("compare --latest takes no files");
+    const model = typeof a.model === "string" ? a.model : DEFAULT_MODEL;
+    const L = latestPair(RESULTS_DIR, { plan: typeof a.plan === "string" ? a.plan : null, model });
+    if (!L.a || !L.b) fail(`compare --latest: no ${[!L.a && "arm A", !L.b && "arm B"].filter(Boolean).join(" or ")} result for ${L.plan ?? "any plan"} · ${model} in ${RESULTS_DIR}`);
+    [fa, fb] = [L.a, L.b];
+    log(`A  ${fa}`);
+    log(`B  ${fb}`);
+  }
+  if (!fa || !fb) fail("usage: compare <result-a.json> <result-b.json> | compare --latest [--plan <plan>] [--model <slug>]");
   const A = JSON.parse(fs.readFileSync(fa, "utf8"));
   const B = JSON.parse(fs.readFileSync(fb, "utf8"));
   const c = RF.compareResults(A, B);
@@ -1721,7 +1766,7 @@ const HELP = `codex-quota ${KIT_VERSION}
   node kits/codex/scripts/codex-quota.mjs check [--plan <plan>] [--model <slug>] [--codex <path>]
   node kits/codex/scripts/codex-quota.mjs run --arm A|B|cache|input|output|reasoning [options]
   node kits/codex/scripts/codex-quota.mjs analyse --run <tag> | --dir <folder> | --from <ISO> [--to <ISO>] [options]
-  node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json> [--out <file>]
+  node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json> | --latest [--plan <plan>] [--model <slug>] [--out <file>]
   node kits/codex/scripts/codex-quota.mjs weights --runs <tag>,<tag>,… [--runs-dir <folder>] [options]
   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
   node kits/codex/scripts/codex-quota.mjs prices [--site public/data/combined.json] [--models ${PRICED_MODELS.join(",")}]
@@ -1733,7 +1778,7 @@ run options
   --cache-mode        resume | fresh (cache arm; default resume)
   --plan              ${PLAN_IDS.join(" | ")} (default from plan_type; required for Pro)
   --model             codex model slug, passed as -m (default ${DEFAULT_MODEL}); needs a price in prices.json
-  --tag               run name (default <date>-<arm>)
+  --tag               run name (default: the first free <plan>-<arm>N, e.g. plus-A1)
   --precision         stop when the 95% interval of weekly $/pp is within ± this fraction (default ${DEFAULT_PRECISION})
   --max-pct           A, B: stop after this many weekly points since the start (default ${DEFAULT_MAX_PCT_WHOLE} on whole-percent meters, ${DEFAULT_MAX_PCT} otherwise)
   --max-hours         A, B: stop after this many hours once weekly made ${MIN_STOP_STEPS} steps (default A ${ARMS.A.maxHours}, B ${ARMS.B.maxHours})

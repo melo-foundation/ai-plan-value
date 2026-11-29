@@ -6,7 +6,11 @@ Smoke check: one short prompt; it prints the meters it read. On a plan `kits/sta
 
     node kits/claude-code/scripts/quota-probe.mjs probe --ping
 
-Full measurement: the weekly-bar interactive run (first row of step 3), then steps 4 and 5. The other rows of step 3 and the holdout (step 6) are optional.
+Standard: the weekly-bar interactive run (first row of step 3), then steps 4 and 5: about 10% of the weekly bar (5% on a decimal meter).
+
+Full: the standard run, then the 5h-bar interactive run (second row of step 3) with steps 4 and 5 for its file: about 10% of the weekly bar and 10% of the 5h bar.
+
+The `claude -p` rows of step 3 and the holdout (step 6) are optional.
 
 Terms (pp, arm, cycle, tick, whole-% meter, holdout): [glossary](../README.md#glossary).
 
@@ -54,7 +58,9 @@ cd ai-plan-value-main
 
 Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip), extract it, and open a terminal in the `ai-plan-value-main` folder.
 
-Or paste this into an AI coding tool:
+Or paste one of these into an AI coding tool.
+
+Standard (about 10% of the weekly bar):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -66,7 +72,24 @@ Model: <model id, or "default">
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+Never print, log or store my keys.
+```
+
+Full (about 10% of the weekly bar and 10% of the 5h bar):
+
+```text
+Measure my AI subscription with the AI Plan Value kit.
+Plan: <plan name, e.g. ChatGPT Plus>
+Tool on that plan: <e.g. Codex CLI>
+Model: <model id, or "default">
+
+1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -90,7 +113,7 @@ Never print, log or store my keys.
    | Bar and class | Command |
    |---|---|
    | weekly bar, interactive (the site's figure; required, run first) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 7d --class interactive --plan ultra` |
-   | 5h bar, interactive (optional) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 5h --class interactive --plan ultra` |
+   | 5h bar, interactive (full measurement) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 5h --class interactive --plan ultra` |
    | 5h bar, `claude -p` (optional) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 5h --class sdk --plan ultra` |
    | weekly bar, `claude -p` (optional) | `node kits/claude-code/scripts/quota-probe.mjs run --model claude-opus-5-5 --bar 7d --class sdk --plan ultra` |
 
@@ -172,7 +195,12 @@ The submission stores no credentials, prompts, paths or email. `account_hash` = 
 
 ## Submit
 
-Either:
+Files to send:
+
+- Standard: the weekly-bar run's `.jsonl` and `.raw.jsonl`.
+- Full: also the 5h-bar run's two files.
+
+Then either:
 
 - commit the `.jsonl` under `data/quota-weights/submissions/anthropic/` and open a pull request, or
 - open a "Quota weights submission" issue and attach the `.jsonl` and the `.raw.jsonl`.

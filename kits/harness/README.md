@@ -13,7 +13,9 @@ Use the `--harness`, `--plan` and required inputs from your tool's page. When as
 | `--manual` | on / off | off: the automatic meter where the harness has one |
 | `--task-timeout-min` | minutes | 10 |
 
-Full measurement: one arm A run (the default) with the command from your tool's page ([2. Run](#2-run)), then send its result file. `--arm B` is optional.
+Standard: one arm A run (the default) with the command from your tool's page ([2. Run](#2-run)): about 10% of the plan's meter (5% on a decimal meter).
+
+Full: the arm A run, then the same command with `--arm B`: about 20% of the plan's meter (10% on a decimal meter).
 
 Terms (pp, arm, cycle, tick, whole-% meter, `low_precision`): [glossary](../README.md#glossary).
 
@@ -69,7 +71,9 @@ cd ai-plan-value-main
 
 Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip), extract it, and open a terminal in the `ai-plan-value-main` folder.
 
-Or paste this into an AI coding tool:
+Or paste one of these into an AI coding tool.
+
+Standard (about 10% of the plan's meter; 5% on a decimal meter):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -81,7 +85,24 @@ Model: <model id, or "default">
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+Never print, log or store my keys.
+```
+
+Full (about 20% of the plan's meter; 10% on a decimal meter):
+
+```text
+Measure my AI subscription with the AI Plan Value kit.
+Plan: <plan name, e.g. ChatGPT Plus>
+Tool on that plan: <e.g. Codex CLI>
+Model: <model id, or "default">
+
+1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
+2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It takes hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -96,9 +117,11 @@ Optional: run the kit's tests (about 1.5 min, no quota):
 
     node --test kits/harness/test/*.test.mjs
 
-Optional: print the commands without spending quota:
+Optional: print the commands and the tag the run will use, without spending quota:
 
     node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro" --dry-run
+
+Its `tag` line reads `antigravity-google-ai-pro-A1 (free)`, or `(used)` with the free tag to pass.
 
 Optional: list the plans with fee and site multiple:
 
@@ -110,13 +133,17 @@ Close every other session of the harness and every other tool on the same accoun
 
 Before the run, read the meter window's reset time (automatic meters: the `meter reading … · resets …` line of `check --auto-meter`; typed-in meters: the usage page your tool's page names). The run time is unknown until the first real run: start right after a reset, or with at least a day left on a weekly or monthly window. A run that crosses the reset ends with `window_reset`; rerun it.
 
-Run the command from your tool's page, with a tag:
+Run the command from your tool's page:
 
-    node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok" --tag supergrok-1
+    node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok"
+
+For the full measurement, run it again with `--arm B`.
+
+Each run takes the next free tag of its harness, plan and arm (`grok-supergrok-A1`, then `grok-supergrok-A2`, …) and prints its result file on its first lines (`result <file>`) and its last line (`run <tag> · result <file>`).
 
 Stopping rule: [kits/README.md](../README.md). Time is unknown until the first real run.
 
-The measurement starts at the first tick of the plan's meter and counts whole workload cycles (run A: 20 tasks; run B: 1). At the cap the run finishes a cycle that ends within +1 point. A run stopped by the cap carries the `low_precision` flag. A result with fewer than 3 steps or no interval carries `low_precision` and no subsidy.
+The measurement starts at the first tick of the plan's meter and counts whole workload cycles: 20 tasks in arm A; in arm B each task is a one-task cycle. The cap is +10 pp of the meter (+5 pp on a decimal meter), plus up to 1 pp to finish a cycle. A run stopped by the cap carries the `low_precision` flag. A result with fewer than 3 steps or no interval carries `low_precision` and no subsidy.
 
 ### Manual readings
 
@@ -139,13 +166,13 @@ Press `Ctrl-C` once to stop after the current task, give the final reading and a
 
 Task folders: `~/.cache/harness-quota-runs/<tag>/`. Logs and manifest: `kits/harness/results/runs/<tag>/`. Result: `kits/harness/results/<tag>.json`.
 
-If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--overwrite` to delete all three and run the tag again.
+With `--tag <tag>`, if any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--overwrite` to delete all three and run the tag again.
 
 ## 3. Result
 
 Each run writes `kits/harness/results/<tag>.json` and prints a summary. To analyse a run again:
 
-    node kits/harness/scripts/harness-quota.mjs analyse --run supergrok-1
+    node kits/harness/scripts/harness-quota.mjs analyse --run <tag>
 
 | Line | Value |
 |---|---|
@@ -179,7 +206,7 @@ Failures for one tool: that tool's page.
 | `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--overwrite` to delete that run and start it again |
 | `no aaPricing for <model>` | pick a `--model` the site prices |
 | `first task made no calls`, `3 failed tasks in a row` | send the `stderr` lines with your result |
-| `meter_moved_idle`, `meter_jump` | close everything else on the account; rerun with a new `--tag` |
+| `meter_moved_idle`, `meter_jump` | close everything else on the account; rerun |
 | `window_reset` | rerun inside one window |
 | `window_unusable`, `low_precision` | rerun with a smaller `--every`, or `--auto-meter` |
 | `low_precision` | send the result as is; for a tighter result rerun with `--auto-meter`, or `--every 1` if you passed a larger `--every` |
@@ -210,7 +237,7 @@ Options for one tool (`--effort`, `--window`, `--bin` defaults, sandbox and requ
 | `--max-tasks` | tasks | 200 |
 | `--meter-timeout-s` | seconds per automatic reading | 90 |
 | `--arm` | `A` (coding tasks), `B` (low-cache prompts) | `A` |
-| `--tag` | letters, digits, `.` `_` `-` | `<date>-<harness>-<arm>` |
+| `--tag` | letters, digits, `.` `_` `-` | first free `<harness>-<plan>-<arm>N`, e.g. `grok-supergrok-A1` |
 | `--bin` | path | per harness |
 | `--site` | path to `combined.json` | `public/data/combined.json` |
 | `--force` | start with other harness processes or preflight warnings | off |
@@ -219,4 +246,7 @@ Options for one tool (`--effort`, `--window`, `--bin` defaults, sandbox and requ
 
 ## Send your result
 
-Open a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue and attach `kits/harness/results/<tag>.json`.
+Open a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue and attach:
+
+- Standard: the file on the arm A run's `result` line.
+- Full: the files on the arm A and arm B runs' `result` lines.
