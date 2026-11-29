@@ -165,6 +165,7 @@ subsidy = 100 × $ per point × 4 weeks ÷ $20
 
 - Fit: four single-kind runs (cached input, uncached input, output, reasoning), GPT-6.2 Sol, one set, `status: "provisional"`, 2026-11-28.
 - Check: the single-prompt run, predicted ÷ measured meter use 0.999 (0.942–1.060).
+- Cache rate does not change the ChatGPT Plus token subsidy: cached input weight 1.00 (0.87–1.14). Only input re-sent within a turn (weight 0.00) changes it; see Re-sent input.
 
 | Cell | $ per weekly point (95% CI) | Token subsidy (95% CI) | From |
 |---|---|---|---|
@@ -175,7 +176,7 @@ subsidy = 100 × $ per point × 4 weeks ÷ $20
 - The token subsidy sets `subsidyMultiple` and `subsidyByMode` for AA Intelligence task, CursorBench and per 1M tokens.
 - σ_W on these rows, every metric: widest 95% interval of an identified weight as a ln half-width ÷ 1.96, min 0.05. ln(1.145 ÷ 0.866) ÷ 2 ÷ 1.96 = 0.073 (`REL.tokenWeightSigma`, `stats.reliability.ownMeasurements.tokenWeights`).
 - Grade: S4 (one account, own token logs + first-party meter), σ_S 0.2, no transfer step (no †), no upstream cap.
-- API prices per 1M tokens: GPT-6.2 Sol and GPT-6.1 Sol $2 input, $0.10 cached, $10 output; GPT-6.2 Astra $8, $0.40, $40.
+- API prices per 1M tokens: GPT-6.2 Sol and GPT-6.1 Sol $2 input, $0.10 cached, $10 output; GPT-6.2 Astra $8, $0.40, $40; source: [Artificial Analysis API](https://artificialanalysis.ai/) (`price_1m_input_tokens`, `price_1m_cache_hit_tokens`, `price_1m_output_tokens`), 2026-11-26, recorded in `kits/codex/prices.json`.
 
 ### Re-sent input (miss share)
 
