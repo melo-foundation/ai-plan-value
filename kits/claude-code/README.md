@@ -25,13 +25,23 @@ Terms (pp, arm, cycle, tick, whole-% meter, holdout): [glossary](../README.md#gl
 
 ### Where to run
 
-- Run every command in a terminal outside Claude Code with `CLAUDE_CODE_ENTRYPOINT` unset; `run` and `record-holdout` stop while it is set, so Claude Code itself cannot run them.
+- Run `run` and `record-holdout` in a terminal outside Claude Code with `CLAUDE_CODE_ENTRYPOINT` unset; they stop while it is set.
+- `start --oauth` may run inside Claude Code: its job unsets `CLAUDE_CODE_ENTRYPOINT`, `CLAUDECODE` and the other Claude Code session variables and sets `DISABLE_AUTOUPDATER=1`. Claude Code on this plan runs `probe --oauth` and `probe --ping`, then `start --oauth` (Standard) or `start --oauth --full` (Full), and stays idle until the job ends.
+- `start` needs tmux and `--oauth` (the idle baselines are read from `api.anthropic.com/api/oauth/usage`). Add `--plan`, `--model` and `--submitter <your GitHub login>`. It stops (`Ctrl-C`) each run after `--max-hours` (default 10). Ultra: `start` only, no `--full`.
+- `start` launches the weekly-bar interactive run; `start --full` launches the weekly-bar run, then the 5h-bar run. Each is one background job: a `tmux` session when tmux is installed (watch: `tmux attach -t <tag>`), else a detached process. It waits 60 s, then runs; it prints the tag, the log `kits/claude-code/results/runs/<tag>/run.log`, `ends by <time> (worst case)` and the `status` command, and exits.
+- Until the job ends, do not use Claude Code or the plan. At the end, and at a pause for a reset, it sends a desktop notification (`notify-send`, `osascript` or a PowerShell toast; else a terminal bell). `--no-notify`: none.
+- `status --latest` (or `status <tag>`) reads the log and prints `running`, `finished`, `failed` or `stopped`, the step, the last log line and, once finished, the files to attach. It uses no quota.
+- Without tmux or detached processes (`start` fails, or the job dies when the AI tool's command ends), the AI tool gives you each command that uses quota to run in a separate terminal.
 - `probe` runs with `CLAUDE_CODE_ENTRYPOINT` set and prints whether it is set.
 - `probe --oauth` reads both bars from `api.anthropic.com/api/oauth/usage`: no model call, no quota.
 - `probe --ping` sends one one-word prompt to `claude-haiku-5-5` through `claude -p`: it uses a little quota.
 - Until the run ends, keep the account idle on every other device and surface: web, desktop, phone, scheduled and cloud agents.
 - An AI tool on another subscription (e.g. Codex on a ChatGPT plan) may run every command from its own terminal.
 - `run --dry-run`, `set-raw` and the fitter use no quota and may run anywhere.
+
+    node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --submitter <your GitHub login>
+    node kits/claude-code/scripts/quota-probe.mjs start --oauth --full --plan max --submitter <your GitHub login>
+    node kits/claude-code/scripts/quota-probe.mjs status --latest
 
 ### Set up
 
@@ -73,9 +83,9 @@ Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
-3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on another subscription, run every kit command yourself. If you run on the plan being measured, run only the setup check, the smoke check and `start`, and use nothing else of that plan. If that section or `start` rules you out, give me each command that uses quota to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Standard instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -90,9 +100,9 @@ Model: <model id, or "default">
 
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files. If my model is "default", use the model kits/NEEDED.md names for my plan when the kit page lists it, else the kit's default model.
-3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
+3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on another subscription, run every kit command yourself. If you run on the plan being measured, run only the setup check, the smoke check and `start`, and use nothing else of that plan. If that section or `start` rules you out, give me each command that uses quota to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
-5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. If your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
+5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Full instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Full, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
@@ -180,6 +190,11 @@ The submission stores no credentials, prompts, paths or email. `account_hash` = 
 
 | Message | Do |
 |---|---|
+| `start needs --oauth` | add `--oauth` |
+| `start`: `tmux not found` | install tmux, or run `run --drive guided` in a terminal outside Claude Code |
+| `a detached run cannot ask for input` | the OAuth reading failed: run `run` in a terminal outside Claude Code |
+| `status`: `<tag> · failed` | look up the reason on its `ended` line in this table, fix it, then `start` again |
+| `status`: `the job stopped without a DONE marker` | read the log it names; `start` again |
 | `CLAUDE_CODE_ENTRYPOINT=… is set in this shell` | `unset CLAUDE_CODE_ENTRYPOINT`, restart the terminal (and the tmux server) |
 | `entrypoint mismatch` | same |
 | `meter moved while idle` | something else is using the account; stop it and rerun |

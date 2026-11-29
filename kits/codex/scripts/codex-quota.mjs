@@ -14,6 +14,8 @@
  *   node kits/codex/scripts/codex-quota.mjs prices [--site <combined.json>] [--models a,b]
  *   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> --to <date>]   (no calls)
  *   node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N]   (OPENAI_API_KEY, temporary CODEX_HOME)
+ *   node kits/codex/scripts/codex-quota.mjs start [--full] [--no-notify]   (run A, or A + B + compare, as one detached job)
+ *   node kits/codex/scripts/codex-quota.mjs status [<tag> | --latest]   (the job's log and DONE marker; no calls)
  *
  * Runs `codex exec` headless in a throwaway directory under ~/.cache/codex-quota-runs/<tag>/, one
  * subdirectory per task, with the workspace-write sandbox limited to that subdirectory (no /tmp,
@@ -40,6 +42,8 @@ import * as MS from "./misses.mjs";
 import * as AC from "./api-check.mjs";
 import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, capFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
+import * as DT from "../../lib/detach.mjs";
+import { launcherSplit, launcherLine } from "../../lib/detach.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const KIT_VERSION = "1.4.0";
@@ -302,11 +306,23 @@ function codexVersion(bin) {
   return r.status === 0 ? r.stdout.trim().replace(/^codex-cli\s*/, "") : null;
 }
 
-/** Other Codex or pi processes (read from /proc; nothing is signalled). */
+/**
+ * Other Codex or pi processes (read from /proc; nothing is signalled): every one but the session
+ * that launched this kit (its ancestors, or the ones `start` recorded) and that session's children.
+ */
 function otherAgentProcesses() {
+  return agentProcesses().others;
+}
+
+/** Codex or pi processes, split into the launching session ({ launcher }) and the others. */
+function agentProcesses() {
+  return launcherSplit(allAgentProcesses());
+}
+
+function allAgentProcesses() {
   const out = [];
   if (!fs.existsSync("/proc")) return out;
-  const mine = new Set([process.pid, process.ppid]);
+  const mine = new Set([process.pid]); // the parent and other ancestors: launcherSplit
   for (const d of fs.readdirSync("/proc")) {
     if (!/^\d+$/.test(d) || mine.has(Number(d))) continue;
     let cmd;
@@ -358,8 +374,9 @@ function cmdCheck(a) {
   if (!v) warn.push(`codex not found: install codex-cli or pass --codex <path>`);
   log(`sessions ${fs.existsSync(SESSIONS_DIR) ? SESSIONS_DIR : "missing"}`);
   if (!fs.existsSync(SESSIONS_DIR)) warn.push("no ~/.codex/sessions: run codex once and log in");
-  const procs = otherAgentProcesses();
+  const { others: procs, launcher } = agentProcesses();
   log(`other codex / pi processes ${procs.length ? procs.map((p) => `${p.kind} pid ${p.pid} (${p.cmd})`).join(", ") : "none"}`);
+  if (launcher.length) log(`${launcherLine("Codex")} (pid ${launcher.map((p) => p.pid).join(", ")})`);
   if (procs.length) warn.push("close the processes listed above");
   const last = latestReading(Date.now() - READING_LOOKBACK_MS);
   log(`last meter reading ${last ? `${new Date(last.ts).toLocaleString()}: ${fmtRate(last.rate)}` : "none"}`);
@@ -715,8 +732,9 @@ async function cmdRun(a) {
   claimTag({ tag, pathsOf: tagPaths, overwrite: !!a.overwrite, fail, log });
   const v = codexVersion(bin);
   if (!v) fail(`codex not found (${bin})`);
-  const procs = otherAgentProcesses();
+  const { others: procs, launcher } = agentProcesses();
   if (procs.length && !a.force) fail(`close these first (or pass --force): ${procs.map((p) => `${p.kind} pid ${p.pid}`).join(", ")}`);
+  if (launcher.length) log(launcherLine("Codex"));
   fs.mkdirSync(workRoot, { recursive: true });
   if (spawnSync("git", ["-C", workRoot, "rev-parse"], { stdio: "ignore" }).status === 0) fail(`${workRoot} is inside a git repository`);
   fs.mkdirSync(path.join(runDir, "logs"), { recursive: true });
@@ -744,6 +762,7 @@ async function cmdRun(a) {
     startedAt: nowIso(),
     endedAt: null,
     concurrentCodex: procs.map((p) => ({ kind: p.kind })),
+    launcher: launcher.map((p) => ({ kind: p.kind })),
     idle: [],
     tasks: [],
     pauses: [],
@@ -1608,6 +1627,69 @@ function cmdCompare(a) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// start, status (kits/lib/detach.mjs)
+// ---------------------------------------------------------------------------------------------
+
+const ME = "node kits/codex/scripts/codex-quota.mjs";
+
+/**
+ * start [--full]: the standard measurement (run A) or the full one (run A, run B, compare) as one
+ * detached job. The tags, the longest times and the 5-hour pause come from each run's dry run (no
+ * quota). Each run is stopped (Ctrl-C) at its longest time plus the 5-hour pause plus 15 min; the
+ * worst-case end adds the task timeout and the idle checks a stopped run still takes.
+ */
+function cmdStart(a) {
+  for (const k of ["tag", "overwrite", "force", "arm", "set", "arm-points", "cache-mode"]) if (a[k] != null) fail(`start takes no --${k}: it runs ${a.full ? "run A, run B and compare" : "run A"} with their default tags`);
+  const pass = DT.passArgs(a);
+  const arms = a.full ? ["A", "B"] : ["A"];
+  const taskTimeout = Number(a["task-timeout-min"] ?? 25);
+  const idle = idleCheckMin(Number(a["settle-min"] ?? DEFAULT_SETTLE_MIN), Number(a["idle-min"] ?? DEFAULT_IDLE_MIN));
+  const runs = arms.map((arm) => {
+    const d = DT.nodeOut([__filename, "run", "--arm", arm, ...pass, "--dry-run"]);
+    if (d.status !== 0) fail(`run --arm ${arm} --dry-run failed:\n${d.out.trim()}`);
+    const tag = DT.freeTagOf(d.out);
+    if (!tag) fail(`run --arm ${arm}: ${/^tag\s+(.*)$/m.exec(d.out)?.[1] ?? "no tag line"}`);
+    const longest = DT.minutesOf(/^longest\s+(.+?),/m.exec(d.out)?.[1]);
+    if (longest == null) fail(`run --arm ${arm} --dry-run: no longest line`);
+    const pause = /5-hour pause adds up to 5 h/.test(d.out) ? 300 : 0;
+    const plan = /^plan\s+(.+?) · /m.exec(d.out)?.[1] ?? "ChatGPT";
+    return { arm, tag, plan, deadlineMin: longest + pause + 15, tailMin: taskTimeout + idle };
+  });
+  const { others, launcher } = agentProcesses();
+  if (others.length && !a["dry-run"]) fail(`close these first: ${others.map((p) => `${p.kind} pid ${p.pid}`).join(", ")}`);
+  const resultOf = (t) => path.join(RESULTS_DIR, `${t}.json`);
+  const steps = runs.map((r) => ({ label: `run ${r.arm}`, args: [__filename, "run", "--arm", r.arm, "--tag", r.tag, ...pass], deadlineMin: r.deadlineMin, tailMin: r.tailMin }));
+  const expected = runs.map((r) => resultOf(r.tag));
+  if (a.full) {
+    steps.push({ label: "compare", args: [__filename, "compare", resultOf(runs[0].tag), resultOf(runs[1].tag)], deadlineMin: 0, tailMin: 1 });
+    expected.push(path.join(RESULTS_DIR, `compare-${runs[0].tag}-vs-${runs[1].tag}.json`));
+  }
+  const tag = runs[0].tag;
+  DT.startJob(
+    {
+      kit: "codex",
+      tool: "Codex",
+      plan: runs[0].plan,
+      tag,
+      runsDir: RUNS_DIR,
+      statusCmd: `${ME} status ${tag}`,
+      steps,
+      expected,
+      send: [`send     open ${DT.ISSUE_URL} and attach the files on the attach lines`],
+      waitS: a["wait-s"] != null ? Number(a["wait-s"]) : DT.START_WAIT_S,
+      notify: !a["no-notify"],
+      launcher: launcher.map((p) => ({ pid: p.pid, kind: p.kind })),
+    },
+    { dryRun: !!a["dry-run"] },
+  );
+}
+
+function cmdStatus(a) {
+  const tag = a._[1] && a._[1] !== "--latest" ? a._[1] : null;
+  DT.printStatus({ runsDir: RUNS_DIR, tag });
+}
+
+// ---------------------------------------------------------------------------------------------
 // weights
 // ---------------------------------------------------------------------------------------------
 
@@ -1778,6 +1860,8 @@ const HELP = `codex-quota ${KIT_VERSION}
   node kits/codex/scripts/codex-quota.mjs prices [--site public/data/combined.json] [--models ${PRICED_MODELS.join(",")}]
   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> [--to <date>]] [--sessions-dir <folder>] [--out <file>]
   node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N] [--model <slug>] [--codex <path>] [--out <file>]   (OPENAI_API_KEY; OPENAI_ADMIN_KEY optional)
+  node kits/codex/scripts/codex-quota.mjs start [--full] [--plan <plan>] [--model <slug>] [--no-notify] [--wait-s N] [--dry-run] [run options]   (detached: run A; --full: run A, run B, compare)
+  node kits/codex/scripts/codex-quota.mjs status [<tag> | --latest]   (no calls)
 
 run options
   --arm               A (coding tasks) | B (low-cache prompts) | cache | input | output | reasoning (token weights)
@@ -1850,6 +1934,8 @@ async function main() {
   if (cmd === "weights") return cmdWeights(a);
   if (cmd === "misses") return cmdMisses(a);
   if (cmd === "api-check") return cmdApiCheck(a);
+  if (cmd === "start") return cmdStart(a);
+  if (cmd === "status") return cmdStatus(a);
   fail(`unknown command ${cmd}\n${HELP}`);
 }
 

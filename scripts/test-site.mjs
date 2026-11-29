@@ -2513,6 +2513,19 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
   assert.deepEqual(differ, ["5"], "the Standard and Full blocks differ in step 5 only");
   assert.match(a.find((l) => l.startsWith("5. ")), /standard measurement as the kit page's "Standard:" line/);
   assert.match(b.find((l) => l.startsWith("5. ")), /full measurement as the kit page's "Full:" line/);
+  // the measured-plan branch launches the level's own start command
+  assert.match(b.find((l) => l.startsWith("5. ")), /launch it with the kit page's `start` command for Full, tell me the end time/);
+  // every kit page documents start and status, and keeps the hand-off only as the fallback
+  for (const rel of KIT_READMES.slice(1)) {
+    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    const where = md.slice(md.search(/^#{2,3} Where to run$/m), md.search(/^#{2,3} Where to run$/m) + 4000).split(/\n#{2,3} /)[0];
+    assert.match(where, /`start`/, `${rel}: Where to run does not name start`);
+    assert.match(where, /`status --latest`/, `${rel}: Where to run does not name status --latest`);
+    assert.match(where, /tmux/, `${rel}: Where to run does not say how start detaches`);
+    assert.ok(!/must not run `smoke` or `run`: it gives you the commands/.test(md), `${rel}: the old hand-off is back`);
+    assert.match(md, /scripts\/[\w-]+\.mjs start\b/, `${rel}: no start command`);
+    assert.match(md, /scripts\/[\w-]+\.mjs status --latest/, `${rel}: no status command`);
+  }
   assert.match(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), new RegExp(`${PROMPT_INTRO.replace(".", "\\.")}\n\nStandard: one run, at most 2\\.5% of a month of the plan's allowance \\(4% on a whole-% monthly meter; 30% of one day on a daily meter\\)\\. Full: two runs, at most twice that\\.`), "kits/README.md: no one-line choice above the blocks");
   const steps = ref.split("\n").filter((l) => /^\d+\. /.test(l));
   assert.deepEqual(steps.map((l) => l.split(".")[0]), ["1", "2", "3", "4", "5", "6"], "steps 1–6, numbered in order");
@@ -2523,7 +2536,14 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
     "Ask me which subscription you yourself run on",
     "\"Where to run\"",
     "If you run on the plan being measured",
-    "give me each one to run in a separate terminal",
+    "give me each command that uses quota to run in a separate terminal",
+    "If you run on another subscription, run every kit command yourself.",
+    "run only the setup check, the smoke check and `start`",
+    "If that section or `start` rules you out",
+    "On another subscription, run it and watch it",
+    "launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then",
+    "end with \"You'll get a desktop notification when it's done.\", and stop: send no further messages and do not check on it.",
+    "When I later ask for the result, run `status --latest` and show me the result files and how to send them.",
     "a few cents of quota",
     "only a kit with a typed-in meter asks for meter readings",
     "`tool`",

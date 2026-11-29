@@ -11,9 +11,27 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
+
+// The files a detached job (kits/lib/detach.mjs) puts in the run folder of its first run.
+const JOB_FILES = new Set(["job.json", "state.json", "run.log", "DONE", "env.fifo"]);
+
+/**
+ * True for the run folder of the job this process runs in (AIPV_JOB_DIR) while it holds only the
+ * job's own files: `start` creates it for its log before the job's first run claims the tag.
+ */
+function ownJobDir(p) {
+  const d = process.env.AIPV_JOB_DIR;
+  if (!d || path.resolve(p) !== path.resolve(d)) return false;
+  try {
+    return fs.readdirSync(p).every((f) => JOB_FILES.has(f));
+  } catch {
+    return false;
+  }
+}
 
 /** Paths of tag `t` that exist; pathsOf(t) lists every path the tag would use. */
-export const usedPaths = (t, pathsOf) => pathsOf(t).filter((p) => fs.existsSync(p));
+export const usedPaths = (t, pathsOf) => pathsOf(t).filter((p) => fs.existsSync(p) && !ownJobDir(p));
 
 /** Next free tag: a trailing number counts up (plus-A1 → plus-A2), else -2, -3, … is appended. */
 export function nextTag(tag, pathsOf) {

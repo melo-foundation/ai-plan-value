@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { launcherSplit } from "../../../lib/detach.mjs";
 
 export const nowIso = () => new Date().toISOString();
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -73,11 +74,24 @@ export function versionOf(bin, args = ["--version"]) {
   return r.stdout.trim().split("\n")[0].trim() || null;
 }
 
-/** Other processes whose argv matches `match(argv[])` (read from /proc; nothing is signalled). */
+/**
+ * Other processes whose argv matches `match(argv[])` (read from /proc; nothing is signalled):
+ * every one but the session that launched this kit (its ancestors, or the ones `start` recorded)
+ * and that session's children, which harnessProcesses() returns as `launcher`.
+ */
 export function otherProcesses(match) {
+  return harnessProcesses(match).others;
+}
+
+/** Matching processes split into { launcher, others } (kits/lib/detach.mjs launcherSplit). */
+export function harnessProcesses(match) {
+  return launcherSplit(matchingProcesses(match));
+}
+
+function matchingProcesses(match) {
   const out = [];
   if (!fs.existsSync("/proc")) return out;
-  const mine = new Set([process.pid, process.ppid]);
+  const mine = new Set([process.pid]); // the parent and other ancestors: launcherSplit
   for (const d of fs.readdirSync("/proc")) {
     if (!/^\d+$/.test(d) || mine.has(Number(d))) continue;
     let cmd;

@@ -120,6 +120,8 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   for (const it of idle) if (it.moved) flag("meter_moved_idle", "error", `meter moved ${it.before} → ${it.after} during idle check (${it.phase}); one step allows ${it.allowedPp}`);
   if (!(m.idle || []).length) flag("idle_missing", "warning", "no idle checks recorded");
   else for (const it of idle) if (!it.checked) flag("idle_unchecked", "warning", `idle check ${it.phase} has no comparable readings`);
+  // the session that launched the kit (kits/lib/detach.mjs launcherSplit): its use shows in the idle checks and as meter_jump
+  if (m.launcher) flag("launched_from_tool", "info", `launched from ${m.harness?.name ?? "the harness"}; keep it idle until the run ends`);
 
   if (m.detectedPlan && m.detectedPlan !== m.plan) flag("plan_mismatch", "error", `meter reports ${m.detectedPlan}, run declared ${m.plan}`);
   if (periods.some((p) => p !== kitWindow)) flag("period_mismatch", "warning", `meter period ${periods.join(", ")}, kit window ${kitWindow}${effWindow !== kitWindow ? `; the ${effWindow} factor is used` : ""}`);

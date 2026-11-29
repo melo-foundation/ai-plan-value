@@ -35,6 +35,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as QW from "../../../scripts/fit-quota-weights.mjs";
 import { DEFAULT_PRECISION, pctText, wholePercent } from "../../lib/stop.mjs";
+import * as DT from "../../lib/detach.mjs";
+import { SESSION_ENV } from "../../lib/detach.mjs";
+import { freeTag } from "../../lib/tags.mjs";
 
 /**
  * The probe's run cap in points of the bar under test: 10 on a whole-% meter, 5 when the readings
@@ -132,13 +135,20 @@ function parseArgs(argv) {
 }
 
 function ask(question) {
+  // a detached job (start) has no terminal: stop with the question instead of waiting on a closed stdin
+  if (process.env.AIPV_DETACHED) fail(`a detached run cannot ask for input: ${question.trim()}`);
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) =>
+  return new Promise((resolve) => {
+    let answered = false;
     rl.question(question, (ans) => {
+      answered = true;
       rl.close();
       resolve(ans.trim());
-    })
-  );
+    });
+    rl.on("close", () => {
+      if (!answered) fail(`stdin closed before an answer: ${question.trim()}`);
+    });
+  });
 }
 
 /** Deterministic filler text: random lowercase syllable words (no real content). ≈ 3.6 chars per token. */
@@ -615,8 +625,10 @@ class InteractiveBackend {
     return JSON.stringify({ statusLine: { type: "command", command: cmd, padding: 0 } });
   }
   command(arm) {
-    const env = Object.entries(ARM_ENV[arm]).map(([k, v]) => `${k}=${v}`);
-    const unset = CLEAR_ENV.filter((k) => !(k in ARM_ENV[arm])).flatMap((k) => ["-u", k]);
+    // a tmux pane takes the tmux server's environment, not the probe's: DISABLE_AUTOUPDATER goes on the command line
+    const env = Object.entries({ ...(process.env.DISABLE_AUTOUPDATER ? { DISABLE_AUTOUPDATER: process.env.DISABLE_AUTOUPDATER } : {}), ...ARM_ENV[arm] }).map(([k, v]) => `${k}=${sq(v)}`);
+    // SESSION_ENV: the variables of a Claude Code session the tmux server may hold when it was started from one
+    const unset = [...new Set([...CLEAR_ENV, ...SESSION_ENV])].filter((k) => !(k in ARM_ENV[arm])).flatMap((k) => ["-u", k]);
     const flags = ["--model", this.opts.model, "--effort", this.opts.effort, "--strict-mcp-config", ...(this.opts["no-safe-mode"] ? [] : ["--safe-mode"]), "--settings", this.settingsJson()];
     return `cd ${sq(path.join(this.workDir, arm))} && env ${unset.join(" ")} ${env.join(" ")} ${sq(this.opts.claude)} ${flags.map(sq).join(" ")}`;
   }
@@ -885,6 +897,12 @@ export async function runProbe(opts) {
   if (!acct) fail("no account id found in ~/.claude.json (oauthAccount.accountUuid): pass --account-label <any stable private string>");
 
   await backend.start();
+  // Ctrl-C (or `start`'s hours stop): end the Claude Code session in tmux too, so nothing keeps running on the account
+  process.once("SIGINT", async () => {
+    log("\ninterrupted: stopping Claude Code");
+    await backend.stop();
+    process.exit(130);
+  });
   const rows = [];
   const raw = [];
   const header = {
@@ -1217,6 +1235,57 @@ async function recordHoldout(a) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// start, status (kits/lib/detach.mjs)
+// ---------------------------------------------------------------------------------------------
+
+const ME = "node kits/claude-code/scripts/quota-probe.mjs";
+// CLAUDE_CODE_KIT_SCRATCH (tests): job folders go under it
+const JOBS_DIR = process.env.CLAUDE_CODE_KIT_SCRATCH ? path.join(path.resolve(process.env.CLAUDE_CODE_KIT_SCRATCH), "runs") : path.join(path.dirname(__filename), "..", "results", "runs");
+/** Hours `start` lets each run go before it stops it: a weekly run may wait up to 5 h for a 5h reset. */
+const START_MAX_HOURS = 10;
+const PLAN_LABEL = { pro: "Claude Pro", max: "Claude Max", ultra: "Claude Ultra", team: "Claude Team" };
+
+/**
+ * start [--full]: the weekly-bar interactive run, or that run and then the 5h-bar one, as one
+ * detached job. The job's environment drops the Claude Code session variables (SESSION_ENV,
+ * CLEAR_ENV) and sets DISABLE_AUTOUPDATER=1, so a start from inside Claude Code passes checkEnv and
+ * the TUI it drives in tmux reports entrypoint cli. The idle baselines read /api/oauth/usage
+ * (--oauth): a detached run cannot ask for /usage readings.
+ */
+function cmdStart(a) {
+  for (const k of ["bar", "class", "points"]) if (a[k] != null) fail(`start takes no --${k}: it runs the interactive weekly-bar run${a.full ? " and the interactive 5h-bar run" : ""}`);
+  if (a.drive && a.drive !== "tmux") fail("start drives Claude Code in tmux: drop --drive");
+  if (a.meter && a.meter !== "statusline" && a.meter !== "oauth") fail("start reads the meter without you: --meter statusline (default) or oauth");
+  if (!a.oauth) fail("start needs --oauth: a detached run reads the idle baselines from api.anthropic.com/api/oauth/usage, it cannot ask for /usage readings");
+  if (!DT.whichOn("tmux")) fail("tmux not found: install tmux, or run `run --drive guided` in a terminal");
+  const plan = normPlan(a.plan || "max");
+  if (!PARITY_GUESS[plan]) fail(`unknown plan ${plan}`);
+  const pass = DT.passArgs(a, ["max-hours"]);
+  const maxHours = Number(a["max-hours"] ?? START_MAX_HOURS);
+  if (!(maxHours > 0)) fail("--max-hours: a number above 0");
+  const tail = 2 * Number(a["idle-min"] ?? 10) + 5;
+  const bars = a.full ? ["7d", "5h"] : ["7d"];
+  const tag = freeTag(`claude-${plan}-${a.full ? "full" : "standard"}`, (t) => [path.join(JOBS_DIR, t)]);
+  DT.startJob(
+    {
+      kit: "claude-code",
+      tool: "Claude Code",
+      plan: PLAN_LABEL[plan],
+      tag,
+      runsDir: JOBS_DIR,
+      statusCmd: `${ME} status ${tag}`,
+      steps: bars.map((bar) => ({ label: `run --bar ${bar}`, args: [__filename, "run", "--bar", bar, "--class", "interactive", "--drive", "tmux", ...pass], deadlineMin: maxHours * 60, tailMin: tail })),
+      unset: CLEAR_ENV,
+      set: { DISABLE_AUTOUPDATER: "1" },
+      send: ["send     upload each .raw.jsonl, run set-raw <file.jsonl> <url> for it (steps 4 and 5 of the kit page), then submit the .jsonl files"],
+      waitS: a["wait-s"] != null ? Number(a["wait-s"]) : DT.START_WAIT_S,
+      notify: !a["no-notify"],
+    },
+    { dryRun: !!a["dry-run"] },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------------------------
 
@@ -1226,6 +1295,14 @@ const HELP = `quota-probe ${PROBE_VERSION}
   node scripts/quota-probe.mjs run --model <id> --bar 5h|7d --class sdk|interactive --plan <plan> [options]
   node scripts/quota-probe.mjs record-holdout --dir <project> --model <id> --plan <plan> [--bar 7d] [--submitter <login>]
   node scripts/quota-probe.mjs set-raw <submission.jsonl> <url>
+  node scripts/quota-probe.mjs start --oauth --plan <plan> [--full] [--model <id>] [--submitter <login>] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run]
+  node scripts/quota-probe.mjs status [<tag> | --latest]   (no calls)
+
+start options
+  --full         the weekly-bar run, then the 5h-bar run (default: the weekly-bar run)
+  --max-hours    hours per run before start stops it (default ${START_MAX_HOURS})
+  --no-notify    no desktop notification at the end or at a pause
+  --wait-s       seconds before the first run (default ${DT.START_WAIT_S})
 
 run options
   --model        claude-opus-5-5 | claude-sonnet-5-5 | claude-haiku-5-5 | claude-fable-5-2
@@ -1300,6 +1377,8 @@ async function main() {
     return;
   }
   if (cmd === "record-holdout") return recordHoldout(a);
+  if (cmd === "start") return cmdStart(a);
+  if (cmd === "status") return DT.printStatus({ runsDir: JOBS_DIR, tag: a._[1] && a._[1] !== "--latest" ? a._[1] : null });
   if (cmd !== "run") fail(`unknown command ${cmd}\n${HELP}`);
   const bar = a.bar || "7d";
   if (!QW.BARS.includes(bar)) fail("--bar must be 5h or 7d");

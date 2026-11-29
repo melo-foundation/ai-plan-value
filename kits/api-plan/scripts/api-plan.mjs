@@ -40,6 +40,7 @@ import { API_ARM_CYCLE, API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromp
 import * as WT from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
 import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
+import * as DT from "../../lib/detach.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 export const KIT_VERSION = "1.1.0";
@@ -1190,6 +1191,67 @@ function cmdEstimate(a) {
   log(`\n${ESTIMATE_PAUSE_NOTE}`);
 }
 
+// ---------------------------------------------------------------------------------------------
+// start, status (kits/lib/detach.mjs)
+// ---------------------------------------------------------------------------------------------
+
+const ME = "node kits/api-plan/scripts/api-plan.mjs";
+/** Hours `start` lets the mixed run and each token-weight arm go before it stops them (Ctrl-C). */
+export const START_MAX_HOURS = { run: 4, arm: 2 };
+
+/**
+ * start [--full]: the mixed run, or the mixed run, the token-weight arms (write on the Anthropic
+ * API) and `weights` with the mixed run as holdout, as one detached job. Automatic meters only.
+ * The key reaches the job through its environment and is never written.
+ */
+function cmdStart(a) {
+  for (const k of ["tag", "overwrite", "arm", "manual", "set"]) if (a[k] != null) fail(`start takes no --${k}: it runs ${a.full ? "the mixed run, the token-weight arms and weights" : "the mixed run"} with their default tags and the automatic meter`);
+  const ctx = context(a);
+  const ad = ctx.adapter;
+  if (ctx.mode === "manual") fail(`${ad.provider}: the meter is typed in: run \`${ME} run\` in a terminal and type each reading`);
+  if (!ctx.key) fail(`set ${ad.env} to the plan's API key`);
+  if (!ctx.fee) fail(`--plan <name>; run: ${ME} plans --provider ${ad.id}`);
+  const pass = DT.passArgs(a, ["max-hours"]);
+  const hours = a["max-hours"] != null ? { run: Number(a["max-hours"]), arm: Number(a["max-hours"]) } : START_MAX_HOURS;
+  if (!(hours.run > 0)) fail("--max-hours: a number above 0");
+  const tail = numOpt(a, "call-timeout-s", 300) / 60 + 2 * numOpt(a, "idle-min", 3) + numOpt(a, "settle-min", 2) + 5;
+  const arms = a.full ? ["cache", "input", "output", "reasoning", ...(ctx.api === "anthropic" ? ["write"] : [])] : [];
+  const tagOf = (arm) => {
+    const d = DT.nodeOut([__filename, "run", ...(arm ? ["--arm", arm] : []), ...pass, "--dry-run"]);
+    if (d.status !== 0) fail(`run${arm ? ` --arm ${arm}` : ""} --dry-run failed:\n${d.out.trim()}`);
+    const tag = DT.freeTagOf(d.out);
+    if (!tag) fail(`run${arm ? ` --arm ${arm}` : ""}: ${/^tag\s+(.*)$/m.exec(d.out)?.[1] ?? "no tag line"}`);
+    return tag;
+  };
+  const runs = [{ arm: null, tag: tagOf(null) }, ...arms.map((arm) => ({ arm, tag: tagOf(arm) }))];
+  const steps = runs.map((r) => ({ label: r.arm ? `run --arm ${r.arm}` : "run", args: [__filename, "run", ...(r.arm ? ["--arm", r.arm] : []), "--tag", r.tag, ...pass], deadlineMin: 60 * (r.arm ? hours.arm : hours.run), tailMin: Math.ceil(tail) }));
+  const expected = runs.slice(0, 1).map((r) => path.join(RESULTS_DIR, `${r.tag}.json`));
+  if (a.full) steps.push({ label: "weights", args: [__filename, "weights", "--runs", [...runs.slice(1), runs[0]].map((r) => r.tag).join(",")], deadlineMin: 0, tailMin: 2 });
+  const tag = runs[0].tag;
+  DT.startJob(
+    {
+      kit: "api-plan",
+      tool: `the ${ad.env} key`,
+      plan: ctx.fee.plan,
+      tag,
+      runsDir: RUNS_DIR,
+      statusCmd: `${ME} status ${tag}`,
+      steps,
+      expected,
+      send: [`send     open ${DT.ISSUE_URL}, pick harness \`API plan kit\`, and attach the files on the attach lines`],
+      attach: [`(^|/)${tag.replace(/[.]/g, "\\.")}\\.json$`, "(^|/)weights-[^/]*\\.json$"],
+      waitS: a["wait-s"] != null ? Number(a["wait-s"]) : DT.START_WAIT_S,
+      notify: !a["no-notify"],
+    },
+    { dryRun: !!a["dry-run"] },
+  );
+}
+
+function cmdStatus(a) {
+  const tag = a._[1] && a._[1] !== "--latest" ? a._[1] : null;
+  DT.printStatus({ runsDir: RUNS_DIR, tag });
+}
+
 const HELP = `api-plan ${KIT_VERSION}
 
   node kits/api-plan/scripts/api-plan.mjs providers
@@ -1201,6 +1263,14 @@ const HELP = `api-plan ${KIT_VERSION}
   node kits/api-plan/scripts/api-plan.mjs estimate
   node kits/api-plan/scripts/api-plan.mjs weights --runs <tag>,<tag>,… [--holdout <tags>] [--runs-dir <dir>] [--set <id>] [--boot N] [--out <file>]
   node kits/api-plan/scripts/api-plan.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
+  node kits/api-plan/scripts/api-plan.mjs start --provider <id> --model <m> --plan <name> [--full] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run] [run options]
+  node kits/api-plan/scripts/api-plan.mjs status [<tag> | --latest]   (no calls)
+
+start options
+  --full              the mixed run, the token-weight arms, then weights (default: the mixed run)
+  --max-hours N       hours per run before start stops it (default ${START_MAX_HOURS.run}; arms ${START_MAX_HOURS.arm})
+  --no-notify         no desktop notification at the end or at a pause
+  --wait-s N          seconds before the first run (default ${DT.START_WAIT_S})
 
 providers: ${Object.keys(ADAPTERS).join(", ")}
 
@@ -1246,6 +1316,8 @@ async function main() {
   if (cmd === "analyse" || cmd === "analyze") return analyseAndWrite(a);
   if (cmd === "estimate") return cmdEstimate(a);
   if (cmd === "weights") return cmdWeights(a);
+  if (cmd === "start") return cmdStart(a);
+  if (cmd === "status") return cmdStatus(a);
   fail(`unknown command ${cmd}\n${HELP}`);
 }
 

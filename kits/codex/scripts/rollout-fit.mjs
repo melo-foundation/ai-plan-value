@@ -1012,6 +1012,8 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
   for (const it of manifest?.idle || []) if (!idle.some((x) => x.phase === it.phase && x.checked)) flag("idle_unchecked", "warning", `idle check ${it.phase} has no readings on both sides`);
   if (manifest && !(manifest.idle || []).length) flag("idle_missing", "warning", "no idle checks recorded");
   if (manifest?.concurrentCodex?.length) flag("concurrent_codex_process", "warning", `${manifest.concurrentCodex.length} other codex process(es) running at start`);
+  // the session that launched the kit (kits/lib/detach.mjs launcherSplit): its use shows in the idle checks and as other_codex_session
+  if (manifest?.launcher?.length) flag("launched_from_tool", "info", "launched from Codex; keep it idle until the run ends");
   // stopping rule (kit 1.3.0): a cap stopped the run before ±precision
   const rule = manifest?.stopRule || null;
   if (lowPrecisionDetail(rule) && (manifest.tasks || []).length) flag("low_precision", "warning", lowPrecisionDetail(rule));

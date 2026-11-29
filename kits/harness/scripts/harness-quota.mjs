@@ -35,7 +35,9 @@ import { stopCheck } from "../../lib/cycles.mjs";
 import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
 import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/site.mjs";
-import { hhmm, nowIso, otherProcesses, parseArgs, redact, sleep, splitJsonStream, sq, whichBin } from "./lib/util.mjs";
+import { harnessProcesses, hhmm, nowIso, otherProcesses, parseArgs, redact, sleep, splitJsonStream, sq, whichBin } from "./lib/util.mjs";
+import * as DT from "../../lib/detach.mjs";
+import { launcherLine } from "../../lib/detach.mjs";
 import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../../codex/workload/tasks.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
 import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
@@ -159,8 +161,9 @@ async function cmdCheck(a) {
   const v = harnessVersion(ad, bin, a);
   log(`${ad.name} ${v ?? "not found"}`);
   if (!v) warn.push(ad.bin == null ? `${ad.name}: ${ad.install}` : `${bin} not found: ${ad.install}, or pass --bin <path>`);
-  const procs = otherProcesses(ad.procMatch);
+  const { others: procs, launcher } = harnessProcesses(ad.procMatch);
   log(`other ${ad.name} processes ${procs.length ? procs.map((p) => `pid ${p.pid} (${p.cmd})`).join(", ") : "none"}`);
+  if (launcher.length) log(`${launcherLine(ad.name)} (pid ${launcher.map((p) => p.pid).join(", ")})`);
   if (procs.length) warn.push("close the processes listed above");
   for (const w of ad.preflight({ bin, a })) warn.push(w);
   log(`model ${s.model} → ${s.siteModelId} $${s.price.input} / $${s.price.cachedInput} / $${s.price.output} per 1M (input / cached / output), as of ${s.price.asOf}`);
@@ -324,8 +327,9 @@ async function cmdRun(a) {
   claimTag({ tag, pathsOf: tagPaths, overwrite: !!a.overwrite, fail, log });
   const version = harnessVersion(ad, bin, a);
   if (!version) fail(ad.bin == null ? `${ad.name}: ${ad.install}` : `${bin} not found: ${ad.install}, or pass --bin <path>`);
-  const procs = otherProcesses(ad.procMatch);
+  const { others: procs, launcher } = harnessProcesses(ad.procMatch);
   if (procs.length && !a.force) fail(`close these first (or pass --force): ${procs.map((p) => `pid ${p.pid} (${p.cmd})`).join(", ")}`);
+  if (launcher.length) log(launcherLine(ad.name));
   const pre = ad.preflight({ bin, a });
   if (pre.length && !a.force) fail(pre.join("; "));
   fs.mkdirSync(workRoot, { recursive: true });
@@ -353,6 +357,7 @@ async function cmdRun(a) {
     startedAt: nowIso(),
     endedAt: null,
     concurrent: procs.length,
+    launcher: launcher.length,
     detectedPlan: null,
     readings: [],
     idle: [],
@@ -960,6 +965,60 @@ function printSummary(r) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// start, status (kits/lib/detach.mjs)
+// ---------------------------------------------------------------------------------------------
+
+const ME = "node kits/harness/scripts/harness-quota.mjs";
+/** Hours `start` lets each run go before it stops it (Ctrl-C: the run stops after the current task and analyses). */
+export const START_MAX_HOURS = 4;
+
+/**
+ * start [--full]: arm A, or arm A then arm B, as one detached job. Automatic meters only: a
+ * detached run cannot ask for typed readings. Tags and the meter mode come from each run's dry run.
+ */
+function cmdStart(a) {
+  for (const k of ["tag", "overwrite", "force", "arm", "manual"]) if (a[k] != null) fail(`start takes no --${k}: it runs ${a.full ? "arm A and arm B" : "arm A"} with their default tags and the automatic meter`);
+  const s = setup(a);
+  const pass = DT.passArgs(a, ["max-hours"]);
+  const maxHours = Number(a["max-hours"] ?? START_MAX_HOURS);
+  if (!(maxHours > 0)) fail("--max-hours: a number above 0");
+  const tail = Number(a["task-timeout-min"] ?? 25) + Number(a["idle-min"] ?? 5) + 5;
+  const runs = (a.full ? ["A", "B"] : ["A"]).map((arm) => {
+    const d = DT.nodeOut([__filename, "run", "--arm", arm, ...pass, "--dry-run"]);
+    if (d.status !== 0) fail(`run --arm ${arm} --dry-run failed:\n${d.out.trim()}`);
+    if (!/^meter\s+auto:/m.test(d.out)) fail(`${s.ad.name}: the meter is typed in: run \`${ME} run\` in a terminal and type each reading`);
+    const tag = DT.freeTagOf(d.out);
+    if (!tag) fail(`run --arm ${arm}: ${/^tag\s+(.*)$/m.exec(d.out)?.[1] ?? "no tag line"}`);
+    return { arm, tag };
+  });
+  const { others, launcher } = harnessProcesses(s.ad.procMatch);
+  if (others.length && !a["dry-run"]) fail(`close these first: ${others.map((p) => `pid ${p.pid} (${p.cmd})`).join(", ")}`);
+  const tag = runs[0].tag;
+  DT.startJob(
+    {
+      kit: "harness",
+      tool: s.ad.name,
+      plan: s.plan,
+      tag,
+      runsDir: RUNS_DIR,
+      statusCmd: `${ME} status ${tag}`,
+      steps: runs.map((r) => ({ label: `run ${r.arm}`, args: [__filename, "run", "--arm", r.arm, "--tag", r.tag, ...pass], deadlineMin: maxHours * 60, tailMin: tail })),
+      expected: runs.map((r) => path.join(RESULTS_DIR, `${r.tag}.json`)),
+      send: [`send     open ${DT.ISSUE_URL} and attach the files on the attach lines`],
+      waitS: a["wait-s"] != null ? Number(a["wait-s"]) : DT.START_WAIT_S,
+      notify: !a["no-notify"],
+      launcher: launcher.map((p) => ({ pid: p.pid })),
+    },
+    { dryRun: !!a["dry-run"] },
+  );
+}
+
+function cmdStatus(a) {
+  const tag = a._[1] && a._[1] !== "--latest" ? a._[1] : null;
+  DT.printStatus({ runsDir: RUNS_DIR, tag });
+}
+
+// ---------------------------------------------------------------------------------------------
 
 const HELP = `harness-quota ${KIT_VERSION}
 
@@ -968,6 +1027,14 @@ const HELP = `harness-quota ${KIT_VERSION}
   node kits/harness/scripts/harness-quota.mjs plans   --harness <id> [--model <id>]
   node kits/harness/scripts/harness-quota.mjs run     --harness <id> --plan <plan> [options]
   node kits/harness/scripts/harness-quota.mjs analyse --run <tag> [--site <combined.json>] [--out <file>]
+  node kits/harness/scripts/harness-quota.mjs start   --harness <id> --plan <plan> [--full] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run] [run options]
+  node kits/harness/scripts/harness-quota.mjs status  [<tag> | --latest]   (no calls)
+
+start options
+  --full              arm A, then arm B (default: arm A)
+  --max-hours         hours per run before start stops it (default ${START_MAX_HOURS})
+  --no-notify         no desktop notification at the end or at a pause
+  --wait-s            seconds before the first run (default ${DT.START_WAIT_S})
 
 run options
   --model             harness model id (default per harness)
@@ -1013,6 +1080,8 @@ async function main() {
   if (cmd === "plans") return cmdPlans(a);
   if (cmd === "run") return cmdRun(a);
   if (cmd === "analyse" || cmd === "analyze") return analyseAndWrite(a);
+  if (cmd === "start") return cmdStart(a);
+  if (cmd === "status") return cmdStatus(a);
   fail(`unknown command ${cmd}\n${HELP}`);
 }
 
