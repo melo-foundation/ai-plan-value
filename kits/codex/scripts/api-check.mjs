@@ -165,7 +165,7 @@ export function apiCheckIssueUrl(r, { limit = Smoke.URL_LIMIT } = {}) {
   const q = (k, v) => `${encodeURIComponent(k)}=${encodeURIComponent(v ?? "")}`;
   const share = r.missShare == null ? "—" : `${(100 * r.missShare).toFixed(1)}%`;
   const verdict = r.missesReportedUncached == null ? "undecided" : r.missesReportedUncached ? "misses reported uncached" : "misses reported cached";
-  const base = [q("template", "cache-miss-share.yml"), q("title", `[cache-miss-share] api-key · ${verdict} · ${share}`), q("plan", "API key"), q("share", share)];
+  const base = [q("template", "cache-miss-share.yml"), q("title", `[cache-miss-share] codex · api-key · ${verdict} · ${share}`), q("tool", "codex"), q("plan", "API key"), q("share", share)];
   const full = `${Smoke.REPO_URL}/issues/new?${[...base, q("report", JSON.stringify(r))].join("&")}`;
   if (full.length <= limit) return { url: full, attach: false };
   return { url: `${Smoke.REPO_URL}/issues/new?${base.join("&")}`, attach: true };

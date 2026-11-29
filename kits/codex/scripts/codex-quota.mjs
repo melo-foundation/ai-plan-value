@@ -39,6 +39,7 @@ import { claimTag, freeTag, tagLine, tagPart } from "../../lib/tags.mjs";
 import { ARM_CYCLE, WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPrompt, cacheFirst, cacheFresh } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
 import * as MS from "./misses.mjs";
+import * as MX from "../../lib/misses/exclude.mjs";
 import * as AC from "./api-check.mjs";
 import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, capFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
@@ -1249,7 +1250,8 @@ function kitRoots() {
       return null;
     }
   };
-  return [...new Set([...roots, ...roots.map(real).filter(Boolean)])];
+  // every other kit's work roots and run manifests too (kits/lib/misses/exclude.mjs)
+  return [...new Set([...roots, ...roots.map(real).filter(Boolean), ...MX.kitRoots()])];
 }
 
 /**
@@ -1276,7 +1278,7 @@ function cmdMisses(a) {
   const prices = loadPrices();
   const files = RF.listRolloutFiles(dir, fromMs, toMs);
   const sessions = files.map((f) => RF.parseRolloutFile(f));
-  const body = MS.scanMisses({ sessions, prices, fromMs, toMs, excludeRoots: kitRoots(), files: files.length });
+  const body = MS.scanMisses({ sessions, prices, fromMs, toMs, excludeRoots: kitRoots(), isExcluded: MX.excluder(), files: files.length });
   const report = MS.scrubReport({ schema: MS.MISSES_SCHEMA, kit: "codex", kitVersion: KIT_VERSION, kitCommit: Smoke.kitCommit(KIT_DIR), date: Smoke.today(), os: Smoke.osFamily(), ...body });
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `misses-${report.date}.json`);

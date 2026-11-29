@@ -12,6 +12,7 @@
  *   node scripts/quota-probe.mjs record-holdout --dir <project> ...  log ordinary work as a G4 holdout session
  *   node scripts/quota-probe.mjs set-raw <file> <url>       record where the raw log bundle was uploaded
  *   node scripts/quota-probe.mjs statusline-log <file>      status line command used by the interactive class
+ *   node scripts/quota-probe.mjs misses [--days N]          cache behaviour of your own transcripts (no calls)
  *
  * Client classes:
  *   sdk          headless `claude -p --input-format stream-json --output-format stream-json --verbose`,
@@ -38,6 +39,7 @@ import { DEFAULT_PRECISION, pctText, wholePercent } from "../../lib/stop.mjs";
 import * as DT from "../../lib/detach.mjs";
 import { SESSION_ENV } from "../../lib/detach.mjs";
 import { freeTag } from "../../lib/tags.mjs";
+import { runMisses } from "../../lib/misses/index.mjs";
 
 /**
  * The probe's run cap in points of the bar under test: 10 on a whole-% meter, 5 when the readings
@@ -1297,6 +1299,7 @@ const HELP = `quota-probe ${PROBE_VERSION}
   node scripts/quota-probe.mjs set-raw <submission.jsonl> <url>
   node scripts/quota-probe.mjs start --oauth --plan <plan> [--full] [--model <id>] [--submitter <login>] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run]
   node scripts/quota-probe.mjs status [<tag> | --latest]   (no calls)
+  node scripts/quota-probe.mjs misses [--days N | --from <date> [--to <date>]] [--projects-dir <folder>] [--out <file>]   (no calls)
 
 start options
   --full         the weekly-bar run, then the 5h-bar run (default: the weekly-bar run)
@@ -1330,6 +1333,18 @@ run options
   --sim-bars     bars of the simulated meter for --dry-run: 5h,7d (default) | 7d (default on ultra)
 `;
 
+// CLAUDE_CODE_KIT_SCRATCH (tests): the misses report goes under it
+const MISSES_RESULTS = process.env.CLAUDE_CODE_KIT_SCRATCH ? path.join(path.resolve(process.env.CLAUDE_CODE_KIT_SCRATCH), "results") : path.join(path.dirname(__filename), "..", "results");
+
+/** Within-turn cache behaviour of the user's own transcripts (kits/lib/misses). No calls. */
+function cmdMisses(a) {
+  try {
+    runMisses({ tools: ["claude-code"], a, kit: "claude-code", kitVersion: PROBE_VERSION, resultsDir: MISSES_RESULTS, log, dirs: { claudeCode: typeof a["projects-dir"] === "string" ? path.resolve(a["projects-dir"]) : undefined }, extraRoots: [JOBS_DIR] });
+  } catch (e) {
+    fail(e.message);
+  }
+}
+
 async function main() {
   const a = parseArgs(process.argv.slice(2));
   const cmd = a._[0];
@@ -1338,6 +1353,7 @@ async function main() {
     return;
   }
   if (cmd === "statusline-log") return statuslineLog(a._[1]);
+  if (cmd === "misses") return cmdMisses(a);
   if (cmd === "set-raw") {
     const [file, url] = a._.slice(1);
     if (!file || !url) fail("usage: set-raw <submission.jsonl> <url>");

@@ -42,6 +42,7 @@ import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../../co
 import * as Smoke from "../../lib/smoke.mjs";
 import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
 import { siteUsdPerPp, stuckMeter } from "./lib/stuck.mjs";
+import { runMisses, UNSUPPORTED as MISSES_UNSUPPORTED } from "../../lib/misses/index.mjs";
 
 /**
  * Automatic meter wanted? --manual or --auto-meter off: no; --auto-meter: yes; neither: the
@@ -1020,6 +1021,25 @@ function cmdStatus(a) {
 
 // ---------------------------------------------------------------------------------------------
 
+/** Harnesses whose local logs carry per-call usage with turns (kits/lib/misses/sources). */
+export const MISSES_HARNESSES = ["kimi", "qwen", "gemini"];
+
+/** Within-turn cache behaviour of the user's own sessions in one harness (kits/lib/misses). No calls. */
+function cmdMisses(a) {
+  const id = String(a.harness || "").toLowerCase();
+  if (!ADAPTERS[id]) fail(`--harness ${Object.keys(ADAPTERS).join(" | ")}`);
+  if (!MISSES_HARNESSES.includes(id)) {
+    log(`misses · ${id} · skipped: ${MISSES_UNSUPPORTED[id] || "no per-call usage in local logs"}`);
+    return;
+  }
+  const file = (k) => (typeof a[k] === "string" ? path.resolve(a[k]) : undefined);
+  try {
+    runMisses({ tools: [id], a, kit: "harness", kitVersion: KIT_VERSION, resultsDir: RESULTS_DIR, log, telemetry: { qwen: file("qwen-telemetry"), gemini: file("gemini-telemetry") }, dirs: { kimi: file("kimi-home"), qwen: file("qwen-home"), gemini: file("gemini-home") }, extraRoots: [WORK_BASE, RUNS_DIR] });
+  } catch (e) {
+    fail(e.message);
+  }
+}
+
 const HELP = `harness-quota ${KIT_VERSION}
 
   node kits/harness/scripts/harness-quota.mjs smoke   --harness ${Object.keys(ADAPTERS).join("|")} [--plan <plan>] [--manual] [--bin <path>]
@@ -1029,6 +1049,7 @@ const HELP = `harness-quota ${KIT_VERSION}
   node kits/harness/scripts/harness-quota.mjs analyse --run <tag> [--site <combined.json>] [--out <file>]
   node kits/harness/scripts/harness-quota.mjs start   --harness <id> --plan <plan> [--full] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run] [run options]
   node kits/harness/scripts/harness-quota.mjs status  [<tag> | --latest]   (no calls)
+  node kits/harness/scripts/harness-quota.mjs misses  --harness kimi|qwen|gemini|antigravity|… [--days N | --from <date> [--to <date>]] [--out <file>]   (no calls)
 
 start options
   --full              arm A, then arm B (default: arm A)
@@ -1082,6 +1103,7 @@ async function main() {
   if (cmd === "analyse" || cmd === "analyze") return analyseAndWrite(a);
   if (cmd === "start") return cmdStart(a);
   if (cmd === "status") return cmdStatus(a);
+  if (cmd === "misses") return cmdMisses(a);
   fail(`unknown command ${cmd}\n${HELP}`);
 }
 

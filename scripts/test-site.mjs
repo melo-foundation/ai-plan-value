@@ -2555,7 +2555,7 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
     "If kits/status.json lists my plan as untested, show me the result and the issue link",
     "\"Standard:\" line",
     "reset-time check",
-    "If my plan uses Codex, also run `misses`; if it prints a link, show it to me.",
+    "If the kit page has a `misses` command, also run it; if it prints a link, show it to me.",
     "Run the kit page's required setup check, then the smoke check",
     "Never print, log or store my keys.",
   ]) assert.ok(ref.includes(want), `prompt block lacks: ${want}`);
@@ -2639,6 +2639,27 @@ test("Every kit README defines its standard and full measurements, the files eac
   assert.match(cx, /weekly reset … · in …/, "codex: no reset-time step");
   assert.match(cx, /100 or more turns with follow-up calls/, "codex: no misses sample minimum");
   assert.match(cx, /smoke checks included/, "codex: misses does not say smoke sessions are left out");
+});
+
+test("Kit pages with a misses command document it in a Cache misses section; kits/README.md names the any-tool command", () => {
+  for (const [rel, cmd] of [
+    ["kits/codex/README.md", "node kits/codex/scripts/codex-quota.mjs misses"],
+    ["kits/claude-code/README.md", "node kits/claude-code/scripts/quota-probe.mjs misses"],
+    ["kits/harness/README.md", "node kits/harness/scripts/harness-quota.mjs misses --harness kimi"],
+    ["kits/README.md", "node kits/misses.mjs --tool all"],
+  ]) {
+    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    const at = md.search(/^## Cache misses$/m);
+    assert.ok(at >= 0, `${rel}: no Cache misses section`);
+    const sec = md.slice(at).split(/\n## /)[0];
+    assert.ok(sec.includes(cmd), `${rel}: the Cache misses section does not give ${cmd}`);
+    assert.match(sec, /no quota/, `${rel}: the Cache misses section does not say it uses no quota`);
+    assert.match(sec, /`low sample`/, `${rel}: the Cache misses section does not give the low-sample rule`);
+    assert.match(sec, /no prompts, paths/, `${rel}: the Cache misses section does not say what the report leaves out`);
+  }
+  assert.ok(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8").includes("Any tool: `node kits/misses.mjs --tool all` (no quota)"), "kits/README.md: no any-tool line");
+  const form = fs.readFileSync(path.join(ROOT, ".github/ISSUE_TEMPLATE/cache-miss-share.yml"), "utf8");
+  for (const id of ["tool", "plan", "share", "report"]) assert.match(form, new RegExp(`\\n    id: ${id}\\n`), `cache-miss-share.yml: no ${id} field`);
 });
 
 test("kits/README.md has a glossary with every listed term, in full sentences", () => {

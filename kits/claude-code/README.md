@@ -86,7 +86,7 @@ Model: <model id, or "default">
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on another subscription, run every kit command yourself. If you run on the plan being measured, run only the setup check, the smoke check and `start`, and use nothing else of that plan. If that section or `start` rules you out, give me each command that uses quota to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Standard instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
-6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
@@ -103,7 +103,7 @@ Model: <model id, or "default">
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on another subscription, run every kit command yourself. If you run on the plan being measured, run only the setup check, the smoke check and `start`, and use nothing else of that plan. If that section or `start` rules you out, give me each command that uses quota to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Full instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Full, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
-6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
@@ -213,6 +213,33 @@ The submission stores no credentials, prompts, paths or email. `account_hash` = 
 | `stopped at 85% of the 5h bar` / `95% of the 7d bar` | rerun after the reset time shown by `probe` |
 | fitter: `raw.url missing` | step 4 |
 | fitter: `idle_ticks = N` | rerun |
+
+## Cache misses
+
+Optional; uses no quota. Run:
+
+    node kits/claude-code/scripts/quota-probe.mjs misses
+
+It reads the usage fields and prompt ids of your transcripts in `~/.claude/projects/`, subagent transcripts included, from the last 30 days (`--days N`, or `--from 2026-11-01 --to 2026-11-30`; another folder: `--projects-dir <folder>`). It leaves out the kit's own sessions: folders under `quota-probe-*` in the temp folder or under `~/.cache/*-quota-runs/`.
+
+It prints, overall, per model and per week:
+
+| Value | Is |
+|---|---|
+| `follow-up writes` | cache-write $ on calls after a turn's first ÷ API $ |
+| `re-written … of resent` | cache-write tokens on a follow-up call's resent context ÷ resent tokens |
+| `share` | resent tokens sent uncached, in $ ÷ API $ |
+| `cached` | cache-read tokens ÷ input tokens |
+
+Send the report only when it prints no `low sample` line, i.e. 100 or more turns with follow-up calls. Otherwise open the link it prints and press Create.
+
+The report is `kits/claude-code/results/misses-claude-code-<date>.json`. It holds counts, API $, shares and model names only: no prompts, paths, session ids or prompt ids.
+
+| Message | Do |
+|---|---|
+| `no Claude Code projects folder` | run `claude` once, or pass `--projects-dir <folder>` |
+| `low sample: N turns with follow-up calls, 100 needed; …` | use Claude Code for more agentic work, or pass a larger `--days`, and run `misses` again |
+| `Open this link and attach …` | open the link and attach `misses-claude-code-<date>.json` |
 
 ## Submit
 
