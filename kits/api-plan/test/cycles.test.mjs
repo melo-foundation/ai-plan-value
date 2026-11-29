@@ -2,6 +2,7 @@
 // The shared tick-aligned whole-cycle rule (kits/lib/cycles.mjs) on a simulated whole-% weekly
 // meter: a cycling task mix (the first 5 of every 20 tasks charge the meter 1.3× their API $, the
 // rest 0.9×) and about 25% noise on each task's meter charge. Truth: the cycle-average $/pp.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES, cycleDecide, cycleResult } from "../../lib/cycles.mjs";

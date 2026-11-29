@@ -2,6 +2,7 @@
 // Antigravity CLI: stream-json token parsing, quota buckets (agy -p /usage and the local language
 // server), the automatic meter by default, the stuck-meter fallback, and no secrets in output.
 // The fake language server listens on a free port the OS picks and is stopped by its own PID.
+import { ownChild } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -50,7 +51,7 @@ function assertClean(text, root = null) {
 /** Fake language server on a port the OS picks; resolves { port, pid, stop }. */
 function startLanguageServer(env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(here, "fake-language_server.mjs"), "--extension_server_port", "0", "--csrf_token", CSRF], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
+    const child = ownChild(spawn(process.execPath, [path.join(here, "fake-language_server.mjs"), "--extension_server_port", "0", "--csrf_token", CSRF], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] }));
     let out = "";
     child.on("error", reject);
     child.stdout.on("data", (d) => {

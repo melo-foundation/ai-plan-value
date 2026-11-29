@@ -1,10 +1,10 @@
 // node --test kits/api-plan/test/*.test.mjs
 // smoke: one request to the fake provider (test/fake-provider.mjs, free random port, own PID);
 // pass and fail paths, nothing private in the report, a valid prefilled issue URL.
+import { ownChild, tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ const LEAK = "plan.owner@example.net";
 const today = new Date().toISOString().slice(0, 10);
 
 async function startFake(config) {
-  const child = spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_CONFIG: JSON.stringify({ key: KEY, leak: LEAK, ...config }) }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = ownChild(spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_CONFIG: JSON.stringify({ key: KEY, leak: LEAK, ...config }) }, stdio: ["ignore", "pipe", "inherit"] }));
   const line = await new Promise((resolve, reject) => {
     let buf = "";
     child.stdout.on("data", (d) => {
@@ -48,7 +48,7 @@ async function startFake(config) {
 /** Run smoke; answer each "used: " prompt with answers[n] (stdin closed after the last). */
 function smoke(args, { env = {}, dir, answers = [] }) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, "smoke", ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = ownChild(spawn(process.execPath, [SCRIPT, "smoke", ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, ...env }, stdio: ["pipe", "pipe", "pipe"] }));
     let stdout = "";
     let stderr = "";
     let asked = 0;
@@ -67,7 +67,7 @@ function smoke(args, { env = {}, dir, answers = [] }) {
   });
 }
 
-const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), "api-plan-smoke-"));
+const scratch = () => tmpdir("api-plan-smoke");
 const reportOf = (dir, id) => readJson(path.join(dir, "results", `smoke-${id}-${today}.json`));
 const byId = (rep) => Object.fromEntries(rep.steps.map((s) => [s.id, s]));
 const allOut = (r) => r.stdout + r.stderr;

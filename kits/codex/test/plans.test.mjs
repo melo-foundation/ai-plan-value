@@ -1,9 +1,9 @@
 // node --test kits/codex/test/*.test.mjs
 // Plans: plan_type detection, --plan, fees from scripts/billing-periods.mjs, weekly-only Pro meters, pacing.
+import { tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,7 @@ const codes = (r) => r.flags.map((f) => f.code);
 const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
 const billed = (name) => BILLING_PERIODS.find((r) => r.plan === name).monthly;
 const tmpHome = () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), "codex-quota-plans-"));
+  const d = tmpdir("codex-quota-plans");
   fs.mkdirSync(path.join(d, "codex-home", "sessions"), { recursive: true });
   return d;
 };

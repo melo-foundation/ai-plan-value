@@ -1,4 +1,5 @@
 // Pricing: site prices, --price, per-call cost, plan fees (CNY plans at the site's rate), site multiple.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

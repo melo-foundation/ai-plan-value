@@ -1,9 +1,9 @@
 // node --test kits/codex/test/*.test.mjs
 // Model selection: --model passthrough, per-model prices, model taken from the manifest.
+import { tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,7 @@ const parseSim = (sim) => sim.sessions.map((s) => RF.parseRolloutText(s.text, s.
 const codes = (r) => r.flags.map((f) => f.code);
 const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
 // CODEX_HOME defaults to an empty folder so dry runs never read this machine's rollouts
-const EMPTY_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "codex-quota-home-"));
+const EMPTY_HOME = tmpdir("codex-quota-home");
 process.on("exit", () => fs.rmSync(EMPTY_HOME, { recursive: true, force: true }));
 const cli = (args, env = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, CODEX_HOME: EMPTY_HOME, ...env }, timeout: 120000 });
 const execLines = (out) => out.split("\n").filter((l) => / exec /.test(l));
@@ -134,7 +134,7 @@ test("5h pause keeps room for the largest task", () => {
 
 // Full `run` against fake-codex.mjs: no real codex, no network; everything under a temp dir.
 function fakeRun({ model, tag, args = [], env = {} }) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-quota-run-"));
+  const tmp = tmpdir("codex-quota-run");
   const home = path.join(tmp, "codex-home");
   fs.mkdirSync(path.join(home, "sessions"), { recursive: true });
   const r = cli(["run", "--arm", "A", "--model", model, "--tag", tag, "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", ...args], {

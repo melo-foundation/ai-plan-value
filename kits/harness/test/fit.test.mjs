@@ -1,5 +1,6 @@
 // node --test kits/harness/test/*.test.mjs
 // Core fit on synthetic readings (manual and automatic) and the contamination flags.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyse } from "../scripts/lib/analyse.mjs";

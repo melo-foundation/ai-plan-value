@@ -5,6 +5,7 @@
 // finishes a cycle that ends within +1 pp, else stops at once. Simulated meters at whole %,
 // decimal and very coarse resolutions, the finer window and the flag in the result. The run loop
 // under the rule: run.test.mjs.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RF, fitReadings } from "../scripts/lib/fit.mjs";

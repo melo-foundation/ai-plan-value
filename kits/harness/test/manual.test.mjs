@@ -1,5 +1,6 @@
 // node --test kits/harness/test/*.test.mjs
 // Manual meter input parsing.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Readable, Writable } from "node:stream";

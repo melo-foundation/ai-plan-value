@@ -1,9 +1,9 @@
 // End-to-end runs against the fake provider (test/fake-provider.mjs) on a free random port; the
 // fake runs as its own child process and is stopped by its own PID. No call leaves 127.0.0.1.
+import { ownChild, tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
 const codes = (r) => r.flags.map((f) => f.code);
 
 async function startFake(config) {
-  const child = spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_CONFIG: JSON.stringify({ key: KEY, ...config }) }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = ownChild(spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_CONFIG: JSON.stringify({ key: KEY, ...config }) }, stdio: ["ignore", "pipe", "inherit"] }));
   const line = await new Promise((resolve, reject) => {
     let buf = "";
     child.stdout.on("data", (d) => {
@@ -45,13 +45,13 @@ async function startFake(config) {
 }
 
 function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "api-plan-test-"));
+  return tmpdir("api-plan-test");
 }
 
 /** Run the kit; onPrompt(stdoutSoFar) is called at each "meter> " prompt and returns the line to type. */
 function kit(args, { env = {}, onPrompt = null, dir } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, API_PLAN_MIN_POLL_SEC: "0", API_PLAN_FAST_RETRY: "1", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = ownChild(spawn(process.execPath, [SCRIPT, ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, API_PLAN_MIN_POLL_SEC: "0", API_PLAN_FAST_RETRY: "1", ...env }, stdio: ["pipe", "pipe", "pipe"] }));
     let stdout = "";
     let stderr = "";
     let prompts = 0;

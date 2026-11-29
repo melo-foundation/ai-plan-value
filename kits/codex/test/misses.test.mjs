@@ -1,5 +1,6 @@
 // Within-turn cache misses: parsing turn ids, the miss per call, the misses command, the miss
 // weight in the weights fit, and api-check on the fake codex.
+import { tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -21,7 +22,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
 const FAKE = path.join(here, "fake-codex.mjs");
 const REAL_PRICES = JSON.parse(fs.readFileSync(path.join(here, "..", "prices.json"), "utf8"));
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "codex-misses-"));
+const tmp = () => tmpdir("codex-misses");
 
 const SID = "019a0000-1111-7222-8333-444455556666";
 const USER_CWD = "/home/someone/secret-project";

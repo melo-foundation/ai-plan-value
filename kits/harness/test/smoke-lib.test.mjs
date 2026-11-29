@@ -1,6 +1,7 @@
 // node --test kits/harness/test/*.test.mjs
 // kits/lib/smoke.mjs helpers of the extended smoke check: tool task, sandbox watch, turn usage,
 // meter-moved, the report's flags and the prefilled issue URL length. No processes, no network.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

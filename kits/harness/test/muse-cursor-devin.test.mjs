@@ -1,6 +1,7 @@
 // node --test kits/harness/test/*.test.mjs
 // Muse Code, Cursor CLI and Devin: command shape, usage and meter parsing, end-to-end runs against
 // fake binaries and a fake Devin API, and no secrets / prompts / paths in results.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,6 +1,7 @@
 // node --test kits/api-plan/test/*.test.mjs
 // Adapters: request format per API style, usage parsing, meter parsing against recorded shapes,
 // manual input.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,10 +1,10 @@
 // node --test kits/codex/test/*.test.mjs
 // Token weights: joint fit of the cache / input / output / reasoning arms, holdout check on A and
 // B, 5h vs weekly; fake codex runs of every arm and the weights command.
+import { tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -220,7 +220,7 @@ test("pacing: weight arms spend a fixed budget: 8 points of the 5h meter on Plus
 // ---------------------------------------------------------------------------------------------
 
 test("fake codex: every arm runs; the cache arm is mostly cache hits; weights recovers the fake's weights and predicts A and B", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-weights-"));
+  const tmp = tmpdir("codex-weights");
   const scratch = path.join(tmp, "scratch");
   // each run on its own fake account state (5h stays below its pause), one meter scale
   const env = (name) => {
@@ -347,7 +347,7 @@ test("fake codex: every arm runs; the cache arm is mostly cache hits; weights re
 });
 
 test("weights: a run tag that exists nowhere, or no fit run, fails with what to pass", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-weights-"));
+  const tmp = tmpdir("codex-weights");
   try {
     const r = cli(["weights", "--runs", "nope-1"], { CODEX_HOME: path.join(tmp, "h"), CODEX_QUOTA_SCRATCH: tmp });
     assert.equal(r.status, 1);

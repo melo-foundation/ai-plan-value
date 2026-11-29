@@ -1,10 +1,10 @@
 // node --test kits/codex/test/*.test.mjs
 // smoke: one prompt through the fake codex; pass and fail paths, nothing private in the report,
 // a valid prefilled issue URL. Never runs a real codex.
+import { tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,7 @@ function meterAt(home, weekly) {
 }
 
 function setup({ auth = true } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-smoke-"));
+  const root = tmpdir("codex-smoke");
   const home = path.join(root, "codex-home");
   fs.mkdirSync(home, { recursive: true });
   if (auth) fs.writeFileSync(path.join(home, "auth.json"), JSON.stringify({ tokens: { access_token: AUTH_SECRET }, email: LEAK }));

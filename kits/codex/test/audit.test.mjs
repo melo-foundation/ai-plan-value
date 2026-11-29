@@ -3,6 +3,7 @@
 // (stale readings), window epochs, a weekly reset, a meter that weights token kinds unlike API
 // prices, a cycling task mix under the whole-cycle stopping rule, coarse calls, a reading lag that varies
 // call to call, and coverage of the interval after the stopping rule.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as RF from "../scripts/rollout-fit.mjs";

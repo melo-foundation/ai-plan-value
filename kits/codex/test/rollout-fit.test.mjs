@@ -1,8 +1,8 @@
 // node --test kits/codex/test/*.test.mjs
+import { tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as RF from "../scripts/rollout-fit.mjs";
@@ -216,7 +216,7 @@ test("compare: equal rate card → price-proportional; skewed meter → weight r
 });
 
 test("listRolloutFiles and isUnder", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-quota-test-"));
+  const dir = tmpdir("codex-quota-test");
   try {
     const day = path.join(dir, "2026", "11", "28");
     fs.mkdirSync(day, { recursive: true });

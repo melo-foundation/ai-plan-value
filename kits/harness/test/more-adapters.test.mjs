@@ -1,6 +1,7 @@
 // node --test kits/harness/test/*.test.mjs
 // Factory Droid, Kimi Code, Qwen Code and Mistral Vibe: parsers, headless commands, meters (manual
 // and automatic, against fake binaries and a local fake API), and no secrets in output.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

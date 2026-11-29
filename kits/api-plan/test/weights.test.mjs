@@ -2,10 +2,10 @@
 // Token weights: simulated run records with known weights (five kinds), and fake-provider runs of
 // every arm followed by the weights command. The fake runs as its own child process on a free
 // random port and is stopped by its own PID.
+import { ownChild, tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -123,7 +123,7 @@ test("arm prompts and requests: effort per arm and API; cache arm marks its syst
 // ---------------------------------------------------------------------------------------------
 
 async function startFake(config) {
-  const child = spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_CONFIG: JSON.stringify({ key: KEY, ...config }) }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = ownChild(spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_CONFIG: JSON.stringify({ key: KEY, ...config }) }, stdio: ["ignore", "pipe", "inherit"] }));
   const line = await new Promise((resolve, reject) => {
     let buf = "";
     child.stdout.on("data", (d) => {
@@ -148,7 +148,7 @@ async function startFake(config) {
 
 function kit(args, { env = {}, dir }) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, API_PLAN_MIN_POLL_SEC: "0", API_PLAN_FAST_RETRY: "1", ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = ownChild(spawn(process.execPath, [SCRIPT, ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, API_PLAN_MIN_POLL_SEC: "0", API_PLAN_FAST_RETRY: "1", ...env }, stdio: ["ignore", "pipe", "pipe"] }));
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
@@ -161,7 +161,7 @@ const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap
 
 test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, then weights; the cache arm is mostly cache hits", async () => {
   const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.3, "5h": 0.2 }, start: { weekly: 20.3, "5h": 2.1 }, weights: { cached: 3, reasoning: 1.5 } });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "api-plan-weights-"));
+  const dir = tmpdir("api-plan-weights");
   const common = ["--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST];
   try {
     for (const arm of ["cache", "input", "output", "reasoning", null]) {
@@ -224,7 +224,7 @@ test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, t
 
 test("MiniMax fake (Anthropic API): the write arm is cache writes, the reasoning arm sends thinking", async () => {
   const fake = await startFake({ kind: "minimax", price: { input: 0.3, cachedInput: 0.06, output: 1.2, cacheWrite: 0.375 }, beta: { weekly: 0.0007, "5h": 0.0007 }, capacity: { weekly: 3000, "5h": 300 }, start: { weekly: 400, "5h": 10 } });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "api-plan-weights-"));
+  const dir = tmpdir("api-plan-weights");
   const common = ["--provider", "minimax", "--model", "MiniMax-M3", "--plan", "MiniMax Token Plan Plus", "--base-url", `${fake.url}/anthropic`, "--meter-url", `${fake.url}/v1/token_plan/remains`, "--max-calls", "6", ...FAST];
   try {
     const r = await kit(["run", ...common, "--arm", "write", "--tag", "mm-write"], { env: { MINIMAX_API_KEY: KEY }, dir });
@@ -243,7 +243,7 @@ test("MiniMax fake (Anthropic API): the write arm is cache writes, the reasoning
 });
 
 test("--arm on a manual meter, --arm write on an OpenAI API, weights on a missing run: fail with what to do", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "api-plan-weights-"));
+  const dir = tmpdir("api-plan-weights");
   try {
     const a = await kit(["run", "--provider", "kimi", "--model", "kimi-k3", "--plan", "Kimi Allegretto", "--arm", "cache", "--dry-run"], { env: { KIMI_API_KEY: KEY }, dir });
     assert.equal(a.code, 1);

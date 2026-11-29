@@ -4,6 +4,7 @@
 // every weekly tick as the run can stop only there; the cap with its +1 pp finishing slack; the
 // whole-cycle interval under a cycling mix with call-level meter noise. The run loop itself:
 // plans.test.mjs, models.test.mjs, weights.test.mjs.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as RF from "../scripts/rollout-fit.mjs";

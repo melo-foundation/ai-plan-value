@@ -3,6 +3,7 @@
 // meters, refitted after every reading as the run loop does: weekly and monthly plan windows (only
 // they decide; 5-hour reported), manual whole-% readings after every call, the cap with its
 // finishing slack, and windows with no size. Runs: run.test.mjs.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { apiStop } from "../scripts/fit.mjs";

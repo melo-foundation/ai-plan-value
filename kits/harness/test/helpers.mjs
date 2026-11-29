@@ -1,7 +1,7 @@
 /** Test helpers: fake harness installs in a temp folder and a driver that answers meter prompts. */
 
+import { ownChild } from "./tmp.mjs";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -9,9 +9,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SCRIPT = path.join(here, "..", "scripts", "harness-quota.mjs");
 
-export function tmpdir(name) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `harness-quota-${name}-`));
-}
+export { tmpdir } from "./tmp.mjs";
 
 /** A Gemini CLI npm layout: node_modules/@google/gemini-cli (+ -core) and bin/gemini → dist/index.js. */
 export function fakeGeminiInstall(root, { core = true } = {}) {
@@ -64,7 +62,7 @@ export function fakeBinInstall(root, fake, name) {
  */
 export function drive(args, { env = {}, meter, answer = null, timeoutMs = 120000 } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = ownChild(spawn(process.execPath, [SCRIPT, ...args], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] }));
     let stdout = "";
     let stderr = "";
     let pending = "";

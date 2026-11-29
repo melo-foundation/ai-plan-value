@@ -3,10 +3,10 @@
 // --dry-run backend (the fitter's simulated meter, QW.simMeter): whole-% and decimal meters, the
 // cap split evenly over the arms, and the fitter's anchor rule (scripts/fit-quota-weights.mjs
 // sessionSegments: valid anchors, ≥ 1 point per segment) on the files the runs write.
+import { tmpdir } from "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ import { armCap, runProbe } from "../scripts/quota-probe.mjs";
 import { CAP_SLACK_PP } from "../../lib/cycles.mjs";
 
 const PROBE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "quota-probe.mjs");
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qp-stop-test-"));
+const tmp = tmpdir("qp-stop-test");
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const ARMS = { "5h": ["input", "output", "read", "write1h", "write5m"], "7d": ["input", "read", "write1h"] };

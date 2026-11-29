@@ -1,6 +1,7 @@
 // node --test kits/harness/test/*.test.mjs
 // smoke: one prompt through each fake harness (and Devin paste mode); pass and fail paths, the
 // automatic meter with its field names, nothing private in the report, a valid prefilled issue URL.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

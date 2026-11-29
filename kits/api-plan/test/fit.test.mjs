@@ -1,4 +1,5 @@
 // Fit and flags on synthetic runs with a known meter.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyseRun, resolutionOf, typedResolution, modelMatches } from "../scripts/fit.mjs";

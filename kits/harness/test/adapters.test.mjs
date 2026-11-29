@@ -1,5 +1,6 @@
 // node --test kits/harness/test/*.test.mjs
 // Adapter parsers, headless commands with sandbox flags, kit.json, and secret scrubbing.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,6 +1,7 @@
 // node --test kits/harness/test/*.test.mjs
 // End-to-end runs against fake Gemini CLI and Grok Build binaries: manual and automatic meters,
 // fallback to manual, token sources, flags, and no secrets / prompts / paths in the result.
+import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
