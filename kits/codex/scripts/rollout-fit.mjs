@@ -113,7 +113,7 @@ export function missTokens(input, cached, prevInput) {
  * turn_id and token_count fields of event_msg lines are read.
  */
 export function parseRolloutText(text, file = "") {
-  const out = { file, sessionId: null, cwd: null, cliVersion: null, originator: null, hasTurns: false, events: [], badLines: 0 };
+  const out = { file, sessionId: null, cwd: null, cliVersion: null, originator: null, hasTurns: false, events: [], badLines: 0, webCalls: 0 };
   let model = null;
   let effort = null;
   let prevTotal = null;
@@ -144,6 +144,10 @@ export function parseRolloutText(text, file = "") {
       model = p.model ?? model;
       effort = effortOf(p) ?? effort;
       if (!out.cwd && p.cwd) out.cwd = p.cwd;
+      continue;
+    }
+    if (o.type === "response_item" && (p.type === "web_search_call" || (p.type === "custom_tool_call" && /\bweb__run\s*\(/.test(p.input || "")) || (p.type === "function_call" && /^web/.test(p.name || "")))) {
+      out.webCalls++;
       continue;
     }
     if (o.type === "token_usage_record") {

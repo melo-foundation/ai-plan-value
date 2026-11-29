@@ -235,3 +235,15 @@ test("t critical values", () => {
   assert.ok(Math.abs(RF.tCrit(10) - 2.228) < 0.002);
   assert.ok(Math.abs(RF.tCrit(1000) - 1.962) < 0.002);
 });
+
+test("web search calls are counted per session; other tool calls are not", () => {
+  const line = (type, payload) => JSON.stringify({ timestamp: "2026-11-30T00:00:00.000Z", type, payload });
+  const text = [
+    line("session_meta", { id: "s1", cwd: "/w" }),
+    line("response_item", { type: "custom_tool_call", input: "text(await tools.web__run({search_query:[{q:'x'}]}))" }),
+    line("response_item", { type: "web_search_call" }),
+    line("response_item", { type: "custom_tool_call", input: "text(await tools.exec_command({cmd:\"node --test\"}))" }),
+    line("response_item", { type: "custom_tool_call", input: "// mentions web__run but does not call it" }),
+  ].join("\n");
+  assert.equal(RF.parseRolloutText(text).webCalls, 2);
+});

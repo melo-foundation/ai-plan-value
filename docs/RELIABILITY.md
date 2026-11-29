@@ -190,6 +190,7 @@ Miss tokens of a follow-up call in a turn = min(its input, the previous call's i
 | plus-B1 (single prompts) | GPT-6.2 Sol | 2026-11-27 | 32 | 23% | 0 | 0 | 9.65× (9.32–9.98) | 9.65× |
 
 - The three agentic runs use the same 20 tasks.
+- These runs used kit 1.4.0, which disabled Codex web search; that setting causes most of their misses. Findings and the controlled test: [CODEX-CACHE-MISSES.md](CODEX-CACHE-MISSES.md).
 - API billing of these tokens: unconfirmed (`apiBilling: "unconfirmed"`). The run logs report them as uncached.
 
 Agent and turn metrics on the three cells (`REL.cacheMissFactor`):

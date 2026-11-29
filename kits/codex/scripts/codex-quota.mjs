@@ -47,7 +47,7 @@ import * as DT from "../../lib/detach.mjs";
 import { launcherSplit, launcherLine } from "../../lib/detach.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-const KIT_VERSION = "1.4.0";
+const KIT_VERSION = "1.5.0";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
 const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
@@ -497,8 +497,11 @@ function cmdPrices(a) {
 // run
 // ---------------------------------------------------------------------------------------------
 
+// Web search stays at Codex's default. With web_search="disabled" the tool list differs from every
+// default Codex session, and follow-up calls lost their whole cached prefix (12 of 328 calls against
+// 0 of 441 with the default tool list, docs/CODEX-CACHE-MISSES.md). The sandbox keeps the network off.
 function codexArgs({ dir, sandbox, model, effort, lastFile }) {
-  const args = ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", sandbox, "-C", dir, "-m", model, "-c", `model_reasoning_effort="${effort}"`, "-c", `web_search="disabled"`];
+  const args = ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", sandbox, "-C", dir, "-m", model, "-c", `model_reasoning_effort="${effort}"`];
   if (sandbox === "workspace-write") {
     args.push("-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true");
   }
@@ -513,7 +516,7 @@ function codexArgs({ dir, sandbox, model, effort, lastFile }) {
  * sandbox goes in as config and the child starts in the session's folder.
  */
 export function resumeArgs({ sessionId, model, effort, lastFile }) {
-  const args = ["exec", "resume", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-m", model, "-c", `model_reasoning_effort="${effort}"`, "-c", `web_search="disabled"`, "-c", `sandbox_mode="read-only"`, "--json"];
+  const args = ["exec", "resume", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-m", model, "-c", `model_reasoning_effort="${effort}"`, "-c", `sandbox_mode="read-only"`, "--json"];
   if (lastFile) args.push("-o", lastFile);
   args.push(sessionId, "-");
   return args;
@@ -983,6 +986,10 @@ async function cmdRun(a) {
   const all = RF.listRolloutFiles(SESSIONS_DIR, startMs).map((f) => RF.parseRolloutFile(f));
   const tl = RF.buildTimeline(all, { root: workRoot, fromMs: startMs, toMs: Date.now() });
   m.otherSessions = tl.otherSessions;
+  // web search is available to the tasks; a run that used it is flagged, the tasks never need it
+  const own = all.filter((s) => RF.isUnder(s.cwd, workRoot));
+  m.webSearch = { tool: "default", calls: own.reduce((n, s) => n + (s.webCalls || 0), 0), sessions: own.filter((s) => s.webCalls > 0).length };
+  if (m.webSearch.calls) log(`web search used: ${m.webSearch.calls} calls in ${m.webSearch.sessions} sessions`);
   saveManifest(runDir, m);
   // copy the run's rollouts
   const dest = path.join(runDir, "rollouts");

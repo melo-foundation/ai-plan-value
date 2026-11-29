@@ -195,6 +195,7 @@ test("arm prompts: generated from the tag, cache turns short, input unique from 
   assert.equal(armKey("Cache"), "cache");
   assert.equal(armKey("x"), null);
   const ra = resumeArgs({ sessionId: "sid-1", model: "gpt-6.2-sol", effort: "low", lastFile: null });
+  assert.ok(!ra.some((x) => /web_search/.test(x)), "web search stays at the Codex default");
   assert.deepEqual(ra.slice(0, 2), ["exec", "resume"]);
   assert.deepEqual(ra.slice(-2), ["sid-1", "-"]);
   assert.ok(ra.includes('sandbox_mode="read-only"'));
