@@ -128,7 +128,7 @@ clamped to 0.15–0.35; 0.2 with fewer than 2 groups
 | Id | Rows | Factor on subsidy | σ |
 |---|---|---|---|
 | sdkClient | Claude Pro / Max / Ultra / Team, T3 turn metric | ÷ 2.1 (range 1.8–2.9) | 0.2 |
-| cacheMiss | ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra; AA Coding Agent and T3 turn metrics | × 1.05–1.11 per row (range ×1 to ×1.10–1.22) | 0.04–0.08 |
+| cacheMiss | ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra; AA Coding Agent and T3 turn metrics | × 1.05–1.11 per row (range ×1 to ×1.37; GPT-6.1 Sol ×1 to ×1.57) | 0.123; GPT-6.1 Sol 0.175 |
 
 - Switch: `APPLY_SDK_CLIENT_MULTIPLIER` in `scripts/refresh-data.mjs`; constants `REL.SDK_CLIENT`; σ = ln(2.9 / 1.8) / 2.563 = 0.186.
 - Sources: [claude-code #97074](https://github.com/anthropics/claude-code/issues/97074) (1.8×, 2.0×, 2.4× via T3 Code, 2.83–2.97× via the Agent SDK, 1.6–1.7× from the T3 Code maintainer), [claude-code #111890](https://github.com/anthropics/claude-code/issues/111890) (1.86× over 8 runs).
@@ -198,25 +198,40 @@ u       = uncached-input share of the cost's API $
           AA Coding Agent: the config's mean inputTokens − cacheTokens, cacheTokens, outputTokens at AA prices
           T3 turn: fresh, cached, output tokens per turn at AA prices
           no token counts (estimated agent cost): median u over ChatGPT rows, agent 0.287, turn 0.206
+top     = max(1 ÷ (1 − largest m in shares[]), shown upstream subsidy ÷ token subsidy)
 share   = u × 0.476            (0.476 = largest miss ÷ uncached-input $ of the three runs)
-factor  = 1 ÷ √(1 − share)
+factor  = 1 ÷ √(1 − share);  √top when that is not inside 1…top
 subsidyByMode[metric] = token subsidy × factor
-σ_X     = −ln(1 − share) ÷ (2 × 1.2816), added to rel.x[metric]
+range   = token subsidy × 1 … token subsidy × top
+σ_X     = ln(top) ÷ (2 × 1.2816), added to rel.x[metric]
+rel.d[metric] = ln(factor) − ln(top) ÷ 2      (ln shift of the cost range's centre from the point)
+page    = real cost × e^(d ± 1.2816 σ)
 ```
 
-- 80% range of the step: token subsidy × 1 (no re-sent input in the cost) to token subsidy ÷ (1 − share).
-- Values on 2026-11-29: u 0.19–0.39, share 0.09–0.18, factor 1.05–1.11, σ_X 0.04–0.08. GPT-6.2 Sol medium: agent u 0.287, share 0.136, 9.59× × 1.076 = 10.32×; turn u 0.219, share 0.104, 10.13×.
+- `shares[]` in `chatgpt-plus-cache-misses.json`: one `{ tag, source, model, date, missShare }` per measured agentic Codex run. Append a run's entry to move `top`.
+- Typical miss share in real use: unknown.
+- Values on 2026-11-29: top 1.369 (m 0.270), σ_X 0.123; u 0.19–0.39, share 0.09–0.18, factor 1.05–1.11. GPT-6.2 Sol medium: agent 9.59× × 1.076 = 10.32×, range 9.59–13.13×; turn 10.13×.
 - AA Codex configs report 89–97% of input tokens cached; T3 Codex turns 94–99%.
 - Other ChatGPT rows (Pro plans, other models): no factor. σ_W = max(0.05, −ln(1 − largest m) ÷ (2 × 1.2816)) = 0.315 ÷ 2.563 = 0.123 on every metric (`stats.reliability.ownMeasurements.chatgptMixSigma`).
-- Data: `entry.cacheMiss[metric] { f, lo, hi, share, uncached, fallback }`, `entry.rel.x[metric]`, `stats.reliability.ownMeasurements.cacheMiss { runs, lo, hi, shareOfUncachedHi, apiBilling, fallbackUncached, rows }`, `entry.codingAgent.tokens { uncached, cached, output }`.
+- Data: `entry.cacheMiss[metric] { f, lo, hi, top, source, share, uncached, fallback }`, `entry.rel.x[metric]`, `entry.rel.d[metric]`, `stats.reliability.ownMeasurements.cacheMiss { runs, shares, lo, hi, shareOfUncachedHi, apiBilling, fallbackUncached, rows }`, `entry.codingAgent.tokens { uncached, cached, output }`.
+
+Upstream measurement of the same cell (`entry.replaced`):
+
+| Condition | Sources | Agent and turn range |
+|---|---|---|
+| direct (no transfer step) and more than ×1.3 from the token subsidy | its own line under ours, `replaced.shown: true` | `top` = its subsidy ÷ token subsidy when above the runs' |
+| otherwise | not shown | runs' `top` |
+
+- GPT-6.1 Sol: Fei2411 14.93× (2 accounts, 31 pp, 2026-11-09, workload not stated) is shown; top 14.93 ÷ 9.53 = 1.567, σ_X 0.175, agent and turn range 9.53–14.93×. Task, CursorBench and per 1M tokens: 9.53×.
+- GPT-6.2 Sol (Priors 9.712×) and GPT-6.2 Astra (Priors 7.656×): not shown.
 
 ### Build
 
 - A cell in `chatgpt-plus-token-weights.json` `cells[]` sets every metric of its plan × model rows. A cell with result files only: the file with `appliesTo.default` sets `subsidyMultiple`; each file sets `subsidyByMode[metric]` for its `appliesTo.modes`.
 - Row id prefix `own-measurement::`. The page uses `subsidyByMode[metric]` for real cost, sort and ranges.
 - Replaced: GPT-6.2 Sol 9.712× (Priors medium, 2026-11-27); GPT-6.1 Sol 14.93× (Fei2411, 2 accounts, 31 pp, 2026-11-09); GPT-6.2 Astra 7.656× (Priors medium, 2026-11-27). Build record: `entry.replaced { id, origin, subsidy, lines }`, `stats.reliability.ownMeasurements.cells[].previous` / `previousId`.
-- Kit reference: `kits/codex/prices.json` gives the Codex kit the replaced upstream value for each cell (`basis: "upstream"`); the kit prints `measured ÷ upstream`. Regenerate: `node kits/codex/scripts/codex-quota.mjs prices --site public/data/combined.json`.
-- To add a run: commit the kit's result as a new file with `plan`, `siteModelId`, `accounts`, `meter.ppConsumed`, `subsidy { est, ci95 }`, `appliesTo { modes, default }`; add its row to `runs[]` of the miss-share file and its cell to `cells[]` of the token-weights file. Strip account and session ids, paths, timestamps and prompts.
+- Kit reference: `kits/codex/prices.json` gives the Codex kit the replaced upstream value for each cell; the kit prints `measured ÷ upstream`. Regenerate: `node kits/codex/scripts/codex-quota.mjs prices --site public/data/combined.json`.
+- To add a run: append its miss share to `shares[]`; commit the kit's result as a new file with `plan`, `siteModelId`, `accounts`, `meter.ppConsumed`, `subsidy { est, ci95 }`, `appliesTo { modes, default }`; add its row to `runs[]` of the miss-share file and its cell to `cells[]` of the token-weights file. Strip account and session ids, paths, timestamps and prompts.
 
 Verdict (per result file, `REL.ownMeasurementVerdict`):
 
@@ -407,7 +422,7 @@ The bar chart and the table both show rows at or above the Min confidence settin
 - `entry.rel`: `level`, `sigma`, `lo`, `hi` (AA task cost, Intelligence Index, Shared); `s`; `w` and `c` per cost metric; `x` per cost metric (metric-only subsidy steps); `score { ii, agent }`; `cap`; `chain`; `flags`; `sd` (subsidy derived); `ce` (metrics with an estimated cost); `cl` (cost source labels).
 - `entry.quotaMix[metric]`: `{ f, lo, hi }` on corrected Claude rows.
 - `entry.clientFactor[metric]`: `{ f, lo, hi, k }`; the page multiplies the subsidy by `f`.
-- `entry.subsidyByMode[metric]`: measured subsidy per cost metric on own-measurement rows; the page uses it instead of `subsidyMultiple`. `entry.cacheMiss[metric]`: `{ f, lo, hi, share, uncached, fallback }` on agent and turn. `entry.ownMeasurement`: `[{ file, workload, modes, subsidy, ci95, pp }]`. `stats.reliability.ownMeasurements`: files read, cells applied.
+- `entry.subsidyByMode[metric]`: measured subsidy per cost metric on own-measurement rows; the page uses it instead of `subsidyMultiple`. `entry.cacheMiss[metric]`: `{ f, lo, hi, top, source, share, uncached, fallback }` on agent and turn; `entry.rel.d[metric]`: ln shift of the range centre. `entry.ownMeasurement`: `[{ file, workload, modes, subsidy, ci95, pp }]`. `stats.reliability.ownMeasurements`: files read, cells applied.
 - Subscription rows: `priceUsdMonthly`; `priceUsdYearly` (annual fee ÷ 12, or null); `billingYearly` (`official`, `none`, `unknown`, `variant`); `billingOnly: "yearly"` on annual-variant rows; `hideYearly` on their monthly twins; `rel.y` (0.03) on rows with an official annual price.
 - Subscription rows: `includedCredits` (`[{ kind, usdPerMonth, text, url, checked }]`); `includedCreditsStatus` (`listed`, `none`, `unknown`).
 - `stats.includedCredits`: row counts per status, `unmatched` plans, `subsidyUnchanged`.

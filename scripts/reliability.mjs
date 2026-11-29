@@ -632,9 +632,11 @@ export function tokenWeightSigma(file) {
 export function missSummary(file) {
   const runs = (file?.runs || []).filter((r) => r.missShare > 0 && r.missUsd > 0 && r.uncachedInputUsd > 0);
   if (!runs.length) return null;
-  const m = runs.map((r) => r.missShare);
-  const hi = Math.max(...m);
-  return { runs: runs.length, lo: Math.min(...m), hi, phiHi: Math.max(...runs.map((r) => r.missUsd / r.uncachedInputUsd)), lnGap: r4(-Math.log(1 - hi)) };
+  // `shares[]` is the list new measurements are appended to; without it, the runs' own shares.
+  const listed = (file?.shares || []).map((x) => x.missShare).filter((v) => v > 0 && v < 1);
+  const m = (listed.length ? listed : runs.map((r) => r.missShare)).sort((a, b) => a - b);
+  const hi = m.at(-1);
+  return { runs: m.length, shares: m, lo: m[0], hi, phiHi: Math.max(...runs.map((r) => r.missUsd / r.uncachedInputUsd)), lnGap: r4(-Math.log(1 - hi)) };
 }
 
 /** Uncached-input share of the API $ of a token count { uncached, cached, output } at AA prices. */
@@ -647,14 +649,19 @@ export function uncachedUsdShare(tok, p) {
 
 /**
  * Subsidy factor of a cost whose uncached input may hold re-sent input the meter does not charge.
- * Largest miss share of that cost = uncached-input share × phiHi. The 80% range runs from no
- * misses (×1) to that share (× 1 ÷ (1 − share)); the factor is its geometric middle.
+ * Range: ×1 (no such input) to ×hiRatio (the highest subsidy measured ÷ the token subsidy).
+ * Point: 1 ÷ √(1 − share), share = uncached-input share × phiHi, the largest part of this cost
+ * that can be such input; the log-middle of the range when that falls outside it.
+ * sigma = half the range in ln ÷ Z80; shift = ln distance from the point up to the range's middle
+ * (the page moves the 80% band of the cost down by it, so the step alone spans ×1 to ×hiRatio).
  */
-export function cacheMissFactor(uncachedShare, phiHi) {
-  if (!(uncachedShare > 0) || !(phiHi > 0)) return null;
+export function cacheMissFactor(uncachedShare, phiHi, hiRatio) {
+  if (!(uncachedShare > 0) || !(phiHi > 0) || !(hiRatio > 1)) return null;
   const share = Math.min(0.9, uncachedShare * phiHi);
-  const ln = -Math.log(1 - share);
-  return { f: r4(Math.exp(ln / 2)), lo: 1, hi: r4(Math.exp(ln)), share: r4(share), sigma: r4(ln / (2 * Z80)) };
+  let f = 1 / Math.sqrt(1 - share);
+  if (!(f > 1 && f < hiRatio)) f = Math.sqrt(hiRatio);
+  const ln = Math.log(hiRatio);
+  return { f: r4(f), lo: 1, hi: r4(hiRatio), share: r4(share), sigma: r4(ln / (2 * Z80)), shift: r4(ln / 2 - Math.log(f)) };
 }
 
 // ---------- calibration ledger (roadmap 3; data/reliability/history.jsonl) ----------

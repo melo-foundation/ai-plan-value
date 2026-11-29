@@ -2843,8 +2843,16 @@ const MISS_FALLBACK = Object.fromEntries(MISS_MODES.map((m) => [m, missFallback(
 /** Expected miss factor of a row in a metric, from the row's own tokens and the miss-share file. */
 const missFactorOf = (e, m) => {
   if (!MISS_MODES.includes(m) || !(API_OF[m](e) > 0)) return null;
-  return REL.cacheMissFactor(REL.uncachedUsdShare(MISS_TOKENS[m](e), e.aaPricing) ?? MISS_FALLBACK[m], MISS_SUM.phiHi);
+  return REL.cacheMissFactor(REL.uncachedUsdShare(MISS_TOKENS[m](e), e.aaPricing) ?? MISS_FALLBACK[m], MISS_SUM.phiHi, missTopOf(e).ratio);
 };
+/** Top of a row's agent / turn range ÷ its token subsidy: the largest measured share, or a shown upstream value above it. */
+const missTopOf = (e) => {
+  const runs = 1 / (1 - MISS_SUM.hi);
+  const up = e.replaced?.shown ? e.replaced.subsidy / REL.r4(ownCellOf(e).subsidy.est) : 0;
+  return up > runs ? { ratio: up, top: "upstream" } : { ratio: runs, top: "runs" };
+};
+const UPSTREAM_NAME = { fei2411: "Fei2411", "priors-repo": "Priors" };
+const upstreamLine = (e) => `${UPSTREAM_NAME[e.replaced.origin]} measured ${fmtX(e.replaced.subsidy)} (${e.replaced.lines[0]}) and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`;
 const ownSubsidyOf = (e, m) => REL.r4(ownCellOf(e).subsidy.est) * (missFactorOf(e, m)?.f ?? 1);
 
 test("Own measurement files: token weights, miss shares and one result file per agentic run", () => {
@@ -2867,6 +2875,11 @@ test("Own measurement files: token weights, miss shares and one result file per 
   const agentic = OWN_MISS.runs.filter((r) => r.workload === "agentic coding");
   assert.equal(agentic.length, 3);
   assert.equal(MISS_SUM.runs, agentic.length);
+  // shares[]: the list new measured shares are appended to; today the three agentic runs.
+  assert.deepEqual(OWN_MISS.shares.map((x) => x.missShare).sort(), agentic.map((r) => r.missShare).sort());
+  for (const x of OWN_MISS.shares) for (const k of ["tag", "source", "model", "date", "missShare"]) assert.ok(x[k] != null, `shares[] entry lacks ${k}`);
+  assert.deepEqual(MISS_SUM.shares, OWN_MISS.shares.map((x) => x.missShare).sort((a, b) => a - b));
+  assert.equal(REL.missSummary({ ...OWN_MISS, shares: [...OWN_MISS.shares, { missShare: 0.4 }] }).hi, 0.4, "an appended share must move the range");
   for (const r of OWN_MISS.runs) {
     assert.ok(near(r.missShare, r.missUsd / r.apiUsd, 1e-5), `${r.tag} miss share ${r.missShare}`);
     assert.ok(near(r.subsidy.withoutMisses, r.subsidy.measured * (1 - r.missShare), 1e-5), `${r.tag} subsidy without misses`);
@@ -2900,10 +2913,13 @@ test("Own measurement: task, tokens and cursor take the token subsidy; agent and
         continue;
       }
       withFactor++;
-      assert.ok(cf.f > 1 && cf.f < 1 / (1 - MISS_SUM.hi), `${e.id} ${m}: factor ${cf.f} outside the measured runs`);
-      assert.ok(near(cf.hi, 1 / (1 - cf.share), 1e-3) && near(cf.f * cf.f, cf.hi, 1e-3), `${e.id} ${m}: factor is not the middle of ×1 to ×${cf.hi}`);
+      const top = missTopOf(e);
+      assert.ok(cf.f > 1 && cf.f < cf.hi, `${e.id} ${m}: point ×${cf.f} outside ×1 to ×${cf.hi}`);
+      assert.ok(near(cf.hi, REL.r4(top.ratio), 1e-9) && cf.hi >= REL.r4(1 / (1 - MISS_SUM.hi)), `${e.id} ${m}: range top ×${cf.hi}`);
+      assert.ok(near(cf.f, 1 / Math.sqrt(1 - cf.share), 1e-3), `${e.id} ${m}: point is not the row's own estimate`);
       assert.ok(cf.share <= MISS_SUM.phiHi * 0.9 && cf.share > 0, `${e.id} ${m}: share ${cf.share}`);
       for (const k of ["f", "lo", "hi", "share"]) assert.ok(near(e.cacheMiss?.[m]?.[k], cf[k], 1e-9), `${e.id} cacheMiss.${m}.${k} ${e.cacheMiss?.[m]?.[k]} ≠ ${cf[k]}`);
+      assert.equal(e.cacheMiss[m].top, top.top, `${e.id} ${m}: top of the range`);
       assert.equal(Boolean(e.cacheMiss[m].fallback), MISS_TOKENS[m](e) == null, `${e.id} ${m}: fallback flag`);
     }
     assert.ok(near(e.rel.lo * e.rel.hi, (e.aaCostPerTaskUsd / S) ** 2, 1e-2), `${e.id} build range not centred on the token subsidy`);
@@ -2922,23 +2938,34 @@ test("Own measurement: task, tokens and cursor take the token subsidy; agent and
       assert.ok(near(r.subsidy, S, 1e-4), `${m}: ${r.id} subsidy ${r.subsidy} ≠ ${S}`);
       const api = API_OF[m](r);
       if (api > 0) assert.ok(near(r.effectiveCost, api / S, 1e-4), `${m}: ${r.id} real cost ${r.effectiveCost} ≠ ${api} / ${S}`);
-      if (r.effectiveCost > 0) assert.ok(near(r.relLo * r.relHi, r.effectiveCost ** 2, 1e-6), `${m}: ${r.id} range not centred on its real cost`);
+      if (r.effectiveCost > 0) {
+        const shift = missFactorOf(r, m)?.shift ?? 0;
+        assert.ok(near(r.relLo * r.relHi, (r.effectiveCost * Math.exp(-shift)) ** 2, 1e-6), `${m}: ${r.id} range centre`);
+        assert.ok(r.relLo < r.effectiveCost && r.effectiveCost < r.relHi, `${m}: ${r.id} point outside its range`);
+      }
     }
   }
 });
 
-test("Own measurement: Range widens in agent and turn by the miss step and spans no misses to the largest share", () => {
+test("Own measurement: Range widens in agent and turn by the miss step and spans the token subsidy to the highest measured", () => {
+  // The top of the GPT-6.2 Sol range is its own agentic run (the largest share).
+  const a1 = OWN_MISS.runs.find((r) => r.missShare === MISS_SUM.hi);
+  const sol = OWN_CELLS.find((c) => c.siteModelId === a1.siteModelId);
+  assert.ok(Math.abs(Math.log((sol.subsidy.est / (1 - MISS_SUM.hi)) / a1.subsidy.measured)) < 0.02, "largest-share top is not the measured agentic subsidy");
   for (const e of ownRows) {
     for (const m of OWN_MODES) {
       const cf = missFactorOf(e, m);
       const dirty = REL.ownMeasurementVerdict(ownFileFor(ownCellOf(e), m)).verdict === "contaminated";
       const want = REL.qsum(dirty ? REL.STEP_SIGMA.attribution : 0, cf?.sigma ?? 0);
       if (want > 0) assert.ok(near(e.rel.x?.[m], REL.r4(want), 1e-9), `${e.id} x.${m} ${e.rel.x?.[m]} ≠ ${want}`);
-      else assert.ok(!(e.rel.x?.[m] > 0), `${e.id} x.${m} ${e.rel.x?.[m]} without a step`);
+      else assert.ok(!(e.rel.x?.[m] > 0) && e.rel.d?.[m] == null, `${e.id} x.${m} ${e.rel.x?.[m]} without a step`);
       if (!cf) continue;
-      assert.ok(near(cf.sigma, -Math.log(1 - cf.share) / (2 * REL.Z80), 1e-3), `${e.id} ${m}: miss σ ${cf.sigma}`);
-      // The step alone: ×f × e^(∓1.28σ) = ×1 (no misses) and ×hi (largest share).
-      assert.ok(near(cf.f * Math.exp(-REL.Z80 * cf.sigma), 1, 2e-3) && near(cf.f * Math.exp(REL.Z80 * cf.sigma), cf.hi, 2e-3), `${e.id} ${m}: range of the step`);
+      assert.ok(near(cf.sigma, Math.log(cf.hi) / (2 * REL.Z80), 1e-3), `${e.id} ${m}: miss σ ${cf.sigma}`);
+      assert.ok(near(e.rel.d?.[m], -cf.shift, 1e-9), `${e.id} d.${m} ${e.rel.d?.[m]} ≠ ${-cf.shift}`);
+      // The step alone: ×f × e^shift × e^(∓1.28σ) = ×1 (token subsidy) and ×hi (highest measured).
+      assert.ok(near(cf.f * Math.exp(cf.shift - REL.Z80 * cf.sigma), 1, 2e-3) && near(cf.f * Math.exp(cf.shift + REL.Z80 * cf.sigma), cf.hi, 2e-3), `${e.id} ${m}: range of the step`);
+      // Not narrow: at least the spread of our own runs.
+      assert.ok(cf.sigma >= REL.r4(MISS_SUM.lnGap / (2 * REL.Z80)) - 1e-4, `${e.id} ${m}: miss σ ${cf.sigma} below the measured spread`);
     }
   }
   for (const m of OWN_MODES) {
@@ -2993,7 +3020,11 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
   assert.ok(near(runs.lo, REL.r4(MISS_SUM.lo), 1e-9) && near(runs.hi, REL.r4(MISS_SUM.hi), 1e-9), `stats miss range ${runs.lo}–${runs.hi}`);
   assert.equal(runs.apiBilling, OWN_MISS.apiBilling);
   assert.equal(runs.rows, ownRows.filter((e) => e.cacheMiss).length);
-  const pct = (x) => Math.round(x * 100);
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  assert.deepEqual(runs.shares, MISS_SUM.shares.map(REL.r4));
+  // GPT-6.1 Sol: Fei's two-account value stays in the sources and tops the agent / turn range.
+  const sol61 = OWN_CELLS.find((c) => c.siteModelId === "gpt-6-1-sol").rows;
+  assert.ok(sol61.every((e) => e.replaced.shown && e.replaced.origin === "fei2411" && missTopOf(e).top === "upstream"), "GPT-6.1 Sol Plus lost Fei's measurement");
   for (const e of ownRows) {
     const cell = ownCellOf(e);
     const ch = chains[e.rel.chain];
@@ -3006,7 +3037,10 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
     assert.deepEqual(ch.lines, [
       `Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit, ${e.dataDate}`,
       `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`,
+      ...(e.replaced.shown ? [upstreamLine(e)] : []),
     ]);
+    // An upstream measurement more than ×1.3 away is shown beside ours, never dropped.
+    assert.equal(Boolean(e.replaced.shown), Math.abs(Math.log(e.replaced.subsidy / cell.subsidy.est)) > Math.log(1.3), `${e.id} replaced.shown`);
     assert.ok(e.replaced && e.replaced.subsidy > 0 && !/own-measurement/.test(e.replaced.id), `${e.id} replaced ${JSON.stringify(e.replaced)}`);
   }
   for (const mode of OWN_MODES) {
@@ -3024,16 +3058,23 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
         const cf = missFactorOf(r, mode);
         assert.equal(src[0], `Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit, ${r.dataDate}`);
         assert.equal(src[1], token);
+        const n = r.replaced.shown ? 3 : 2;
+        if (r.replaced.shown) assert.equal(src[2], app.plainSource(upstreamLine(r)));
         if (cf) {
           const base = S / cf.f;
-          assert.equal(src.slice(2).join("\n"), [
-            `Coding-agent work gets ${fmtX(S)} (${fmtX(base)}–${fmtX(base * cf.hi)}) because the limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${pct(MISS_SUM.lo)}–${pct(MISS_SUM.hi)}% of the API cost in our ${MISS_SUM.runs} coding runs and is at most ${pct(cf.share)}% of the API cost used here.`,
+          const shares = MISS_SUM.shares.map(pct);
+          const top = missTopOf(r).top === "upstream" ? `${UPSTREAM_NAME[r.replaced.origin]}'s measurement` : "the largest share we measured";
+          assert.equal(src.slice(n).join("\n"), [
+            `Coding-agent work gets ${fmtX(S)} here, in a range from ${fmtX(base)} with no uncounted input to ${fmtX(base * cf.hi)} at ${top}.`,
+            `The limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${shares.slice(0, -1).join(", ")} and ${shares.at(-1)} of the API cost in our ${MISS_SUM.runs} coding runs.`,
+            `The typical share in real use is unknown, and contributors' Codex logs will measure it.`,
             `Whether OpenAI's API bills that input is not confirmed.`,
           ].join("\n"));
           assert.ok(near(base, REL.r4(cell.subsidy.est), 1e-3), `${mode}: ${r.id} range does not start at the token subsidy`);
-        } else assert.equal(src.length, 2, `${mode}: ${r.id} sources ${src.slice(2).join(" | ")}`);
+          if (r.replaced.shown) assert.ok(near(base * cf.hi, r.replaced.subsidy, 1e-3), `${mode}: ${r.id} range does not reach the upstream value`);
+        } else assert.equal(src.length, n, `${mode}: ${r.id} sources ${src.slice(n).join(" | ")}`);
         for (const l of src) {
-          assert.ok(!/\bpp\b|σ|\bS4\b|\barm\b|\bEV\b|expected value|\bprefix\b/.test(l), `jargon in source line: ${l}`);
+          assert.ok(!/\bpp\b|σ|\bS4\b|\barm\b|\bEV\b|expected value|\bprefix\b|lucky/.test(l), `jargon in source line: ${l}`);
           assert.ok(tip.includes(l), `${mode}: ${r.id} tooltip lacks: ${l}`);
         }
         assert.ok(tip.includes(fmtX(S)), `${mode}: ${r.id} tooltip lacks ${fmtX(S)}`);
@@ -3056,7 +3097,6 @@ test("Codex kit prices.json: each measured Plus cell's reference is the upstream
   for (const cell of OWN_CELLS) {
     const ref = pj.sites["ChatGPT Plus"][cell.model];
     const e = cell.rows[0];
-    assert.equal(ref.basis, "upstream", `${cell.model} basis ${ref.basis}`);
     assert.equal(ref.id, e.replaced.id);
     assert.ok(near(ref.subsidy, e.replaced.subsidy, 1e-9), `prices.json ${ref.subsidy} vs replaced ${e.replaced.subsidy}`);
     assert.ok(!/own-measurement/.test(ref.id));

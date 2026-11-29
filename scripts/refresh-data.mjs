@@ -4421,10 +4421,18 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       for (const e of targets) {
         const prev = e.subsidyMultiple;
         const replaced = { id: e.id.replace(/@.*/, ""), origin: e.origin, subsidy: prev, lines: e._chain?.lines ?? [] };
+        // An upstream measurement of this cell (not a transfer) more than ×1.3 from our token subsidy stays
+        // in the sources and bounds the agent / turn range: a different workload, not a wrong number.
+        const upstreamShown = Boolean(tokenCell && e._chain && !REL.chainDerived(e._chain) && Math.abs(Math.log(prev / tokenCell.subsidy.est)) > Math.log(1.3));
+        if (upstreamShown) replaced.shown = true;
+        const upstreamName = { fei2411: "Fei2411", "priors-repo": "Priors" }[e.origin] || "Another source";
+        const ownLines = upstreamShown
+          ? [...lines, `${upstreamName} measured ${prev.toFixed(prev >= 10 ? 1 : 2)}× (${replaced.lines[0]}) and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`]
+          : lines;
         // The tokens metric (3:1 input:output, no cache) lies outside the measured workloads: σ grows with the distance.
         const tokShares = REL.tokensMetricShares(e.aaPricing);
         const extrap = gap && tokShares ? REL.extrapolationSigma({ gap, from: REL.usdShares(fileOf("tokens")), to: tokShares }) : null;
-        e._own = { contaminatedModes, extrap: extrap ? { tokens: extrap } : {}, token: Boolean(tokenCell) };
+        e._own = { contaminatedModes, extrap: extrap ? { tokens: extrap } : {}, token: Boolean(tokenCell), upstream: upstreamShown ? prev : null, upstreamName };
         // Fei ids are `<plan>::<model>`, Priors ids `<origin>::<plan>::<model>`: keep the plan in both.
         const idRest = e.id.replace(/^[^:]+::/, "");
         e.id = `own-measurement::${idRest.includes("::") ? idRest : `${e.plan.toLowerCase().replace(/[^a-z0-9]+/g, "-")}::${idRest}`}`;
@@ -4450,8 +4458,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           verdict: verdicts.get(m).verdict,
           ...(verdicts.get(m).falsePositives.length ? { falsePositives: verdicts.get(m).falsePositives } : {}),
         }));
-        e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines };
-        e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...lines] });
+        e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines, ...(replaced.shown ? { shown: true } : {}) };
+        e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...ownLines] });
         ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, previousId: replaced.id, byMode, contaminatedModes, extrapolation: e._own.extrap, ...(tokenCell ? { tokenSubsidy: byMode.task } : {}) });
       }
       log(`Own quota measurement ${k}: ${tokenCell ? `token subsidy ${byMode.task}` : JSON.stringify(byMode)} on ${targets.length} row(s)`);
@@ -5191,17 +5199,23 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     // Subsidy steps that apply to one cost metric only (`x`): Agent SDK client weighting in T3 mode.
     let x = null;
     // Own measurement whose (effective) verdict is contaminated: other use on the account possible.
+    // Range centre of one cost metric, as a ln shift from the point (`d`): a one-sided step.
+    let d = null;
     for (const m of e._own?.contaminatedModes || []) (x ||= {})[m] = REL.r4(REL.STEP_SIGMA.attribution);
     // Our token subsidy on a Codex plan: agent and turn costs may hold re-sent input the meter skips.
     if (e._own?.token && chatgptMiss && /^ChatGPT\b/.test(e.plan)) {
       for (const m of Object.keys(missTokens)) {
         if (!(c[m] > 0)) continue;
         const own = missShareOf(e, m);
-        const cf = REL.cacheMissFactor(own ?? missFallback[m], chatgptMiss.phiHi);
+        // Top of the range: the largest measured miss share, or a shown upstream measurement above it.
+        const runsHi = 1 / (1 - chatgptMiss.hi);
+        const upHi = e._own.upstream > 0 ? e._own.upstream / e.subsidyMultiple : 0;
+        const cf = REL.cacheMissFactor(own ?? missFallback[m], chatgptMiss.phiHi, Math.max(runsHi, upHi));
         if (!cf) continue;
         e.subsidyByMode = { ...e.subsidyByMode, [m]: REL.r4(e.subsidyMultiple * cf.f) };
-        (e.cacheMiss ||= {})[m] = { f: cf.f, lo: cf.lo, hi: cf.hi, share: cf.share, uncached: REL.r4(own ?? missFallback[m]), ...(own == null ? { fallback: true } : {}) };
+        (e.cacheMiss ||= {})[m] = { f: cf.f, lo: cf.lo, hi: cf.hi, top: upHi > runsHi ? "upstream" : "runs", ...(upHi > runsHi ? { source: e._own.upstreamName } : {}), share: cf.share, uncached: REL.r4(own ?? missFallback[m]), ...(own == null ? { fallback: true } : {}) };
         (x ||= {})[m] = REL.r4(REL.qsum(x[m], cf.sigma));
+        (d ||= {})[m] = -cf.shift;
       }
       if (e.cacheMiss) cacheMissRows++;
     }
@@ -5218,6 +5232,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       w,
       c,
       ...(x ? { x } : {}),
+      ...(d ? { d } : {}),
       score: { ii: REL.r4(eff.pts), ...(agentPts != null ? { agent: agentPts } : {}) },
       cap: capped ? "speculative" : ch.cap || null,
       chain: key,
@@ -5259,6 +5274,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     ownMeasurementStats.cacheMiss = {
       file: chatgptMiss.file,
       runs: chatgptMiss.runs,
+      shares: chatgptMiss.shares.map(REL.r4),
       lo: REL.r4(chatgptMiss.lo),
       hi: REL.r4(chatgptMiss.hi),
       shareOfUncachedHi: REL.r4(chatgptMiss.phiHi),

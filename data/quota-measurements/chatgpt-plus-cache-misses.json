@@ -28,6 +28,30 @@
   },
   "apiBilling": "unconfirmed",
   "apiBillingNote": "The run logs report these tokens as uncached. Whether the OpenAI API bills them at the uncached price is not confirmed.",
+  "sharesDefinition": "one entry per measured agentic Codex run; append new runs here",
+  "shares": [
+    {
+      "tag": "plus-A1",
+      "source": "own run",
+      "model": "gpt-6.2-sol",
+      "date": "2026-11-27",
+      "missShare": 0.269758
+    },
+    {
+      "tag": "plus-sol61-A1",
+      "source": "own run",
+      "model": "gpt-6.1-sol",
+      "date": "2026-11-28",
+      "missShare": 0.11656
+    },
+    {
+      "tag": "plus-astra62-A1",
+      "source": "own run",
+      "model": "gpt-6.2-astra",
+      "date": "2026-11-28",
+      "missShare": 0.067151
+    }
+  ],
   "runs": [
     {
       "tag": "plus-A1",
