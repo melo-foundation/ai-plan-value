@@ -188,7 +188,7 @@ test("dry run: Pro reading with no --plan fails; --plan picks the tier; unknown 
     assert.equal(b.status, 0, b.stderr);
     assert.match(b.stdout, new RegExp(`plan +ChatGPT Pro 20x · \\$${billed("ChatGPT Pro 20x")}/month`));
     assert.match(b.stdout, new RegExp(`stop +±10% over whole 20-task cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, plus up to 1 pp to finish a cycle, or 3 h · ceiling 85%$`, "m"));
-    assert.match(b.stdout, /pacing +\d parallel · at most \+[\d.]+ pp weekly, API \$[\d.]+/);
+    assert.match(b.stdout, /pacing +\d parallel · at most \+[\d.]+ pp weekly \(\+[\d.]+ with the cycle slack\), API \$[\d.]+/);
     assert.match(b.stdout, /^longest +\d+ h( \d+ min)?, 14 min of idle checks included$/m);
     const plus = cli(["run", "--arm", "B", "--plan", "plus", "--dry-run"], env);
     assert.match(plus.stdout, new RegExp(`stop +±10% over whole cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, plus up to 1 pp to finish a cycle, or 2 h · ceiling 85% · 5h meter reported`));

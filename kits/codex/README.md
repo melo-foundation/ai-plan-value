@@ -134,7 +134,7 @@ Optional: print the commands and the tag the run will use, without spending quot
 
     node kits/codex/scripts/codex-quota.mjs run --arm A --dry-run
 
-Its `tag` line reads `plus-A1 (free)`, or `(used)` with the free tag to pass.
+Its `tag` line shows the next free tag, e.g. `plus-A1 (free)`, or `plus-A2 (free)` after an earlier run.
 
 ## 2. Run
 
@@ -280,7 +280,7 @@ Optional; not part of the standard or full measurement. Uses no quota and may ru
 
 It reads your Codex sessions from the last 30 days (`--days N`, or `--from 2026-11-01 --to 2026-11-30`) and prints the within-turn cache miss share overall, per model, per effort and per week. It leaves out every kit session, smoke checks included: any session whose folder is under `~/.cache/codex-quota-runs/` or a run's task folder.
 
-Send the report only when the `overall` line counts 100 or more turns with follow-up calls (turns where Codex made 2 or more model calls). Below 100 it prints `low sample: N turns with follow-up calls, 100 needed; use Codex for more agentic work, or pass a larger --days, and run misses again`, flags the report `low_sample` and prints no link. Otherwise open the link it prints and press Create.
+Send the report only when it prints no `low sample` line, i.e. 100 or more turns with follow-up calls (turns where Codex made 2 or more model calls). Below 100 it prints `low sample: N turns with follow-up calls, 100 needed; use Codex for more agentic work, or pass a larger --days, and run misses again`, flags the report `low_sample` and prints no link. Otherwise open the link it prints and press Create.
 
 The report is `kits/codex/results/misses-<date>.json`. It holds counts, API $, shares, model and effort names and plan type only: no prompts, paths, session ids or account ids.
 

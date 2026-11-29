@@ -38,7 +38,7 @@ import { ARM_CYCLE, WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPromp
 import * as WT from "./weights.mjs";
 import * as MS from "./misses.mjs";
 import * as AC from "./api-check.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, maxPctFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -663,7 +663,7 @@ async function cmdRun(a) {
   const paceLine = (p, fine) =>
     `plan       ${plan.name} · $${planFee(plan)}/month · ${p.usdPerPp ? `site $${p.usdPerPp.toFixed(2)}/weekly pp` : "no site value"}\n` +
     `stop       ${stopText(fine)}\n` +
-    `pacing     ${p.parallel} parallel${p.est ? ` · ${cfg.weights ? `about ${p.est.hours} h, ` : "at most "}${p.est.pp5h != null ? `+${p.est.pp5h} pp 5h ≈ ` : ""}+${p.est.pp} pp weekly, API $${p.est.usd}` : ""}` +
+    `pacing     ${p.parallel} parallel${p.est ? ` · ${cfg.weights ? `about ${p.est.hours} h, ` : "at most "}${p.est.pp5h != null ? `+${p.est.pp5h} pp 5h ≈ ` : ""}+${p.est.pp} pp weekly${cfg.weights ? "" : ` (+${p.est.pp + CAP_SLACK_PP} with the cycle slack)`}, API $${p.est.usd}` : ""}` +
     (cfg.weights
       ? `\nset        ${set}`
       : `\nlongest    ${hm(longestMin(p, idleCheckMin(settleMin, idleMin)))}, ${idleCheckMin(settleMin, idleMin)} min of idle checks included${fine ? " · a 5-hour pause adds up to 5 h" : ""}`);
