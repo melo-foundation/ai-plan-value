@@ -1,8 +1,8 @@
 {
   "source": "AI Plan Value public/data/combined.json, entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
   "asOf": "2026-11-29",
-  "fetchedAt": "2026-11-29T03:03:53.152Z",
-  "siteGeneratedAt": "2026-11-29T03:03:53.152Z",
+  "fetchedAt": "2026-11-29T18:56:52.574Z",
+  "siteGeneratedAt": "2026-11-29T18:56:52.574Z",
   "unit": "USD per 1M tokens",
   "convention": "input_tokens includes cached_input_tokens (priced at cachedInput); uncached = input − cached (priced at input); output_tokens includes reasoning (priced at output)",
   "models": {
@@ -55,7 +55,7 @@
       "basis": "upstream",
       "origin": "fei2411",
       "chain": [
-        "2 accounts, 31 pp, 2026-11-09"
+        "2 accounts, 6 pp, 2026-11-09"
       ],
       "siteValue": {
         "id": "own-measurement::chatgpt-plus::gpt-6.1-sol",
@@ -109,7 +109,7 @@
         "basis": "upstream",
         "origin": "fei2411",
         "chain": [
-          "2 accounts, 31 pp, 2026-11-09"
+          "2 accounts, 6 pp, 2026-11-09"
         ],
         "siteValue": {
           "id": "own-measurement::chatgpt-plus::gpt-6.1-sol",

@@ -177,8 +177,10 @@ const RE_PROMO = /促销|活动期/;
 const RE_ATTRIB = /为推断|是否全归|另有用量|若周内另有|归属.{0,10}推断/;
 
 function parsePp(src, note) {
-  const grab = (t) => {
+  const grab = (raw) => {
     const out = [];
+    // An aside that names a dropped reading ("（旧 31pp / 8.70 亿不入权；…已丢弃）") is not the value's reading.
+    const t = String(raw || "").replace(/（[^）]*(?:不入权|丢弃|不采)[^）]*）/g, "");
     for (const m of String(t || "").matchAll(/(\d+(?:\.\d+)?)%\s*→\s*(\d+(?:\.\d+)?)%/g)) out.push(Math.abs(Number(m[2]) - Number(m[1])));
     for (const m of String(t || "").matchAll(/\+?(\d+(?:\.\d+)?)\s*(?:pp|个百分点)/g)) out.push(Number(m[1]));
     for (const m of String(t || "").matchAll(/(?:＝|=|÷)\s*周额度[^0-9]{0,20}(\d+(?:\.\d+)?)%/g)) out.push(Number(m[1]));
