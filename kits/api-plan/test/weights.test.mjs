@@ -13,6 +13,7 @@ import * as WT from "../scripts/weights.mjs";
 import { mulberry32 } from "../../lib/token-weights.mjs";
 import { requestFor } from "../scripts/api-plan.mjs";
 import { armPromptAt, API_ARMS } from "../workload/arms.mjs";
+import { ARM_POINTS_WHOLE } from "../../lib/stop.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "api-plan.mjs");
@@ -160,7 +161,7 @@ function kit(args, { env = {}, dir }) {
 const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? filesUnder(path.join(dir, d.name)) : [path.join(dir, d.name)]));
 
 test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, then weights; the cache arm is mostly cache hits", async () => {
-  const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.3, "5h": 0.2 }, start: { weekly: 20.3, "5h": 2.1 }, weights: { cached: 3, reasoning: 1.5 } });
+  const fake = await startFake({ kind: "glm", price: { input: 1.4, cachedInput: 0.26, output: 4.4 }, beta: { weekly: 0.3, "5h": 0.06 }, start: { weekly: 20.3, "5h": 2.1 }, weights: { cached: 3, reasoning: 1.5 } });
   const dir = tmpdir("api-plan-weights");
   const common = ["--provider", "glm", "--model", "glm-5.3", "--plan", "GLM Coding Lite ¥118 (mixed)", "--base-url", `${fake.url}/api/coding/paas/v4`, "--meter-url", `${fake.url}/api/monitor/usage/quota/limit`, ...FAST];
   try {
@@ -168,7 +169,7 @@ test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, t
       const before = (await fake.get("/__requests")).length;
       const r = await kit(["run", ...common, "--tag", `g-${arm ?? "mixed"}`, ...(arm ? ["--arm", arm, "--set", "g1"] : [])], { env: { ZAI_API_KEY: KEY }, dir });
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      // the arms on the fixed budget, cap only (8 points of the whole-% window); the mixed run on the shared rule
+      // the arms on the fixed budget, cap only: 8 points of the 5-hour window (GLM reads one), the weekly plan window a guard; the mixed run on the shared rule
       assert.match(r.stdout, arm ? /stopped: \+8 pp cap reached/ : /stopped: precision reached/);
       if (arm) assert.doesNotMatch(r.stdout, /low precision/);
       const calls = (await fake.get("/__requests")).slice(before).filter((x) => x.method === "POST");
@@ -176,7 +177,8 @@ test("GLM fake, cached 3× and reasoning 1.5×: four arms and a mixed holdout, t
       if (arm === "output") assert.ok(calls.every((c) => c.maxTokens === 8000));
       const run = JSON.parse(fs.readFileSync(path.join(dir, "results", "runs", `g-${arm ?? "mixed"}`, "run.json"), "utf8"));
       assert.equal(run.arm, arm);
-      if (arm) assert.deepEqual([run.set, run.stopRule.capOnly, run.stopRule.maxPct], ["g1", true, 8]);
+      if (arm) assert.deepEqual([run.set, run.stopRule.capOnly, run.stopRule.maxPct, run.stopRule.stopWindow, run.stopRule.planWindow, run.stopRule.guardPct], ["g1", true, 8, "5h", "weekly", ARM_POINTS_WHOLE]);
+      if (arm) assert.ok(run.stopRule.planUsedPp < ARM_POINTS_WHOLE, `weekly +${run.stopRule.planUsedPp}`);
     }
     const w = await kit(["weights", "--runs", "g-cache,g-input,g-output,g-reasoning,g-mixed", "--boot", "200"], { dir });
     assert.equal(w.code, 0, w.stderr + w.stdout);

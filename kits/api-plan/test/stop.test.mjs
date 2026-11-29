@@ -6,8 +6,11 @@
 import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { apiStop } from "../scripts/fit.mjs";
-import { ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, DEFAULT_MAX_PCT } from "../../lib/stop.mjs";
+import { apiStop, armBudget, finerWindow, fullWorstPp, windowRatio } from "../scripts/fit.mjs";
+import { ADAPTERS, adapterFor, windowDef } from "../scripts/adapters.mjs";
+import { API_ARM_CYCLE } from "../workload/arms.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, ARMS_PER_SET, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
+import { MIN_STEPS } from "../../lib/token-weights.mjs";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES } from "../../lib/cycles.mjs";
 import { simulateRun } from "./sim.mjs";
 
@@ -133,12 +136,92 @@ function runCapOnly(simOpts, maxPct) {
   return { stop: false };
 }
 
-test("token-weight arms, cap only: the whole-% window runs to +8 points, a two-decimal one to +3, whatever the precision", () => {
+test("token-weight arms on the plan window, cap only: the whole-% window runs to +2.5 points (three ticks), a two-decimal one to +1.25, whatever the precision", () => {
+  assert.deepEqual([ARM_POINTS_WHOLE, ARM_POINTS_DECIMAL], [2.5, 1.25]);
   const whole = runCapOnly({ seed: 2, calls: 1500 }, ARM_POINTS_WHOLE);
   assert.deepEqual([whole.stop, whole.reached, whole.reason, whole.capOnly], [true, false, `+${ARM_POINTS_WHOLE} pp cap reached`, true]);
   assert.ok(whole.usedPp >= ARM_POINTS_WHOLE && whole.usedPp <= ARM_POINTS_WHOLE + CAP_SLACK_PP + 1e-9, String(whole.usedPp));
+  // three whole ticks: the joint fit's fewest crossings per run (token-weights.mjs MIN_STEPS)
+  assert.ok(whole.usedPp >= MIN_STEPS, String(whole.usedPp));
   const windows = { monthly: { beta: 0.24, start: 3, q: 0.01, capacity: 100, unit: "%" }, "5h": { beta: 0.01, start: 1, q: 0.01, capacity: 100, unit: "%" } };
   const dec = runCapOnly({ seed: 3, adapter: "bailian", windows, calls: 3000 }, ARM_POINTS_DECIMAL);
   assert.deepEqual([dec.stop, dec.reached, dec.reason], [true, false, `+${ARM_POINTS_DECIMAL} pp cap reached`]);
   assert.ok(dec.usedPp >= ARM_POINTS_DECIMAL && dec.usedPp <= ARM_POINTS_DECIMAL + CAP_SLACK_PP + 1e-9, String(dec.usedPp));
+});
+
+/** A token-weight arm stopping on the 5-hour window with the plan-window guard: refit after every reading. */
+function runFiner(simOpts, { maxPct = ARM_POINTS_5H, guardPct = ARM_POINTS_WHOLE } = {}) {
+  const { run } = simulateRun(simOpts);
+  const fromIdx = run.readings.findIndex((r) => r.phase === "before-1");
+  for (let i = fromIdx + 1; i < run.readings.length; i++) {
+    const r = run.readings[i];
+    if (r.phase !== "run") continue;
+    const sub = { ...run, readings: run.readings.slice(0, i + 1), calls: run.calls.slice(0, r.afterCall) };
+    const st = apiStop({ run: sub, primary: run.primary, fromIdx, precision: 0.9, maxPct, capOnly: true, stopWindow: "5h", guardPct });
+    if (st.stop) return st;
+  }
+  return { stop: false };
+}
+
+test("token-weight arms on a provider with a 5-hour window: +8 points of 5h, the plan window a guard at +2.5", () => {
+  // 5h moves 5× the weekly window (plan pp per 5h pp 0.2): 8 points of 5h ≈ 1.6 weekly points
+  const fast = runFiner({ seed: 4, calls: 400, windows: { weekly: { beta: 0.25, start: 20.3, q: 1, capacity: 100, unit: "%" }, "5h": { beta: 0.05, start: 3.2, q: 1, capacity: 100, unit: "%" } } });
+  assert.deepEqual([fast.stop, fast.reached, fast.reason, fast.window, fast.planWindow, fast.capOnly], [true, false, `+${ARM_POINTS_5H} pp cap reached`, "5h", "weekly", true]);
+  assert.ok(fast.usedPp >= ARM_POINTS_5H && fast.usedPp <= ARM_POINTS_5H + CAP_SLACK_PP + 1e-9, String(fast.usedPp));
+  assert.ok(fast.planUsedPp < ARM_POINTS_WHOLE, String(fast.planUsedPp));
+  assert.deepEqual(fast.fine.map((x) => x.window), ["weekly"]);
+  // 5h barely finer (0.8): the guard stops the arm at +2.5 weekly points, before 8 points of 5h
+  const slow = runFiner({ seed: 5, calls: 400, windows: { weekly: { beta: 0.25, start: 20.3, q: 1, capacity: 100, unit: "%" }, "5h": { beta: 0.2, start: 3.2, q: 1, capacity: 100, unit: "%" } } });
+  assert.deepEqual([slow.stop, slow.reason, slow.window], [true, `+${ARM_POINTS_WHOLE} pp of weekly reached`, "5h"]);
+  assert.ok(slow.planUsedPp >= ARM_POINTS_WHOLE && slow.planUsedPp < ARM_POINTS_WHOLE + 1 + 1e-9 && slow.usedPp < ARM_POINTS_5H, `${slow.planUsedPp} ${slow.usedPp}`);
+});
+
+test("armBudget and finerWindow: 5h (or session) where the meter reads one, else the plan window; windowRatio from a fit, the meter's sizes or the stated $", () => {
+  const glm = adapterFor("glm");
+  const pct = (used) => ({ used, capacity: 100, unit: "%" });
+  assert.equal(finerWindow(glm, { weekly: pct(20), daily: pct(3), "5h": pct(4) }, "weekly"), "5h");
+  assert.equal(finerWindow(glm, { weekly: pct(20), daily: pct(3) }, "weekly"), null);
+  assert.equal(finerWindow(adapterFor("ollama"), { monthly: { used: 3, capacity: 20, unit: "USD credits" }, session: pct(5) }, "monthly"), "session");
+  assert.equal(finerWindow(adapterFor("mimo"), { monthly: { used: 3, capacity: 100, unit: "credits" } }, "monthly"), null);
+  assert.deepEqual(armBudget({ finer: "5h", ratio: 0.2 }), { stopWindow: "5h", maxPct: ARM_POINTS_5H, guardPct: ARM_POINTS_WHOLE, planPp: 1.6 });
+  assert.deepEqual(armBudget({ finer: "5h", decimal: true }), { stopWindow: "5h", maxPct: ARM_POINTS_5H, guardPct: ARM_POINTS_DECIMAL, planPp: null });
+  assert.deepEqual(armBudget({ finer: null }), { stopWindow: null, maxPct: ARM_POINTS_WHOLE, guardPct: null, planPp: ARM_POINTS_WHOLE });
+  assert.deepEqual(armBudget({ finer: null, decimal: true }), { stopWindow: null, maxPct: ARM_POINTS_DECIMAL, guardPct: null, planPp: ARM_POINTS_DECIMAL });
+  // the fit first, then the meter's own sizes (MiniMax counts), then the plan's stated $ (OpenCode Go 5h = 20% of monthly)
+  const fit = { tag: "m1", windows: { weekly: { poolUsd: { est: 50 } }, "5h": { poolUsd: { est: 6 } } } };
+  assert.deepEqual(windowRatio({ adapter: glm, primary: "weekly", finer: "5h", results: [fit] }), { ratio: 0.12, source: "fit m1" });
+  assert.equal(windowRatio({ adapter: glm, primary: "weekly", finer: "5h" }), null);
+  const mm = windowRatio({ adapter: adapterFor("minimax"), primary: "weekly", finer: "5h", windows: { weekly: { used: 10, capacity: 15000, unit: "count" }, "5h": { used: 1, capacity: 1500, unit: "count" } } });
+  assert.equal(mm.ratio, 0.1);
+  const oc = windowRatio({ adapter: adapterFor("opencode"), plan: "OpenCode Go", model: "glm-5.3", primary: "monthly", finer: "5h" });
+  assert.ok(Math.abs(oc.ratio - 0.2) < 1e-9, JSON.stringify(oc));
+});
+
+test("Full on every API-plan provider: about 20% of the plan's limit, at most 22% with cycle slack (worst case from the constants and the adapter windows)", () => {
+  const rows = [];
+  for (const ad of Object.values(ADAPTERS)) {
+    // weight arms need an automatic meter; the standard run alone on a manual one
+    if (!ad.meter.modes.includes("auto")) continue;
+    const primary = ad.meter.primary;
+    const listed = Object.keys(ad.meter.windows).filter((w) => w !== primary && !windowDef(ad, w).monthFactor);
+    // the largest stated plan points per finer point over the adapter's plans and models (null when none is stated)
+    let ratio = null;
+    for (const p of ad.planTable || []) for (const m of ad.models || []) for (const w of listed) {
+      const r = windowRatio({ adapter: ad, plan: p.plan, model: m, primary, finer: w })?.ratio;
+      if (r != null) ratio = Math.max(ratio ?? 0, r);
+    }
+    // a % plan window may read whole or decimal; a counted one (credits, tokens, counts) is decimal
+    const decimals = windowDef(ad, primary).unit === "%" ? [false, true] : [true];
+    // the meter may leave the finer window out of a reading: the arms then stop on the plan window
+    const finers = listed.length ? [true, false] : [false];
+    let worst = 0;
+    for (const decimal of decimals) for (const finer of finers) worst = Math.max(worst, fullWorstPp({ decimal, finer, ratio: finer ? ratio : null, arms: Object.fromEntries(["cache", "input", "output", "reasoning"].map((a) => [a, API_ARM_CYCLE[a]])) }).full);
+    rows.push([ad.id, worst]);
+    assert.ok(worst <= 22 + 1e-9, `${ad.id}: Full worst case ${worst}% of the plan window`);
+  }
+  // providers with an automatic meter: GLM, MiniMax, Bailian, DeepRelay, Ollama, MiMo, OpenCode Go
+  assert.deepEqual(rows.map((r) => r[0]), ["glm", "minimax", "bailian", "deeprelay", "ollama", "mimo", "opencode"]);
+  // nominal (caps, no slack): 10 + 4 × 2.5 on whole-% meters, 5 + 4 × 1.25 on decimal ones
+  assert.equal(DEFAULT_MAX_PCT_WHOLE + ARMS_PER_SET * ARM_POINTS_WHOLE, 20);
+  assert.equal(DEFAULT_MAX_PCT + ARMS_PER_SET * ARM_POINTS_DECIMAL, 10);
 });

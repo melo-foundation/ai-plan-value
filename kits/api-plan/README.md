@@ -11,7 +11,7 @@ Use your provider's `--provider`, key variable and `--model` from the table belo
 
 Standard: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)): about 10% of the plan window (5% on a decimal meter).
 
-Full: the mixed run, then one [token-weight](#token-weights) set with the mixed run as holdout: about 42% of the plan window (17% on a decimal meter; 50% and 20% with `--arm write`). Needs an automatic meter.
+Full: the mixed run, then one [token-weight](#token-weights) set with the mixed run as holdout: about 20% of the plan window (10% on a decimal meter; 22.5% and 11.25% with `--arm write`). Needs an automatic meter.
 
 Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glossary](../README.md#glossary).
 
@@ -112,7 +112,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (about 42% of the plan window; 17% on a decimal meter):
+Full (about 20% of the plan window; 10% on a decimal meter):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -239,7 +239,7 @@ On `--api anthropic` (MiniMax by default) also run `--arm write`. The result is 
 | `reasoning` | a short puzzle, number-only answer | 16000 | `reasoning_effort: high` (OpenAI); `thinking` (Anthropic); `think: true` (Ollama) |
 | `write` | a unique ≈ 30k-token system prompt with `cache_control` (Anthropic API only) | 16 | none |
 
-Each arm stops at +8 pp of the plan window on a whole-% meter, +3 pp on a decimal one, plus up to 1 pp to finish a cycle, cap only. `--max-pct N` sets the points; `--window` picks the window. Four arms use 32% on whole-% meters, 12% otherwise; five arms 40% and 15%.
+Where the meter reads a 5-hour or session window, each arm stops at +8 pp of that window, plus up to 1 pp to finish a cycle, or at +2.5 pp of the plan window (+1.25 pp on a decimal meter), whichever comes first. Otherwise each arm stops at +2.5 pp of the plan window (+1.25 pp on a decimal meter), plus up to 1 pp to finish a cycle. Cap only. `--max-pct N` sets the points of the window the arm stops on; `--window` picks the plan window. Four arms use at most 10% of the plan window on whole-% meters, 5% otherwise; five arms 12.5% and 6.25%.
 
 One set is the arms run one after another on one account (`--set <id>`, default today's date). `weights` needs one set; a second is optional: run the arms again with another `--set`, then list every run in `weights`. To pool result files from several accounts or contributors:
 
@@ -249,6 +249,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 |---|---|
 | `--arm … needs an automatic meter` | use a provider with an automatic meter |
 | `--arm write needs the Anthropic API` | add `--api anthropic` where the provider has one, or skip the write arm |
+| `5h at N%: start a weight arm at M% or less` (or `session at N%`) | run that arm after that window resets |
 | HTTP 400 on `output` or `reasoning` | rerun that arm with `--no-effort` |
 | `cache_low` | send the result as is |
 | `run_short`, `window_unusable` | rerun that arm with a larger `--max-pct` |

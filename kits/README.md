@@ -21,7 +21,7 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard: one run, about 10% of the plan's limit. Full: the standard run and one more check, about 20% (API plan kit: about 42%).
+Standard: one run, about 10% of the plan's limit. Full: the standard run and one more check, about 20%.
 
 Standard (about 10% of the plan's limit):
 
@@ -40,7 +40,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (about 20% of the plan's limit; API plan kit: about 42%):
+Full (about 20% of the plan's limit):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.

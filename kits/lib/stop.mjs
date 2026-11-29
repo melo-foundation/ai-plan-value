@@ -14,7 +14,9 @@
  * same weights at about 1/6 of the weekly cost; the joint fit still reports the weekly weights and
  * compares the two windows. Their precision comes from replicate sets (kits/lib/token-weights.mjs
  * poolSets), not from a longer arm: the review's simulation put the arm-level spread near 3%,
- * which no single arm can average out.
+ * which no single arm can average out. The API plan kit stops its arms the same way where the
+ * meter reads a 5-hour or session window, with a plan-window guard; elsewhere on a short
+ * plan-window budget (ARM_POINTS_WHOLE, ARM_POINTS_DECIMAL).
  *
  * Manual readings: whole-% meters read every 5 tasks almost never reach ±10% and hit the cap at
  * ±30–99%, while reading after every task usually reaches it, so manualEvery() asks after every
@@ -60,14 +62,36 @@ export const ARM_POINTS_5H = 8;
 /** Token-weight arm budget where the plan has no 5-hour meter: points of the weekly meter, cap only. */
 export const ARM_POINTS_WEEKLY = 3;
 /**
- * Token-weight arm budget on a decimal meter (API plan kit; some reading is not a whole number):
- * 3 points. At a 0.1-point resolution that is 30 steps, and the rounding of the two end readings
- * (SD 0.1 ÷ √6 ≈ 0.04 point, ≈ 1.4% of 3 points) stays under the 3% arm-level term that only
- * replicate sets remove; more points buy little.
+ * API plan kit, token-weight arms on the plan window (no automatic 5-hour or session window to stop
+ * on; with one, the arms stop on ARM_POINTS_5H of it and these are a plan-window guard): the four
+ * arms (cache, input, output, reasoning) share ARM_PLAN_BUDGET_WHOLE points of a whole-% plan
+ * window, so a Full measurement (the mixed run's DEFAULT_MAX_PCT_WHOLE plus the arms) stays near
+ * 20% of the plan's limit.
+ *
+ * Precision trade-off: 10 ÷ 4 = 2.5 points an arm. On a whole-% meter the cap is met at the third
+ * tick after the start reading: three level crossings, two whole steps between them, the fewest
+ * the joint fit takes per run (token-weights.mjs MIN_STEPS; at two crossings an arm adds no
+ * degree of freedom and the fit is unusable). The start reading sits up to one point below true
+ * use, so three ticks cost 2–3 points of the limit, 2.5 on average. Two steps put the rounding
+ * of the end readings (SD 1 ÷ √6 ≈ 0.41 point, ≈ 16% of 2.5 points) far above the 3% arm-level
+ * term, so one set's weights are provisional with wide intervals (single_set); the 8-point arms
+ * this replaces cost 32% of the limit for a set that was provisional all the same. Pooled sets
+ * from several contributors (token-weights.mjs poolSets) narrow the interval; one person's quota
+ * does not.
  */
-export const ARM_POINTS_DECIMAL = 3;
-/** Token-weight arm budget on a whole-% plan window (API plan kit): as on the Codex 5-hour meter. */
-export const ARM_POINTS_WHOLE = ARM_POINTS_5H;
+export const ARM_PLAN_BUDGET_WHOLE = 10;
+/** Weight arms that make up one set (the write arm, Anthropic-style APIs only, is a fifth). */
+export const ARMS_PER_SET = 4;
+/** Token-weight arm budget on a whole-% plan window (API plan kit): 2.5 points, three ticks (see ARM_PLAN_BUDGET_WHOLE). */
+export const ARM_POINTS_WHOLE = ARM_PLAN_BUDGET_WHOLE / ARMS_PER_SET;
+/**
+ * Token-weight arm budget on a decimal plan window (API plan kit; some reading is not a whole
+ * number): the whole-% arm budget scaled as the mixed run's cap is (DEFAULT_MAX_PCT ÷
+ * DEFAULT_MAX_PCT_WHOLE), 2.5 × ½ = 1.25 points. At a 0.1-point resolution that is 13 ticks; the
+ * end-reading rounding (SD 0.04 point, ≈ 3.3% of 1.25) is about the arm-level term, against 1.4%
+ * at the earlier 3 points: the same trade as on whole-% meters, smaller.
+ */
+export const ARM_POINTS_DECIMAL = (ARM_PLAN_BUDGET_WHOLE / ARMS_PER_SET) * (DEFAULT_MAX_PCT / DEFAULT_MAX_PCT_WHOLE);
 /** Fewest steps for a usable fit (and for the Codex hours cap). */
 export const MIN_STOP_STEPS = 3;
 /** What a result's 95% interval covers: the fit on this workload's token mix, not other workloads. */

@@ -28,7 +28,7 @@
 import * as RF from "../../codex/scripts/rollout-fit.mjs";
 import { adapterFor, planAllowance, reconcileBailian, windowDef } from "./adapters.mjs";
 import { bindingWindow } from "../../lib/windows.mjs";
-import { CI_LABEL, DEFAULT_PRECISION, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_DECIMAL, ARM_POINTS_WHOLE, CAP_SLACK_PP, CI_LABEL, DEFAULT_MAX_PCT, DEFAULT_MAX_PCT_WHOLE, DEFAULT_PRECISION, lowPrecisionDetail, relHalfWidth, usedPp } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 
 export const RESULT_SCHEMA = "api-plan.result/1";
@@ -148,25 +148,98 @@ function cyclePoints(readings, w, C) {
 
 /**
  * The stopping rule (tick-aligned whole cycles, kits/lib/cycles.mjs) on a run record so far:
- * readings from index fromIdx (the start reading) on; the primary (plan) window decides; every
- * window without a month factor (5-hour, session) that every reading since the start carries is
- * fitted and reported in fine[]. The cap counts primary-window points; a window with no capacity
- * has no cap (null usedPp). cycleLength: calls in one workload cycle. capOnly (token-weight arms):
- * no precision stop, the cap alone (kits/lib/stop.mjs ARM_POINTS_WHOLE, ARM_POINTS_DECIMAL).
+ * readings from index fromIdx (the start reading) on; the stop window (stopWindow, default the
+ * primary plan window) decides; every other window without a month factor (5-hour, session), and
+ * the primary when another window decides, that every reading since the start carries is fitted
+ * and reported in fine[]. The cap counts stop-window points; a window with no capacity has no cap
+ * (null usedPp). cycleLength: calls in one workload cycle. capOnly (token-weight arms): no
+ * precision stop, the cap alone (kits/lib/stop.mjs ARM_POINTS_5H on a finer stop window,
+ * ARM_POINTS_WHOLE or ARM_POINTS_DECIMAL on the plan window). guardPct (a finer stop window): the
+ * run also stops, at once, when the primary window has used that many points (planUsedPp).
  */
-export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = null, cycleLength = 1, capOnly = false }) {
+export function apiStop({ run, primary, fromIdx = 0, precision = DEFAULT_PRECISION, maxPct = null, cycleLength = 1, capOnly = false, stopWindow = null, guardPct = null }) {
+  const sw = stopWindow || primary;
   const sub = { ...run, readings: run.readings.slice(fromIdx) };
   const C = cumulative(run.calls || []);
   const ad = adapterFor(run.adapter);
   const fine = [];
   const names = [...new Set(sub.readings.flatMap((r) => Object.keys(r.windows || {})))];
   for (const w of names) {
-    if (w === primary || windowDef(ad, w).monthFactor) continue;
+    if (w === sw || (w !== primary && windowDef(ad, w).monthFactor)) continue;
     if (sub.readings.every((r) => Number.isFinite(r.windows?.[w]?.used))) fine.push({ window: w, fit: fitAutoWindow(sub, w, C) });
   }
-  const capped = sub.readings.every((r) => pctOfWindow(r.windows?.[primary]) != null);
-  const d = cycleDecide({ points: cyclePoints(sub.readings, primary, C), cycleLength, done: (run.calls || []).length, precision, maxPct: capped ? maxPct : Infinity, window: primary, fine, capOnly });
-  return capped ? d : { ...d, usedPp: null };
+  const capped = sub.readings.every((r) => pctOfWindow(r.windows?.[sw]) != null);
+  const d = cycleDecide({ points: cyclePoints(sub.readings, sw, C), cycleLength, done: (run.calls || []).length, precision, maxPct: capped ? maxPct : Infinity, window: sw, fine, capOnly });
+  const out = capped ? d : { ...d, usedPp: null };
+  if (sw === primary) return out;
+  const plan = sub.readings.map((r) => ({ pct: pctOfWindow(r.windows?.[primary]), resetsAt: r.windows?.[primary]?.resetsAt ?? null }));
+  const planUsedPp = plan.length && plan.every((x) => x.pct != null) ? usedPp(plan) : null;
+  const guarded = !out.stop && guardPct != null && planUsedPp != null && planUsedPp >= guardPct - 1e-9;
+  return { ...out, planWindow: primary, planUsedPp, ...(guarded ? { stop: true, reached: false, reason: `+${guardPct} pp of ${primary} reached` } : {}) };
+}
+
+/**
+ * The finer window a token-weight arm stops on: a 5-hour or session window (no month factor) that
+ * the start reading shows in points (a capacity), other than the plan window; "5h" first. Null
+ * when there is none (the arm then stops on the plan window).
+ */
+export function finerWindow(adapter, windows, primary) {
+  const names = Object.keys(windows || {}).filter((w) => w !== primary && !windowDef(adapter, w).monthFactor && windows[w]?.capacity > 0 && Number.isFinite(windows[w]?.used));
+  return names.find((w) => w === "5h") || names.find((w) => w === "session") || names[0] || null;
+}
+
+/**
+ * Plan-window points per point of the finer window, { ratio, source }, or null when unknown:
+ *   fit      a finished run's result on both windows: pool $ of the finer ÷ pool $ of the plan
+ *            window (results: newest first)
+ *   stated   the meter's window sizes in one counted unit (MiniMax counts), or the plan's stated $
+ *            allowance per window (OpenCode Go: 5h 20% of monthly)
+ */
+export function windowRatio({ adapter, plan = null, model = null, primary, finer, windows = null, results = [] }) {
+  for (const r of results) {
+    const a = r?.windows?.[primary]?.poolUsd?.est;
+    const b = r?.windows?.[finer]?.poolUsd?.est;
+    if (a > 0 && b > 0) return { ratio: b / a, source: `fit ${r.tag}` };
+  }
+  const p = windows?.[primary];
+  const q = windows?.[finer];
+  if (p?.capacity > 0 && q?.capacity > 0 && p.unit && p.unit !== "%" && p.unit === q.unit) return { ratio: q.capacity / p.capacity, source: `stated windows (${q.capacity} ÷ ${p.capacity} ${p.unit})` };
+  const usd = planAllowance(adapter, plan, model)?.usd;
+  if (usd?.[primary] > 0 && usd?.[finer] > 0) return { ratio: usd[finer] / usd[primary], source: `stated windows ($${usd[finer]} ÷ $${usd[primary]})` };
+  return null;
+}
+
+/**
+ * A token-weight arm's budget (cap only) in its stop window: ARM_POINTS_5H points of the finer
+ * window where the meter reads one (as the Codex kit's arms on the 5-hour meter), with the
+ * plan-window budget as a guard; else the plan-window budget: ARM_POINTS_DECIMAL on a decimal plan
+ * window, ARM_POINTS_WHOLE on a whole-% one. maxOpt (--max-pct) replaces the stop-window points.
+ * ratio (windowRatio): planPp, the plan-window points the finer cap is expected to cost (null when
+ * unknown; the guard holds either way).
+ */
+export function armBudget({ finer = null, decimal = false, ratio = null, maxOpt = null }) {
+  const planCap = decimal ? ARM_POINTS_DECIMAL : ARM_POINTS_WHOLE;
+  if (!finer) return { stopWindow: null, maxPct: maxOpt ?? planCap, guardPct: null, planPp: maxOpt ?? planCap };
+  const maxPct = maxOpt ?? ARM_POINTS_5H;
+  return { stopWindow: finer, maxPct, guardPct: planCap, planPp: ratio != null ? Math.min(planCap, maxPct * ratio) : null };
+}
+
+/**
+ * Worst case of a Full measurement in plan-window points: the mixed run's cap plus its finishing
+ * slack, and per weight arm its cap plus the slack when the arm's cycle is longer than one call
+ * (with one-call cycles every tick ends a cycle, so the cap stops at the first tick past it). An arm
+ * on a finer window costs at most its guard, or (cap + slack) × ratio when that is less. arms:
+ * { arm: cycle length in calls }.
+ */
+export function fullWorstPp({ decimal = false, finer = false, ratio = null, arms }) {
+  const standard = (decimal ? DEFAULT_MAX_PCT : DEFAULT_MAX_PCT_WHOLE) + CAP_SLACK_PP;
+  const b = armBudget({ finer: finer ? "5h" : null, decimal, ratio });
+  let weights = 0;
+  for (const len of Object.values(arms)) {
+    const slack = len > 1 ? CAP_SLACK_PP : 0;
+    weights += finer ? (ratio != null ? Math.min(b.guardPct, (b.maxPct + slack) * ratio) : b.guardPct) : b.maxPct + slack;
+  }
+  return { standard, weights, full: standard + weights };
 }
 
 /** Whole-cycle estimate of a finished run on its plan window, per window unit (a % window: per pp). */
@@ -319,13 +392,17 @@ export function analyseRun(run) {
   const names = [...new Set(run.readings.flatMap((r) => Object.keys(r.windows || {})))];
   const windows = {};
   for (const w of names) windows[w] = poolAndMonth(run.mode === "manual" ? fitManual(run, w, C) : fitAutoWindow(run, w, C));
+  // a token-weight arm on a 5-hour or session window (stopRule.planWindow set) moves the plan window
+  // a point or two: that window is reported, the arm's own window decides
+  const finerArm = !!run.stopRule?.planWindow;
+  const decisive = finerArm ? run.stopRule.window : run.primary;
   for (const [w, x] of Object.entries(windows)) {
     const counts = !!x.monthFactor;
     if (x.epochs > 1) flag("window_reset", counts ? "warning" : "info", `${w} reset ${x.epochs - 1}× during the run; one intercept per window`);
     if (x.mode === "manual" && x.epochs == null && x.moved < 0) flag("window_reset", "error", `${w} fell from ${x.first} to ${x.last}: the window reset during the run; rerun inside one window`);
     for (const s of x.shortSteps || []) flag("meter_jump", "error", `${w}: meter ran ahead of the run's usage at ${s.ts}`);
     if (x.usable && x.exactlyLinear === false) flag("not_exactly_linear", "info", `${w}: no single line through every step`);
-    if (!x.usable && x.moved >= 0) flag("window_unusable", w === run.primary ? "error" : "info", `${w}: ${x.reason}`);
+    if (!x.usable && x.moved >= 0) flag("window_unusable", w === decisive ? "error" : "info", `${w}: ${x.reason}`);
   }
   const idle = idleChecks(run, C, windows);
   for (const it of idle) {
@@ -388,7 +465,7 @@ export function analyseRun(run) {
     }
     if (!fee) flag("plan_unknown", "warning", "no --plan: monthly API value only, no subsidy multiple");
   } else if (!flags.some((f) => f.code === "window_unusable" && f.severity === "error")) {
-    flag("no_monthly_window", "error", "no usable window converts to a month (5-hour and session windows do not)");
+    flag("no_monthly_window", finerArm ? "info" : "error", "no usable window converts to a month (5-hour and session windows do not)");
   }
   const fiveHour = windows["5h"]?.usable && windows.weekly?.usable && windows["5h"].poolUsd && windows.weekly.poolUsd ? { est: windows.weekly.poolUsd.est / windows["5h"].poolUsd.est } : null;
 
