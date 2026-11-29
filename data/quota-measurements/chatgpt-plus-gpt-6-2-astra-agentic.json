@@ -1,0 +1,90 @@
+{
+  "schema": "ai-plan-value.quota-measurement/1",
+  "tag": "plus-astra62-A1",
+  "workload": "agentic coding",
+  "plan": "ChatGPT Plus",
+  "planPriceUsd": 20,
+  "model": "gpt-6.2-astra",
+  "siteModelId": "gpt-6-2-astra",
+  "effort": "medium",
+  "harness": "Codex CLI",
+  "harnessVersion": "0.172.0",
+  "accounts": 1,
+  "date": "2026-11-28",
+  "calls": 132,
+  "window": "weekly",
+  "meter": {
+    "from": 39,
+    "to": 51,
+    "ppConsumed": 12
+  },
+  "prices": {
+    "unit": "USD per 1M tokens",
+    "input": 8,
+    "cachedInput": 0.4,
+    "output": 40,
+    "asOf": "2026-11-28"
+  },
+  "tokens": {
+    "input": 2086293,
+    "cachedInput": 1780608,
+    "uncachedInput": 305685,
+    "output": 38849,
+    "reasoning": 796
+  },
+  "apiUsd": {
+    "uncachedInput": 2.44548,
+    "cachedInput": 0.712243,
+    "output": 1.55396,
+    "total": 4.711683
+  },
+  "usdPerPp": {
+    "est": 0.407209,
+    "ci95": [
+      0.396382,
+      0.418035
+    ],
+    "relSe": 0.011932
+  },
+  "monthlyApiUsd": {
+    "est": 162.883491,
+    "ci95": [
+      158.552924,
+      167.214058
+    ]
+  },
+  "subsidy": {
+    "est": 8.144175,
+    "ci95": [
+      7.927646,
+      8.360703
+    ],
+    "sigmaLn": 0.011932,
+    "definition": "monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $20",
+    "monthFactor": 4,
+    "monthFactorSource": "site convention: Fei2411 \"×4周\", monthly value = 4 weekly pools (scripts/refresh-data.mjs)",
+    "ci95Label": "fit precision for this workload (excludes the workload effect)"
+  },
+  "appliesTo": {
+    "modes": [
+      "agent",
+      "cursor",
+      "turn"
+    ],
+    "default": true
+  },
+  "flags": [
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "5h: no single line through every step; the meter does not follow API $ exactly"
+    },
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "weekly: no single line through every step; the meter does not follow API $ exactly"
+    }
+  ],
+  "verdict": "clean",
+  "kitVersion": "1.3.0"
+}

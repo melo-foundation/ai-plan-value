@@ -1,8 +1,8 @@
 {
   "source": "AI Plan Value public/data/combined.json, entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
-  "asOf": "2026-11-28",
-  "fetchedAt": "2026-11-28T15:33:21.580Z",
-  "siteGeneratedAt": "2026-11-28T15:33:21.580Z",
+  "asOf": "2026-11-29",
+  "fetchedAt": "2026-11-29T02:38:19.546Z",
+  "siteGeneratedAt": "2026-11-29T02:38:19.546Z",
   "unit": "USD per 1M tokens",
   "convention": "input_tokens includes cached_input_tokens (priced at cachedInput); uncached = input − cached (priced at input); output_tokens includes reasoning (priced at output)",
   "models": {
@@ -10,28 +10,28 @@
       "input": 2,
       "cachedInput": 0.1,
       "output": 10,
-      "asOf": "2026-11-28",
+      "asOf": "2026-11-29",
       "baseModelId": "gpt-6-2-sol"
     },
     "gpt-6.1-sol": {
       "input": 2,
       "cachedInput": 0.1,
       "output": 10,
-      "asOf": "2026-11-28",
+      "asOf": "2026-11-29",
       "baseModelId": "gpt-6-1-sol"
     },
     "gpt-6.2-astra": {
       "input": 8,
       "cachedInput": 0.4,
       "output": 40,
-      "asOf": "2026-11-28",
+      "asOf": "2026-11-29",
       "baseModelId": "gpt-6-2-astra"
     },
     "gpt-6-astra": {
       "input": 10,
       "cachedInput": 1,
       "output": 50,
-      "asOf": "2026-11-28",
+      "asOf": "2026-11-29",
       "baseModelId": "gpt-6-astra"
     }
   },
@@ -46,30 +46,34 @@
       ],
       "siteValue": {
         "id": "own-measurement::chatgpt-plus::gpt-6-2-sol",
-        "subsidy": 13.2188
+        "subsidy": 9.5903
       }
     },
     "gpt-6.1-sol": {
       "id": "chatgpt_plus::gpt-6.1-sol",
       "subsidy": 14.9326,
-      "level": "high",
-      "sigma": 0.1,
-      "dataDate": "2026-11-09",
+      "basis": "upstream",
+      "origin": "fei2411",
       "chain": [
         "2 accounts, 31 pp, 2026-11-09"
       ],
-      "basis": "site"
+      "siteValue": {
+        "id": "own-measurement::chatgpt-plus::gpt-6.1-sol",
+        "subsidy": 9.5305
+      }
     },
     "gpt-6.2-astra": {
       "id": "priors-repo::chatgpt-plus::gpt-6-2-astra",
       "subsidy": 7.656,
-      "level": "medium",
-      "sigma": 0.22,
-      "dataDate": "2026-11-27",
+      "basis": "upstream",
+      "origin": "priors-repo",
       "chain": [
         "Priors medium, 2026-11-27"
       ],
-      "basis": "site"
+      "siteValue": {
+        "id": "own-measurement::chatgpt-plus::gpt-6-2-astra",
+        "subsidy": 7.47
+      }
     },
     "gpt-6-astra": {
       "id": "chatgpt_plus::gpt-6-astra",
@@ -96,30 +100,34 @@
         ],
         "siteValue": {
           "id": "own-measurement::chatgpt-plus::gpt-6-2-sol",
-          "subsidy": 13.2188
+          "subsidy": 9.5903
         }
       },
       "gpt-6.1-sol": {
         "id": "chatgpt_plus::gpt-6.1-sol",
         "subsidy": 14.9326,
-        "level": "high",
-        "sigma": 0.1,
-        "dataDate": "2026-11-09",
+        "basis": "upstream",
+        "origin": "fei2411",
         "chain": [
           "2 accounts, 31 pp, 2026-11-09"
         ],
-        "basis": "site"
+        "siteValue": {
+          "id": "own-measurement::chatgpt-plus::gpt-6.1-sol",
+          "subsidy": 9.5305
+        }
       },
       "gpt-6.2-astra": {
         "id": "priors-repo::chatgpt-plus::gpt-6-2-astra",
         "subsidy": 7.656,
-        "level": "medium",
-        "sigma": 0.22,
-        "dataDate": "2026-11-27",
+        "basis": "upstream",
+        "origin": "priors-repo",
         "chain": [
           "Priors medium, 2026-11-27"
         ],
-        "basis": "site"
+        "siteValue": {
+          "id": "own-measurement::chatgpt-plus::gpt-6-2-astra",
+          "subsidy": 7.47
+        }
       },
       "gpt-6-astra": {
         "id": "chatgpt_plus::gpt-6-astra",

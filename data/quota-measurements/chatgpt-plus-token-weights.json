@@ -1,0 +1,209 @@
+{
+  "schema": "ai-plan-value.quota-token-weights/1",
+  "plan": "ChatGPT Plus",
+  "planPriceUsd": 20,
+  "harness": "Codex CLI",
+  "model": "gpt-6.2-sol",
+  "status": "provisional",
+  "sets": 1,
+  "window": "weekly",
+  "date": "2026-11-28",
+  "kitVersion": "1.3.0",
+  "definition": "meter points per call = Σ over token kinds of weight × API $ ÷ $ per point; weight 1 = the kind's API price",
+  "prices": {
+    "unit": "USD per 1M tokens",
+    "input": 2,
+    "cachedInput": 0.1,
+    "output": 10,
+    "asOf": "2026-11-28"
+  },
+  "runs": [
+    {
+      "tag": "plus-cache1",
+      "kind": "cache",
+      "calls": 220,
+      "apiUsd": 1.93523,
+      "apiShare": {
+        "input": 0.176778,
+        "cached": 0.816484,
+        "output": 0.00673822,
+        "reasoning": 0
+      },
+      "verdict": "clean"
+    },
+    {
+      "tag": "plus-input1",
+      "kind": "input",
+      "calls": 22,
+      "apiUsd": 1.54612,
+      "apiShare": {
+        "input": 0.982872,
+        "cached": 0.0164169,
+        "output": 0.000711459,
+        "reasoning": 0
+      },
+      "verdict": "check"
+    },
+    {
+      "tag": "plus-output1",
+      "kind": "output",
+      "calls": 53,
+      "apiUsd": 3.15888,
+      "apiShare": {
+        "input": 0.0911406,
+        "cached": 0.0198754,
+        "output": 0.888984,
+        "reasoning": 0
+      },
+      "verdict": "clean"
+    },
+    {
+      "tag": "plus-reasoning1",
+      "kind": "reasoning",
+      "calls": 137,
+      "apiUsd": 1.57723,
+      "apiShare": {
+        "input": 0.513977,
+        "cached": 0.100665,
+        "output": 0.00647971,
+        "reasoning": 0.378879
+      },
+      "verdict": "clean"
+    }
+  ],
+  "weights": {
+    "input": {
+      "est": 1,
+      "reference": true
+    },
+    "cached": {
+      "est": 0.995552,
+      "ci95": [
+        0.865723,
+        1.14485
+      ],
+      "identified": true
+    },
+    "output": {
+      "est": 0.988251,
+      "ci95": [
+        0.857268,
+        1.13925
+      ],
+      "identified": true
+    },
+    "reasoning": {
+      "est": 0.982274,
+      "ci95": [
+        0.738394,
+        1.3067
+      ],
+      "identified": false
+    }
+  },
+  "usdPerPp": {
+    "est": 0.479517,
+    "ci95": [
+      0.427815,
+      0.537466
+    ],
+    "crossings": 17
+  },
+  "checks": [
+    {
+      "tag": "plus-B1",
+      "predictedOverMeasured": {
+        "est": 0.999238,
+        "ci95": [
+          0.94176,
+          1.06022
+        ]
+      }
+    },
+    {
+      "tag": "plus-A1",
+      "predictedOverMeasured": {
+        "est": 1.38153,
+        "ci95": [
+          1.2712,
+          1.50143
+        ]
+      }
+    }
+  ],
+  "subsidy": {
+    "definition": "monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $20",
+    "monthFactor": 4
+  },
+  "cells": [
+    {
+      "plan": "ChatGPT Plus",
+      "model": "gpt-6.2-sol",
+      "siteModelId": "gpt-6-2-sol",
+      "usdPerPp": {
+        "est": 0.479517,
+        "ci95": [
+          0.427815,
+          0.537466
+        ]
+      },
+      "subsidy": {
+        "est": 9.59034,
+        "ci95": [
+          8.5563,
+          10.74932
+        ],
+        "sigmaLn": 0.058209
+      },
+      "basis": "four single-kind runs (cached input, uncached input, output, reasoning)",
+      "crossings": 17,
+      "date": "2026-11-28"
+    },
+    {
+      "plan": "ChatGPT Plus",
+      "model": "gpt-6.1-sol",
+      "siteModelId": "gpt-6-1-sol",
+      "usdPerPp": {
+        "est": 0.476525,
+        "ci95": [
+          0.465022,
+          0.490476
+        ]
+      },
+      "subsidy": {
+        "est": 9.530492,
+        "ci95": [
+          9.300433,
+          9.80952
+        ],
+        "sigmaLn": 0.013595
+      },
+      "basis": "agentic coding run, re-sent input the meter does not charge fitted separately",
+      "crossings": 12,
+      "date": "2026-11-28"
+    },
+    {
+      "plan": "ChatGPT Plus",
+      "model": "gpt-6.2-astra",
+      "siteModelId": "gpt-6-2-astra",
+      "usdPerPp": {
+        "est": 0.373499,
+        "ci95": [
+          0.370821,
+          0.380192
+        ]
+      },
+      "subsidy": {
+        "est": 7.469983,
+        "ci95": [
+          7.416415,
+          7.603841
+        ],
+        "sigmaLn": 0.006367
+      },
+      "basis": "agentic coding run, re-sent input the meter does not charge fitted separately",
+      "crossings": 12,
+      "date": "2026-11-28"
+    }
+  ]
+}

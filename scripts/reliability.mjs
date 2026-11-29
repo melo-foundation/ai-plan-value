@@ -612,6 +612,51 @@ export function extrapolationSigma({ gap, from, to }) {
   return shift > 0 ? r4(shift / Z80) : null;
 }
 
+// ---------- ChatGPT token subsidy and re-sent input the meter skips (docs/RELIABILITY.md "Token subsidy") ----------
+/**
+ * Token-mix σ of a cell whose subsidy comes from fitted token weights: the widest 95% interval of
+ * an identified weight, as a ln half-width ÷ 1.96; floor 0.05.
+ */
+export function tokenWeightSigma(file) {
+  const halves = Object.values(file?.weights || {})
+    .filter((w) => w?.identified && Array.isArray(w.ci95) && w.ci95[0] > 0)
+    .map((w) => Math.log(w.ci95[1] / w.ci95[0]) / 2);
+  return r4(Math.max(0.05, halves.length ? Math.max(...halves) / 1.959964 : 0));
+}
+
+/**
+ * The agentic runs of a miss-share file: run count, smallest and largest miss share of API $,
+ * the largest miss share of uncached-input $ (`phiHi`), and ln of the widest effective ÷ token
+ * subsidy ratio, −ln(1 − largest share).
+ */
+export function missSummary(file) {
+  const runs = (file?.runs || []).filter((r) => r.missShare > 0 && r.missUsd > 0 && r.uncachedInputUsd > 0);
+  if (!runs.length) return null;
+  const m = runs.map((r) => r.missShare);
+  const hi = Math.max(...m);
+  return { runs: runs.length, lo: Math.min(...m), hi, phiHi: Math.max(...runs.map((r) => r.missUsd / r.uncachedInputUsd)), lnGap: r4(-Math.log(1 - hi)) };
+}
+
+/** Uncached-input share of the API $ of a token count { uncached, cached, output } at AA prices. */
+export function uncachedUsdShare(tok, p) {
+  if (!tok || !(p?.inputPer1M > 0) || !(p?.outputPer1M > 0)) return null;
+  const unc = (tok.uncached || 0) * p.inputPer1M;
+  const tot = unc + (tok.cached || 0) * (p.cacheHitPer1M ?? p.inputPer1M * 0.1) + (tok.output || 0) * p.outputPer1M;
+  return tot > 0 && unc >= 0 ? unc / tot : null;
+}
+
+/**
+ * Subsidy factor of a cost whose uncached input may hold re-sent input the meter does not charge.
+ * Largest miss share of that cost = uncached-input share × phiHi. The 80% range runs from no
+ * misses (×1) to that share (× 1 ÷ (1 − share)); the factor is its geometric middle.
+ */
+export function cacheMissFactor(uncachedShare, phiHi) {
+  if (!(uncachedShare > 0) || !(phiHi > 0)) return null;
+  const share = Math.min(0.9, uncachedShare * phiHi);
+  const ln = -Math.log(1 - share);
+  return { f: r4(Math.exp(ln / 2)), lo: 1, hi: r4(Math.exp(ln)), share: r4(share), sigma: r4(ln / (2 * Z80)) };
+}
+
 // ---------- calibration ledger (roadmap 3; data/reliability/history.jsonl) ----------
 // One line per derived subsidy cell whenever its value, σ or chain kinds change, one line when a
 // previously derived cell turns direct, and one "deploy" summary line per recorded run.

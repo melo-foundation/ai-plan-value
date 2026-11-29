@@ -294,6 +294,17 @@ function subsidySources(r) {
   if (client) sub.push(`Adjusted ÷${(1 / client.f).toFixed(1)}: T3 Code's SDK client uses the limit faster (${(1 / client.hi).toFixed(1)}–${(1 / client.lo).toFixed(1)})`);
   // Source-disagreement lines stay in the data (their extra uncertainty is in the range) but are not shown.
   sub.push(...(chain?.lines || []).filter((l) => !/^(inconsistent|disagrees with)/.test(l)).map(plainSource));
+  // Our token subsidy, raised for costs that may hold re-sent input the limit does not count (agent, turn).
+  const miss = r.cacheMiss?.[state.costMode];
+  const runs = state.dataset?.stats?.reliability?.ownMeasurements?.cacheMiss;
+  if (miss && runs && r.subsidy > 0) {
+    const pct = (v) => Math.round(v * 100);
+    const base = r.subsidy / miss.f;
+    sub.push(
+      `Coding-agent work gets ${fmtMult(r.subsidy)} (${fmtMult(base * miss.lo)}–${fmtMult(base * miss.hi)}) because the limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${pct(runs.lo)}–${pct(runs.hi)}% of the API cost in our ${runs.runs} coding runs and is at most ${pct(miss.share)}% of the API cost used here.`,
+      `Whether OpenAI's API bills that input is not confirmed.`
+    );
+  }
   return sub;
 }
 

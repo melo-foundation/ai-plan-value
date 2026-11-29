@@ -1,0 +1,158 @@
+{
+  "schema": "ai-plan-value.quota-miss-shares/1",
+  "plan": "ChatGPT Plus",
+  "harness": "Codex CLI",
+  "definition": "miss = input tokens of a follow-up call in a turn that repeat the previous call's input and are reported uncached: min(this call's input, previous call's input) − cached, at most the call's uncached input; missShare = miss API $ ÷ run API $",
+  "meterWeight": {
+    "est": 0,
+    "ci95": [
+      0,
+      0.033
+    ],
+    "definition": "meter charge per API $ of these tokens ÷ per API $ of everything else; joint fit of the four single-kind runs, plus-A1 and plus-B1 on the 5h window",
+    "weekly": {
+      "est": 0,
+      "ci95": [
+        0,
+        0.03
+      ]
+    },
+    "firstCallMisses": {
+      "est": 0.994,
+      "ci95": [
+        0.929,
+        1.065
+      ],
+      "definition": "same for a session's first call missing the shared prefix: charged in full"
+    }
+  },
+  "apiBilling": "unconfirmed",
+  "apiBillingNote": "The run logs report these tokens as uncached. Whether the OpenAI API bills them at the uncached price is not confirmed.",
+  "runs": [
+    {
+      "tag": "plus-A1",
+      "workload": "agentic coding",
+      "model": "gpt-6.2-sol",
+      "siteModelId": "gpt-6-2-sol",
+      "date": "2026-11-27",
+      "calls": 643,
+      "turns": 114,
+      "followUpCalls": 529,
+      "cachedShareOfInputTokens": 0.802491,
+      "apiUsd": 7.433338,
+      "uncachedInputUsd": 4.215894,
+      "missUsd": 2.005206,
+      "missShare": 0.269758,
+      "missShareOfUncachedInput": 0.47563,
+      "subsidy": {
+        "measured": 13.21881,
+        "withoutMisses": 9.652924
+      },
+      "fitAlone": {
+        "usdPerPp": 0.484099,
+        "ci95": [
+          0.476645,
+          0.499474
+        ],
+        "missWeight": {
+          "est": 0.031616,
+          "ci95": [
+            0,
+            0.122551
+          ]
+        },
+        "crossings": 12
+      }
+    },
+    {
+      "tag": "plus-sol61-A1",
+      "workload": "agentic coding",
+      "model": "gpt-6.1-sol",
+      "siteModelId": "gpt-6-1-sol",
+      "date": "2026-11-28",
+      "calls": 610,
+      "turns": 125,
+      "followUpCalls": 485,
+      "cachedShareOfInputTokens": 0.863179,
+      "apiUsd": 6.452458,
+      "uncachedInputUsd": 2.60478,
+      "missUsd": 0.752096,
+      "missShare": 0.11656,
+      "missShareOfUncachedInput": 0.288737,
+      "subsidy": {
+        "measured": 10.693954,
+        "withoutMisses": 9.447471
+      },
+      "fitAlone": {
+        "usdPerPp": 0.476525,
+        "ci95": [
+          0.465022,
+          0.490476
+        ],
+        "missWeight": {
+          "est": 0.051595,
+          "ci95": [
+            0,
+            0.281683
+          ]
+        },
+        "crossings": 12
+      }
+    },
+    {
+      "tag": "plus-astra62-A1",
+      "workload": "agentic coding",
+      "model": "gpt-6.2-astra",
+      "siteModelId": "gpt-6-2-astra",
+      "date": "2026-11-28",
+      "calls": 132,
+      "turns": 35,
+      "followUpCalls": 97,
+      "cachedShareOfInputTokens": 0.853479,
+      "apiUsd": 4.711683,
+      "uncachedInputUsd": 2.44548,
+      "missUsd": 0.316392,
+      "missShare": 0.067151,
+      "missShareOfUncachedInput": 0.129378,
+      "subsidy": {
+        "measured": 8.144175,
+        "withoutMisses": 7.597289
+      },
+      "fitAlone": {
+        "usdPerPp": 0.373499,
+        "ci95": [
+          0.370821,
+          0.380192
+        ],
+        "missWeight": {
+          "est": 0,
+          "ci95": [
+            0,
+            0.167457
+          ]
+        },
+        "crossings": 12
+      }
+    },
+    {
+      "tag": "plus-B1",
+      "workload": "single long prompts",
+      "model": "gpt-6.2-sol",
+      "siteModelId": "gpt-6-2-sol",
+      "date": "2026-11-27",
+      "calls": 32,
+      "turns": 32,
+      "followUpCalls": 0,
+      "cachedShareOfInputTokens": 0.234016,
+      "apiUsd": 4.001766,
+      "uncachedInputUsd": 2.27334,
+      "missUsd": 0,
+      "missShare": 0,
+      "missShareOfUncachedInput": 0,
+      "subsidy": {
+        "measured": 9.649789,
+        "withoutMisses": 9.649789
+      }
+    }
+  ]
+}
