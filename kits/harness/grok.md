@@ -17,7 +17,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok" --tag supergrok-1
+    node kits/harness/scripts/harness-quota.mjs run --harness grok --plan "SuperGrok"
 
 Close every other Grok Build session, grok.com chats, the Grok app and Cursor on the account until the run ends.
 

@@ -20,7 +20,7 @@ When asked, run the printed prompt in a new session and type its ACUs.
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness devin --plan "Devin Max" --acu-usd <$> --tag devin-max-1
+    node kits/harness/scripts/harness-quota.mjs run --harness devin --plan "Devin Max" --acu-usd <$>
 
 No other sessions, Devin CLI or Devin Desktop on the account until the run ends.
 

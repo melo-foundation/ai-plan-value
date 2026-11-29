@@ -17,7 +17,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness kimi --plan "Kimi Pro" --tag kimi-pro-1
+    node kits/harness/scripts/harness-quota.mjs run --harness kimi --plan "Kimi Pro"
 
 Legacy plans: add `--window weekly`.
 

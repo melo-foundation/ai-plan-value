@@ -17,7 +17,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro" --tag google-ai-pro-1
+    node kits/harness/scripts/harness-quota.mjs run --harness antigravity --plan "Google AI Pro"
 
 Close the Antigravity app and every other `agy` session until the run ends.
 

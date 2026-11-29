@@ -17,7 +17,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness mistral --plan "Mistral Vibe Pro" --tag vibe-pro-1
+    node kits/harness/scripts/harness-quota.mjs run --harness mistral --plan "Mistral Vibe Pro"
 
 Headless command: `vibe -p`.
 

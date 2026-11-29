@@ -18,7 +18,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness muse --plan "Muse Code Power Usage" --contributor on --tag muse-power-1
+    node kits/harness/scripts/harness-quota.mjs run --harness muse --plan "Muse Code Power Usage" --contributor on
 
 No image or 3D generation on the account until the run ends.
 

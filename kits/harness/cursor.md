@@ -18,7 +18,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness cursor --plan "Cursor Pro+" --included-usd <$> --tag cursor-pro-plus-1
+    node kits/harness/scripts/harness-quota.mjs run --harness cursor --plan "Cursor Pro+" --included-usd <$>
 
 Close the Cursor editor too until the run ends.
 

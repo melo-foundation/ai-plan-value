@@ -17,7 +17,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness factory --plan "Droid Pro" --tag droid-pro-1
+    node kits/harness/scripts/harness-quota.mjs run --harness factory --plan "Droid Pro"
 
 Headless command: `droid exec`.
 

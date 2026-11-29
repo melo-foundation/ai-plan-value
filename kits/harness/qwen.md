@@ -18,7 +18,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness qwen --plan "阿里云百炼 Token Plan Standard (¥139)" --tag bailian-standard-1
+    node kits/harness/scripts/harness-quota.mjs run --harness qwen --plan "阿里云百炼 Token Plan Standard (¥139)"
 
 Headless command: `qwen -p`.
 

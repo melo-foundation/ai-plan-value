@@ -17,7 +17,7 @@
 
 ## Run
 
-    node kits/harness/scripts/harness-quota.mjs run --harness gemini --plan "Google AI Pro" --tag google-ai-pro-1
+    node kits/harness/scripts/harness-quota.mjs run --harness gemini --plan "Google AI Pro"
 
 Run inside one day.
 
