@@ -21,9 +21,9 @@ Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/ar
 
 Or paste one of these into an AI coding tool.
 
-Standard: one run, at most 2.5% of a month of the plan's allowance (4% on a whole-% monthly meter; 30% of one day on a daily meter). Full: two runs, at most twice that.
+Standard: one run, at most 5% of a month's usage. Full: two runs, at most 10%. Your plan's own limit is in the table below.
 
-Standard (at most 2.5% of a month of the plan's allowance):
+Standard (at most 5% of a month's usage):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.
@@ -40,7 +40,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (at most twice that):
+Full (at most 10% of a month's usage):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.

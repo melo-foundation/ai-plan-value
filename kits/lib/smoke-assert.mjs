@@ -31,7 +31,9 @@ export function assertReport(report, { secrets = [], numbers = [], root = null }
   };
   walk(report);
   for (const s of secrets) assert.ok(!text.includes(s), `secret in report: ${s.slice(0, 6)}…`);
-  for (const n of numbers) assert.ok(!new RegExp(`(^|\\D)${n}(\\D|$)`).test(text), `value ${n} in report`);
+  // The kit's commit hash and version are identifiers, not values: a hash like 9dad42e must not trip the "42" check.
+  const valueText = JSON.stringify({ ...report, kitCommit: null, kitVersion: null });
+  for (const n of numbers) assert.ok(!new RegExp(`(^|\\D)${n}(\\D|$)`).test(valueText), `value ${n} in report`);
   for (const p of [SMOKE_PROMPT, TOOL_PROMPT, FOLLOW_UP_PROMPT, "console.log(6*7)"]) assert.ok(!text.includes(p), "prompt in report");
   if (root) assert.ok(!text.includes(root), "test folder path in report");
   assert.ok(!text.includes(os.homedir()), "home path in report");

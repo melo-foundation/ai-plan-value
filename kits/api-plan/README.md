@@ -125,7 +125,7 @@ Model: <model id, or "default">
 Never print, log or store my keys.
 ```
 
-Full (at most twice that):
+Full (twice the Standard):
 
 ```text
 Measure my AI subscription with the AI Plan Value kit.

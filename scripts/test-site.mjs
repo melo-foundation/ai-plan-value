@@ -2526,7 +2526,7 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
     assert.match(md, /scripts\/[\w-]+\.mjs start\b/, `${rel}: no start command`);
     assert.match(md, /scripts\/[\w-]+\.mjs status --latest/, `${rel}: no status command`);
   }
-  assert.match(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), new RegExp(`${PROMPT_INTRO.replace(".", "\\.")}\n\nStandard: one run, at most 2\\.5% of a month of the plan's allowance \\(4% on a whole-% monthly meter; 30% of one day on a daily meter\\)\\. Full: two runs, at most twice that\\.`), "kits/README.md: no one-line choice above the blocks");
+  assert.match(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), new RegExp(`${PROMPT_INTRO.replace(".", "\\.")}\n\nStandard: one run, at most 5% of a month's usage\\. Full: two runs, at most 10%\\. Your plan's own limit is in the table below\\.`), "kits/README.md: no one-line choice above the blocks");
   const steps = ref.split("\n").filter((l) => /^\d+\. /.test(l));
   assert.deepEqual(steps.map((l) => l.split(".")[0]), ["1", "2", "3", "4", "5", "6"], "steps 1–6, numbered in order");
   for (const want of [
