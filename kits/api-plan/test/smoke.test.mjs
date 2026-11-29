@@ -48,7 +48,7 @@ async function startFake(config) {
 /** Run smoke; answer each "used: " prompt with answers[n] (stdin closed after the last). */
 function smoke(args, { env = {}, dir, answers = [] }) {
   return new Promise((resolve) => {
-    const child = ownChild(spawn(process.execPath, [SCRIPT, "smoke", ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, ...env }, stdio: ["pipe", "pipe", "pipe"] }));
+    const child = ownChild(spawn(process.execPath, [SCRIPT, "smoke", ...args], { env: { ...process.env, API_PLAN_SCRATCH: dir, KIT_STATUS_PATH: path.join(dir, "no-status.json"), ...env }, stdio: ["pipe", "pipe", "pipe"] }));
     let stdout = "";
     let stderr = "";
     let asked = 0;

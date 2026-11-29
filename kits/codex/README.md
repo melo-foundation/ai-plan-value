@@ -6,7 +6,7 @@ Run the smoke check first; it uses one short prompt and one tiny tool task and g
 
     node kits/codex/scripts/codex-quota.mjs smoke --plan plus
 
-On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. Open the link it prints and press Create. The report is `kits/codex/results/smoke-codex-<date>.json`. Its work folder is `~/.cache/codex-quota-runs/smoke-<random>/`, removed when the smoke check ends.
+On Pro, pass `--plan pro-10x`, `pro-20x` or `pro-500`. On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/codex/results/smoke-codex-<date>.json`. Its work folder is `~/.cache/codex-quota-runs/smoke-<random>/`, removed when the smoke check ends.
 
 Full measurement: run A, then run B, then `compare` ([2. Run](#2-run), [4. Result](#4-result)). [Token weights](#token-weights) and [Cache misses](#cache-misses) are optional and not part of it.
 
@@ -39,22 +39,24 @@ Pass `--plan` on Pro: its `plan_type` (`pro`, `prolite` or `promax`) does not na
 
 ## Values
 
-Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first weekly tick and counts whole workload cycles (run A: 20 tasks; run B: 1). It stops at a weekly tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at +10% of the weekly limit (whole-% meter; +5% if the meter shows decimals). At the cap it finishes the current cycle if that ends within +1%, else stops; the estimate is then the one at the last tick after a completed cycle, flagged `low_precision`. A run also stops at `--max-hours` once the weekly meter has moved 3 points.
+Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first weekly tick and counts whole workload cycles (run A: 20 tasks; run B: 1). It stops at a weekly tick after a completed cycle when the whole-cycle estimate is within ±10% (2+ cycles), or at the cap: +10% of the weekly limit (whole-% meter; +5% if the meter shows decimals). At the cap it finishes the current cycle if that ends within +1%, else stops; the estimate is then the one at the last tick after a completed cycle, flagged `low_precision`. A run also stops at `--max-hours` (A 3, B 2) once the weekly meter has moved 3 points.
 
-| Plan | Run | Uses | Tasks at a time | Takes |
-|---|---|---|---|---|
-| Plus | A | +10% of the weekly limit; 4 cycles, `low_precision` | 1 | 93 min (the 2026-11-27 run under this stop rule) |
-| Plus | B | +6%; ±10% reached | 1 | 43 min plus any 5-hour pause (the 2026-11-27 run under this stop rule) |
-| Pro 10x | A | up to +11% | 5 | unknown until the first real run |
-| Pro 10x | B | up to +11% | 6 | unknown until the first real run |
-| Pro 20x | A | up to +11% | 6 | unknown until the first real run |
-| Pro 20x | B | up to +11% | 6 | unknown until the first real run |
-| Pro 500 | A | up to +11% | 6 | unknown until the first real run |
-| Pro 500 | B | up to +11% | 6 | unknown until the first real run |
+A run uses at most +11% of the weekly limit (+6% on a decimal meter): the cap and +1% to finish a cycle.
 
-Add 14 min of idle checks to each run. `run --dry-run` prints the stop rule, tasks at a time and the most time and API value a run can take for your plan and `--model`.
+| Plan | Tasks at a time, A | Longest time, A | Tasks at a time, B | Longest time, B | Longest time, A and B back to back |
+|---|---|---|---|---|---|
+| Plus | 1 | 3 h 15 min | 1 | 2 h 15 min | 5 h 30 min |
+| Pro 10x | 5 | 3 h 15 min | 6 | 2 h 15 min | 5 h 30 min |
+| Pro 20x | 6 | 3 h 15 min | 6 | 2 h 15 min | 5 h 30 min |
+| Pro 500 | 6 | 3 h 30 min | 6 | 4 h | 7 h 30 min |
 
-If the 5-hour limit reaches 95%, the run pauses until its reset and prints the time.
+Longest times include the 14 min of idle checks of each run. `run --dry-run` prints the tasks at a time, the longest time and the API value of a run for your plan and `--model`.
+
+If the 5-hour limit reaches 95% (Plus), the run pauses until its reset and prints the time. Each pause adds up to 5 h: up to 5 h to run A or run B, and up to 10 h to A and B back to back.
+
+Plus reference runs, 2026-11-27: run A used +10% of the weekly limit in 93 min (4 cycles, `low_precision`); run B used +6% in 43 min (±10% reached before the cap).
+
+`Model: default` in the prompt below means the kit's default model, `gpt-6.2-sol`. The kit runs Codex with `--ignore-user-config`: the model, effort and other settings in your Codex config do not apply.
 
 ## 1. Set up
 
@@ -88,9 +90,9 @@ Model: <model id, or "default">
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
-4. Run the smoke check for my plan; it uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
-6. If my plan uses Codex, also run `misses` and show me its report link.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
@@ -110,15 +112,7 @@ Optional: print the commands without spending quota:
 
 Close every other Codex session (CLI, IDE extension, desktop app, chatgpt.com Codex tasks) and every other tool logged in with the same ChatGPT account until both runs end.
 
-Before each run, run `check` and read its `weekly reset … · in …` line (no line: run the smoke check first). Start the run only if the reset is further away than the run's longest time:
-
-| Run | Longest time | Plus, 2026-11-27 |
-|---|---|---|
-| A | 3 h 15 min | 1 h 50 min |
-| B | 2 h 15 min | 1 h |
-| A and B back to back | 5 h 30 min | 2 h 45 min |
-
-Add up to 5 h to each when the 5-hour limit pauses a run (Plus).
+Before each run, run `check` and read its `weekly reset … · in …` line (no line: run the smoke check first). Start the run only if the reset is further away than the run's longest time in [Values](#values); on Plus add 5 h per run for the 5-hour pause.
 
 Run A first:
 
@@ -135,7 +129,9 @@ On Pro, add your tier and name the tags after it:
 
 Press `Ctrl-C` once to stop after the current tasks and analyse up to that point; press it again to quit at once.
 
-Task folders: `~/.cache/codex-quota-runs/<tag>/`. Logs and manifest: `kits/codex/results/runs/<tag>/`.
+Task folders: `~/.cache/codex-quota-runs/<tag>/`. Logs and manifest: `kits/codex/results/runs/<tag>/`. Result: `kits/codex/results/<tag>.json`.
+
+If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names (e.g. `plus-A2`), or add `--force` to delete all three and run the tag again.
 
 ## 3. Watch
 
@@ -257,7 +253,7 @@ Optional; not part of the full measurement. Uses no quota and may run anywhere, 
 
 It reads your Codex sessions from the last 30 days (`--days N`, or `--from 2026-11-01 --to 2026-11-30`) and prints the within-turn cache miss share overall, per model, per effort and per week. It leaves out every kit session, smoke checks included: any session whose folder is under `~/.cache/codex-quota-runs/` or a run's task folder.
 
-Send the report only when the `overall` line counts 100 or more turns with follow-up calls (turns where Codex made 2 or more model calls). Below 100 it prints `low sample: N turns with follow-up calls, 100 needed` and flags the report `low_sample`. Otherwise open the link it prints and press Create.
+Send the report only when the `overall` line counts 100 or more turns with follow-up calls (turns where Codex made 2 or more model calls). Below 100 it prints `low sample: N turns with follow-up calls, 100 needed; use Codex for more agentic work, or pass a larger --days, and run misses again`, flags the report `low_sample` and prints no link. Otherwise open the link it prints and press Create.
 
 The report is `kits/codex/results/misses-<date>.json`. It holds counts, API $, shares, model and effort names and plan type only: no prompts, paths, session ids or account ids.
 
@@ -265,7 +261,7 @@ The report is `kits/codex/results/misses-<date>.json`. It holds counts, API $, s
 |---|---|
 | `no Codex sessions folder` | run `codex` once, or pass `--sessions-dir <folder>` |
 | `no Codex turns with turn ids in this period` | update the Codex CLI, use it, and run `misses` again |
-| `low sample: N turns with follow-up calls, 100 needed` | use Codex for more agentic work, or pass a larger `--days`, and run `misses` again |
+| `low sample: N turns with follow-up calls, 100 needed; …` | use Codex for more agentic work, or pass a larger `--days`, and run `misses` again |
 | `Open this link and attach …` | open the link and attach `misses-<date>.json` |
 
 ## API billing check (needs API credit, about $0.30)
@@ -298,7 +294,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `check`: `weekly reset passed since the last reading` | run the smoke check, then `check` again |
 | `smoke`: `close these first (or pass --force)` | close the other Codex sessions and run `smoke` again |
 | `smoke`: `tool`, `sandbox` or `turn-calls` fails | install or change what the step's reason names, then run `smoke` again |
-| `smoke`: `partly` or `fails` | send the report as is |
+| `smoke`: `partly` or `fails` | send the report if it prints a link |
 | `plan_type pro is one of …: pass --plan` | add `--plan pro-10x`, `pro-20x` or `pro-500` |
 | `--plan … does not match plan_type …` | log in with the account for that plan, or fix `--plan` |
 | `plan_type … is not a plan this kit measures` | log in with a Plus or Pro account |
@@ -307,7 +303,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--target-pp is gone` | drop `--target-pp`; use `--max-pct` or `--precision` |
 | `--window is gone` | drop `--window` |
 | `low_precision` | send the result as is |
-| `run <tag> exists` | pick another `--tag` |
+| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--force` to delete that run and start it again |
 | `no price for <model>` | run the `prices` command it prints |
 | `meter_jump`, `meter_moved_idle` | close everything else using the account; rerun with a new `--tag` |
 | `other_codex_session` | close that session; rerun with a new `--tag` |
@@ -337,7 +333,7 @@ With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the orga
 | `--settle-min` | minutes | 2 |
 | `--task-timeout-min` | minutes | 25 |
 | `--codex` | path | `codex` |
-| `--force` | start with other Codex processes open, or reuse a tag | off |
+| `--force` | start with other Codex processes open, or delete a used tag's run and start it again | off |
 | `--dry-run` | print commands only | off |
 
 `analyse` also takes `--dir <folder of rollout-*.jsonl, searched recursively>` or `--from <ISO> --to <ISO>`, with `--root <dir>`, `--plan`, `--model`, `--effort`, `--out <file>`.

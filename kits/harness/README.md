@@ -6,7 +6,7 @@ Run the smoke check first; it uses one short prompt and one tiny tool task and g
 
     node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok"
 
-Use the `--harness`, `--plan` and required inputs from your tool's page. When asked, type the meter reading as in [Manual readings](#manual-readings); it asks again after the tool task. Open the link it prints and press Create. The report is `kits/harness/results/smoke-<harness>-<date>.json`. Its work folder is `~/.cache/harness-quota-runs/smoke-<random>/`, removed when the smoke check ends.
+Use the `--harness`, `--plan` and required inputs from your tool's page. When asked, type the meter reading as in [Manual readings](#manual-readings); it asks again after the tool task. On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/harness/results/smoke-<harness>-<date>.json`. Its work folder is `~/.cache/harness-quota-runs/smoke-<random>/`, removed when the smoke check ends.
 
 | `smoke` option | Values | Default |
 |---|---|---|
@@ -80,9 +80,9 @@ Model: <model id, or "default">
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
-4. Run the smoke check for my plan; it uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
-6. If my plan uses Codex, also run `misses` and show me its report link.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
@@ -137,7 +137,9 @@ With `--auto-meter` (Antigravity CLI: by default) the kit reads the meter after 
 
 Press `Ctrl-C` once to stop after the current task, give the final reading and analyse; press it again to quit at once.
 
-Task folders: `~/.cache/harness-quota-runs/<tag>/`. Logs and manifest: `kits/harness/results/runs/<tag>/`.
+Task folders: `~/.cache/harness-quota-runs/<tag>/`. Logs and manifest: `kits/harness/results/runs/<tag>/`. Result: `kits/harness/results/<tag>.json`.
+
+If any of the three exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--force` to delete all three and run the tag again.
 
 ## 3. Result
 
@@ -170,11 +172,11 @@ Failures for one tool: that tool's page.
 | `check`: `close the processes listed above` | close them and run `check` again |
 | `smoke`: `close these first (or pass --force)` | close the other sessions of the harness and run `smoke` again |
 | `smoke`: `tool`, `sandbox` or `turn-calls` fails | install or change what the step's reason names, then run `smoke` again |
-| `smoke`: `partly` or `fails` | send the report as is |
+| `smoke`: `partly` or `fails` | send the report if it prints a link |
 | `<tool> has no automatic meter` (Factory Droid, Cursor CLI, Devin) | run without `--auto-meter` |
 | `meter at N%: +10 pp would pass 85%` | run after the reset, or pass a smaller `--max-pct` |
 | `auto meter failed: …` | type the readings by hand; send the message with your result |
-| `run <tag> exists` | pick another `--tag` |
+| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--force` to delete that run and start it again |
 | `no aaPricing for <model>` | pick a `--model` the site prices |
 | `first task made no calls`, `3 failed tasks in a row` | send the `stderr` lines with your result |
 | `meter_moved_idle`, `meter_jump` | close everything else on the account; rerun with a new `--tag` |
@@ -211,7 +213,7 @@ Options for one tool (`--effort`, `--window`, `--bin` defaults, sandbox and requ
 | `--tag` | letters, digits, `.` `_` `-` | `<date>-<harness>-<arm>` |
 | `--bin` | path | per harness |
 | `--site` | path to `combined.json` | `public/data/combined.json` |
-| `--force` | start with other harness processes or preflight warnings, or reuse a tag | off |
+| `--force` | start with other harness processes or preflight warnings, or delete a used tag's run and start it again | off |
 | `--dry-run` | print commands only | off |
 
 ## Send your result

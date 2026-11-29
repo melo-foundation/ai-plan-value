@@ -252,3 +252,14 @@ test("run: --target-pp is refused; meter too close to the ceiling for +10 pp is 
   assert.equal(high.code, 1);
   assert.match(high.stderr, /meter at 82%: \+10 pp would pass 85%; run after the weekly reset or pass a smaller --max-pct/);
 });
+
+test("run: a used tag is refused with the next free one, before the harness is started", async () => {
+  const s = setup("tag-reuse", "grok", 20.3);
+  fs.mkdirSync(path.join(s.scratch, "results"), { recursive: true });
+  fs.writeFileSync(path.join(s.scratch, "results", "gr1.json"), "{}");
+  fs.mkdirSync(path.join(s.scratch, "work", "gr2"), { recursive: true });
+  const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", path.join(s.root, "no-grok"), "--tag", "gr1"], { env: s.env, meter: s.meter });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /run gr1 exists: pass --tag gr3, or --force to delete run gr1 and start it again/);
+  assert.ok(fs.existsSync(path.join(s.scratch, "results", "gr1.json")));
+});

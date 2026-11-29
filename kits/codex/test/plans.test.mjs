@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as RF from "../scripts/rollout-fit.mjs";
 import { PLANS, planById, planFee, resolvePlan } from "../scripts/plans.mjs";
-import { pacing, siteRefFor, ARMS, MAX_PARALLEL } from "../scripts/codex-quota.mjs";
+import { pacing, siteRefFor, ARMS, MAX_PARALLEL, DEFAULT_MODEL, longestMin, hm, idleCheckMin } from "../scripts/codex-quota.mjs";
 import { BILLING_PERIODS } from "../../../scripts/billing-periods.mjs";
 import { simulateRun, PRICES } from "./sim.mjs";
 import { DEFAULT_MAX_PCT_WHOLE } from "../../lib/stop.mjs";
@@ -188,7 +188,8 @@ test("dry run: Pro reading with no --plan fails; --plan picks the tier; unknown 
     assert.equal(b.status, 0, b.stderr);
     assert.match(b.stdout, new RegExp(`plan +ChatGPT Pro 20x · \\$${billed("ChatGPT Pro 20x")}/month`));
     assert.match(b.stdout, new RegExp(`stop +±10% over whole 20-task cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, or 3 h · ceiling 85%$`, "m"));
-    assert.match(b.stdout, /pacing +\d parallel · at most [\d.]+ h, \+[\d.]+ pp weekly, API \$[\d.]+/);
+    assert.match(b.stdout, /pacing +\d parallel · at most \+[\d.]+ pp weekly, API \$[\d.]+/);
+    assert.match(b.stdout, /^longest +\d+ h( \d+ min)?, 14 min of idle checks included$/m);
     const plus = cli(["run", "--arm", "B", "--plan", "plus", "--dry-run"], env);
     assert.match(plus.stdout, new RegExp(`stop +±10% over whole cycles \\(2\\+\\), at a weekly meter tick, or \\+${DEFAULT_MAX_PCT_WHOLE} pp of the weekly meter, or 2 h · ceiling 85% · 5h meter reported`));
     assert.match(cli(["run", "--arm", "A", "--plan", "pro-20x", "--dry-run", "--max-pct", "3", "--precision", "0.2"], env).stdout, /stop +±20% .* \+3 pp of the weekly meter/);
@@ -327,4 +328,38 @@ test("run fails after the first ping when --plan does not match plan_type", () =
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("README Values table: tasks at a time and longest times equal pacing() and the dry run for the default model", () => {
+  const md = fs.readFileSync(path.join(here, "..", "README.md"), "utf8");
+  const head = "| Plan | Tasks at a time, A | Longest time, A | Tasks at a time, B | Longest time, B | Longest time, A and B back to back |";
+  const lines = md.split("\n");
+  const at = lines.indexOf(head);
+  assert.ok(at >= 0, "no Values table with longest times");
+  const rows = [];
+  for (let i = at + 2; lines[i]?.startsWith("|"); i++) rows.push(lines[i].split("|").slice(1, -1).map((c) => c.trim()));
+  const ids = ["plus", "pro-10x", "pro-20x", "pro-500"];
+  assert.deepEqual(rows.map((r) => r[0]), ids.map((id) => planById(id).short));
+  assert.equal(idleCheckMin(), 14);
+  assert.match(md, /Longest times include the 14 min of idle checks of each run\./);
+  const home = tmpHome();
+  try {
+    for (const [i, id] of ids.entries()) {
+      const plan = planById(id);
+      const [a, b] = ["A", "B"].map((arm) => pacing({ arm, plan, model: DEFAULT_MODEL, prices: REAL_PRICES }));
+      const want = [plan.short, String(a.parallel), hm(longestMin(a)), String(b.parallel), hm(longestMin(b)), hm(longestMin(a) + longestMin(b))];
+      assert.deepEqual(rows[i], want, `${id}: README row differs from pacing(); update the Values table`);
+      for (const [arm, pace] of [["A", a], ["B", b]]) {
+        const r = cli(["run", "--arm", arm, "--plan", id, "--dry-run"], { CODEX_HOME: path.join(home, "codex-home") });
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, new RegExp(`^pacing +${pace.parallel} parallel · `, "m"), `${id} ${arm}`);
+        assert.match(r.stdout, new RegExp(`^longest +${hm(longestMin(pace))}, 14 min of idle checks included${id === "plus" ? " · a 5-hour pause adds up to 5 h" : ""}$`, "m"), `${id} ${arm}`);
+      }
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+  assert.equal(hm(125), "2 h 5 min");
+  assert.equal(hm(120), "2 h");
+  assert.equal(hm(45), "45 min");
 });

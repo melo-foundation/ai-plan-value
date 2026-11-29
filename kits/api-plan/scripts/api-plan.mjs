@@ -39,6 +39,7 @@ import { WORKLOAD_CYCLE, promptAt, WORKLOAD_VERSION, workloadHash, approxTokens 
 import { API_ARM_CYCLE, API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
+import { claimTag } from "../../lib/tags.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 export const KIT_VERSION = "1.1.0";
@@ -685,9 +686,9 @@ async function cmdRun(a) {
     return;
   }
 
+  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(RESULTS_DIR, `${t}.json`)], force: !!a.force, fail, log });
   if (!ctx.key) fail(`set ${ad.env} to the plan's API key`);
   if (!ctx.fee) fail(`--plan <name>; run: node kits/api-plan/scripts/api-plan.mjs plans --provider ${ad.id}`);
-  if (fs.existsSync(path.join(runDir, "run.json")) && !a.force) fail(`run ${tag} exists: pick another --tag`);
   fs.mkdirSync(runDir, { recursive: true });
 
   const run = {
@@ -1134,7 +1135,7 @@ run options
   --poll-every N      calls between meter reads (default 1)
   --idle-min N        idle check length (default 3; manual 2)
   --settle-min N      wait after the run (default 2; manual 5)
-  --force             reuse a tag
+  --force             delete a used tag's run and start it again
   --dry-run           print the request and plan; no calls
 `;
 

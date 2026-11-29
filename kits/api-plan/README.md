@@ -7,7 +7,7 @@ Run the smoke check first; it uses one short prompt and one follow-up call and g
     export ZAI_API_KEY=<your key>
     node kits/api-plan/scripts/api-plan.mjs smoke --provider glm --model glm-5.3
 
-Use your provider's `--provider`, key variable and `--model` from the table below. On a manual meter, type the dashboard value at each `used:` prompt (two). Open the link it prints and press Create. The report is `kits/api-plan/results/smoke-<provider>-<date>.json`. The smoke check makes API calls only and writes no work folder.
+Use your provider's `--provider`, key variable and `--model` from the table below. On a manual meter, type the dashboard value at each `used:` prompt (two). On a plan `kits/status.json` lists as untested it prints a link: open it and press Create. On a tested plan it prints `This plan is already tested; no need to send the report.` The report is `kits/api-plan/results/smoke-<provider>-<date>.json`. The smoke check makes API calls only and writes no work folder.
 
 Full measurement: one mixed-workload run (`run` without `--arm`, [2. Run](#2-run)), then send its result file. [Token weights](#token-weights) are optional and not part of it.
 
@@ -102,9 +102,9 @@ Model: <model id, or "default">
 1. Download https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz, extract it, and work in ai-plan-value-main.
 2. Read kits/README.md, pick the kit for my plan from its table, and read the page it links; for a harness tool page, also read kits/harness/README.md. Follow them exactly. Do not edit the kit's files.
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on the plan being measured, or that section rules you out, do not run any kit command that uses quota: give me each one to run in a separate terminal, and read the output I paste back.
-4. Run the smoke check for my plan; it uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
+4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full measurement" line defines it, after the reset-time check on that page. The runs take hours (the page gives the times): if your commands time out sooner, give me the commands to run instead. Then show me the result files and how to send them.
-6. If my plan uses Codex, also run `misses` and show me its report link.
+6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
@@ -155,7 +155,9 @@ A manual run asks before the run, after a 2-minute idle check, after every call 
 
 Press `Ctrl-C` once to stop after the current call and analyse up to that point; press it again to quit at once.
 
-Run file: `kits/api-plan/results/runs/<tag>/run.json`.
+Run file: `kits/api-plan/results/runs/<tag>/run.json`. Result: `kits/api-plan/results/<tag>.json`.
+
+If either exists, `run` stops with `run <tag> exists: pass --tag <free tag>`: pass the tag it names, or add `--force` to delete both and run the tag again.
 
 ## 3. Watch
 
@@ -239,7 +241,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | Message or flag | Do |
 |---|---|
 | `set <VAR>` | export the provider's key variable |
-| `smoke`: `partly` or `fails` | send the report as is |
+| `smoke`: `partly` or `fails` | send the report if it prints a link |
 | `rejected the key in $<VAR>` | use the plan's own key (Bailian `sk-sp-…`, MiMo `tp-…`, MiniMax Token Plan key) |
 | `no API price for <model>` | pass `--site-model <id>` from the list it prints, or `--price input,cached,output` |
 | `plan "…" is not a … plan`, `no plan "…"` | copy a name from the `plans` command |
@@ -249,7 +251,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `<window> at N%: +T pp would pass` | run after the window resets, or pass a smaller `--max-pct` |
 | `--target is gone`, `--usd-target is gone` | drop the option; use `--max-pct` or `--precision` |
 | `low_precision` | send the result as is; on a manual meter, for a tighter result rerun with `--every 1` if you passed a larger `--every` |
-| `run <tag> exists` | pick another `--tag` |
+| `run <tag> exists: pass --tag <free tag>` | pass the `--tag` it names, or `--force` to delete that run and start it again |
 | `meter_moved_idle`, `meter_jump` | close everything else using the plan; rerun with a new `--tag` |
 | `window_reset` (error) | rerun inside one window |
 | `window_unusable` | rerun with a larger `--max-pct` |
@@ -289,7 +291,7 @@ One set is the arms run one after another on one account (`--set <id>`, default 
 | `--poll-every` | calls between meter reads | 1 |
 | `--idle-min` | minutes | 3 (manual 2) |
 | `--settle-min` | minutes | 2 (manual 5) |
-| `--force` | reuse a tag | off |
+| `--force` | delete a used tag's run and start it again | off |
 | `--dry-run` | print the request only | off |
 
 ## Send your result

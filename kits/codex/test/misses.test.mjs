@@ -119,9 +119,30 @@ test("misses: scans a sessions folder without calls; kit runs and sessions witho
       assert.ok(!text.includes(bad), `report contains ${bad}`);
       if (![dir, os.homedir()].includes(bad)) assert.ok(!r.stdout.includes(bad), `output contains ${bad}`);
     }
-    assert.match(r.stdout, /template=cache-miss-share\.yml/);
-    assert.match(r.stdout, /low sample: 2 turns with follow-up calls, 100 needed/);
+    // low sample: what to do, no link
+    assert.match(r.stdout, /low sample: 2 turns with follow-up calls, 100 needed; use Codex for more agentic work, or pass a larger --days/);
+    assert.doesNotMatch(r.stdout, /issues\/new|Open this link|press Create/);
     assert.deepEqual(rep.flags, ["low_sample"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("misses: 100 turns with follow-up calls → the send link, no low-sample line", () => {
+  const dir = tmp();
+  try {
+    const scratch = path.join(dir, "scratch");
+    const sessions = path.join(dir, "sessions", "2026", "11", "29");
+    fs.mkdirSync(sessions, { recursive: true });
+    const calls = Array.from({ length: 100 }, (_, i) => [
+      { turn: `turn-${i}`, input: 10000, cached: 0 },
+      { turn: `turn-${i}`, input: 12000, cached: 9000 },
+    ]).flat();
+    fs.writeFileSync(path.join(sessions, `rollout-2026-11-29T10-00-00-${SID}.jsonl`), rollout({ calls }));
+    const r = spawnSync(process.execPath, [SCRIPT, "misses", "--sessions-dir", path.join(dir, "sessions")], { encoding: "utf8", env: { ...process.env, CODEX_QUOTA_SCRATCH: scratch, CODEX_HOME: path.join(dir, "nohome") }, timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /template=cache-miss-share\.yml/);
+    assert.doesNotMatch(r.stdout, /low sample/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

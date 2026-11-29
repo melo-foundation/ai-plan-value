@@ -28,7 +28,7 @@ function setup(name) {
   const meter = path.join(root, "meter.json");
   fs.writeFileSync(meter, JSON.stringify({ used: 41.37, n: 0 }));
   const scratch = path.join(root, "scratch");
-  const env = { HOME: root, PATH: `${path.join(root, "bin")}:${process.env.PATH}`, HARNESS_QUOTA_SCRATCH: scratch, FAKE_METER: meter, KIMI_CODE_HOME: path.join(root, "kimi-home"), MISTRAL_API_KEY: "", KIMI_CODE_API_KEY: "", CURSOR_API_KEY: "", META_API_KEY: "", HARNESS_QUOTA_PROC: path.join(root, "proc") };
+  const env = { HOME: root, PATH: `${path.join(root, "bin")}:${process.env.PATH}`, HARNESS_QUOTA_SCRATCH: scratch, FAKE_METER: meter, KIMI_CODE_HOME: path.join(root, "kimi-home"), MISTRAL_API_KEY: "", KIMI_CODE_API_KEY: "", CURSOR_API_KEY: "", META_API_KEY: "", HARNESS_QUOTA_PROC: path.join(root, "proc"), KIT_STATUS_PATH: path.join(root, "no-status.json") };
   const report = (id) => readJson(path.join(scratch, "results", `smoke-${id}-${today}.json`));
   return { root, meter, env, scratch, report };
 }

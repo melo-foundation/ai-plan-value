@@ -38,6 +38,7 @@ import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/si
 import { hhmm, nowIso, otherProcesses, parseArgs, redact, sleep, splitJsonStream, sq, whichBin } from "./lib/util.mjs";
 import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../../codex/workload/tasks.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
+import { claimTag } from "../../lib/tags.mjs";
 import { siteUsdPerPp, stuckMeter } from "./lib/stuck.mjs";
 
 /**
@@ -307,13 +308,13 @@ async function cmdRun(a) {
     return;
   }
 
+  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)], force: !!a.force, fail, log });
   const version = harnessVersion(ad, bin, a);
   if (!version) fail(ad.bin == null ? `${ad.name}: ${ad.install}` : `${bin} not found: ${ad.install}, or pass --bin <path>`);
   const procs = otherProcesses(ad.procMatch);
   if (procs.length && !a.force) fail(`close these first (or pass --force): ${procs.map((p) => `pid ${p.pid} (${p.cmd})`).join(", ")}`);
   const pre = ad.preflight({ bin, a });
   if (pre.length && !a.force) fail(pre.join("; "));
-  if (fs.existsSync(path.join(runDir, "manifest.json")) && !a.force) fail(`run ${tag} exists: pick another --tag`);
   fs.mkdirSync(workRoot, { recursive: true });
   if (spawnSync("git", ["-C", workRoot, "rev-parse"], { stdio: "ignore" }).status === 0) fail(`${workRoot} is inside a git repository`);
   fs.mkdirSync(logDir, { recursive: true });
@@ -978,7 +979,7 @@ run options
   --included-usd      the plan's included usage on the dashboard, $ (Cursor, required)
   --devin-api         start Devin sessions through the API (DEVIN_API_KEY, DEVIN_ORG_ID)
   --acu-usd           $ per ACU for the plan (Devin)
-  --force             start with other harness processes open or preflight warnings, or reuse a tag
+  --force             start with other harness processes open or preflight warnings, or delete a used tag's run and start it again
   --dry-run           print the commands; no calls
 
 smoke options

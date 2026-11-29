@@ -32,11 +32,14 @@ function setup({ auth = true } = {}) {
   const scratch = path.join(root, "scratch");
   const today = new Date().toISOString().slice(0, 10);
   const report = () => readJson(path.join(scratch, "results", `smoke-codex-${today}.json`));
-  return { root, home, scratch, report };
+  // every plan untested, so the issue link prints whatever kits/status.json says
+  const status = path.join(root, "status-untested.json");
+  fs.writeFileSync(status, JSON.stringify({ schema: "kit-status/1", kits: { codex: { adapters: { plus: { status: "untested" } } } } }));
+  return { root, home, scratch, report, status };
 }
 
 const smoke = (s, args, env = {}) =>
-  spawnSync(process.execPath, [SCRIPT, "smoke", "--force", ...args], { encoding: "utf8", timeout: 60000, env: { ...process.env, CODEX_HOME: s.home, CODEX_QUOTA_SCRATCH: s.scratch, FAKE_CODEX_LEAK: LEAK, ...env } });
+  spawnSync(process.execPath, [SCRIPT, "smoke", "--force", ...args], { encoding: "utf8", timeout: 60000, env: { ...process.env, CODEX_HOME: s.home, CODEX_QUOTA_SCRATCH: s.scratch, FAKE_CODEX_LEAK: LEAK, KIT_STATUS_PATH: s.status, ...env } });
 
 const STEPS = ["binary", "login", "prompt", "usage", "model", "meter", "meter-fields", "plan", "tool", "sandbox", "turn-calls", "turn-usage", "misses", "meter-moved"];
 const byId = (rep) => Object.fromEntries(rep.steps.map((x) => [x.id, x]));
@@ -214,6 +217,25 @@ test("smoke report: kitVersion always; kitCommit from git, from an ai-plan-value
       fs.writeFileSync(path.join(s.root, top, "kits", "lib", "smoke.mjs"), "");
       assert.equal(S.kitCommit(kit), want, top);
     }
+  } finally {
+    fs.rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("smoke link: only for a plan kits/status.json lists as untested; a tested plan gets the no-need line", () => {
+  const status = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "status.json"), "utf8"));
+  assert.equal(status.kits.codex.adapters.plus.status, "tested", "this test needs Plus listed as tested");
+  const s = setup();
+  try {
+    meterAt(s.home, 20.95);
+    const tested = smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_CODEX_TURNS: "1", KIT_STATUS_PATH: "" });
+    assert.equal(tested.status, 0, tested.stderr);
+    assert.match(tested.stdout, /\nThis plan is already tested; no need to send the report\.\n/);
+    assert.doesNotMatch(tested.stdout, /issues\/new|press Create|Open this link/);
+    meterAt(s.home, 20.95);
+    const untested = smoke(s, ["--codex", FAKE, "--plan", "plus"], { FAKE_CODEX_TURNS: "1" });
+    assert.doesNotMatch(untested.stdout, /already tested/);
+    assertIssueUrl(untested.stdout, s.report());
   } finally {
     fs.rmSync(s.root, { recursive: true, force: true });
   }

@@ -2512,7 +2512,8 @@ test("Every kit README carries one canonical copy-this-prompt block, byte-identi
     "If kits/status.json lists my plan as untested, show me the result and the issue link",
     "\"Full measurement\" line",
     "reset-time check",
-    "If my plan uses Codex, also run `misses`",
+    "If my plan uses Codex, also run `misses`; if it prints a link, show it to me.",
+    "Run the kit page's required setup check, then the smoke check",
     "Never print, log or store my keys.",
   ]) assert.ok(ref.includes(want), `prompt block lacks: ${want}`);
   assert.ok(!/a little longer/.test(ref), "prompt block says \"a little longer\" without saying than what");

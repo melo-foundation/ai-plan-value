@@ -33,6 +33,7 @@ import * as RF from "./rollout-fit.mjs";
 import { TASKS_A, taskB, WORKLOAD_VERSION, workloadHash, B_ROWS } from "../workload/tasks.mjs";
 import { PLANS, PLAN_IDS, DEFAULT_PLAN_ID, planById, planFee, resolvePlan } from "./plans.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
+import { claimTag } from "../../lib/tags.mjs";
 import { ARM_CYCLE, WEIGHT_ARMS, ARM_WORKLOAD_VERSION, armWorkloadHash, armPrompt, cacheFirst, cacheFresh } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
 import * as MS from "./misses.mjs";
@@ -192,7 +193,35 @@ export function pacing({ arm, plan, model, prices, parallel = null, maxHours = n
     const pp = Math.min(maxPct, rate * h);
     est = { hours: RF.round(h, 2), pp: RF.round(pp, 2), usd: RF.round(pp * usdPerPp, 2), ...(cfg.weights && win === "5h" ? { pp5h: RF.round(pp * FIVE_H_PER_WEEKLY, 2) } : {}) };
   }
-  return { usdPerPp, usdPerHour: usdPerHour * par, parallel: par, maxHours: hours, maxPct, est, ...(cfg.weights ? { stopWindow: win, armPoints: pts } : {}) };
+  // arms A and B: the hours cap, or the time the meter takes for MIN_STOP_STEPS steps when that is
+  // longer. The +maxPct cap is left out: it comes sooner only at the estimated rate, and a real run
+  // can spend more $ per pp than the site value and take longer to reach it.
+  const longestHours = cfg.weights ? null : ppPerHour ? Math.max(hours, Math.min(MIN_STOP_STEPS, maxPct) / (par * ppPerHour)) : hours;
+  return { usdPerPp, usdPerHour: usdPerHour * par, parallel: par, maxHours: hours, maxPct, est, ...(cfg.weights ? { stopWindow: win, armPoints: pts } : { longestHours }) };
+}
+
+export const DEFAULT_SETTLE_MIN = 2;
+export const DEFAULT_IDLE_MIN = 5;
+/** Minutes of one run's idle checks: ping, settle, ping, idle, ping, before and after the tasks (14 at the defaults). */
+export const idleCheckMin = (settleMin = DEFAULT_SETTLE_MIN, idleMin = DEFAULT_IDLE_MIN) => 2 * (settleMin + idleMin);
+
+/**
+ * Longest time of one arm-A or B run in minutes, rounded up to 5: pacing()'s longestHours (the
+ * --max-hours cap, or the estimated time to MIN_STOP_STEPS meter steps when that is longer) plus
+ * the idle checks. A 5h pause is not included. The README's Values table carries these numbers
+ * for the default model (a test compares them). A is longer than B where the hours cap decides
+ * (A 3 h, B 2 h); B is longer where the steps decide (Pro 500): one B stream spends fewer API $
+ * per hour than one A stream, so the meter takes longer to make its steps.
+ */
+export function longestMin(pace, idleMin = idleCheckMin()) {
+  return Math.ceil(((pace.longestHours ?? pace.maxHours) * 60 + idleMin) / 5) * 5;
+}
+
+/** 125 → "2 h 5 min"; 45 → "45 min"; 120 → "2 h". */
+export function hm(min) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return [h ? `${h} h` : "", m || !h ? `${m} min` : ""].filter(Boolean).join(" ");
 }
 
 /** Latest plan_type in a reading list, as resolvePlan takes it. */
@@ -559,8 +588,8 @@ async function cmdRun(a) {
   // ChatGPT's weekly meter reads whole percents: cap 10 unless --max-pct (or a decimal reading, below)
   const maxOpt = a["max-pct"] != null ? Number(a["max-pct"]) : null;
   let maxPct = maxOpt ?? DEFAULT_MAX_PCT_WHOLE;
-  const idleMin = Number(a["idle-min"] ?? 5);
-  const settleMin = Number(a["settle-min"] ?? 2);
+  const idleMin = Number(a["idle-min"] ?? DEFAULT_IDLE_MIN);
+  const settleMin = Number(a["settle-min"] ?? DEFAULT_SETTLE_MIN);
   const timeoutMs = Number(a["task-timeout-min"] ?? 25) * 60000;
   if (cfg.weights && maxOpt != null) fail(`--max-pct is for arms A and B: weight arms take --arm-points (default ${ARM_POINTS_5H} points of the 5h meter; ${ARM_POINTS_WEEKLY} of the weekly meter without one)`);
   if (!cfg.weights && a["arm-points"] != null) fail("--arm-points is for the weight arms (cache, input, output, reasoning): arms A and B take --max-pct");
@@ -626,8 +655,10 @@ async function cmdRun(a) {
   const paceLine = (p, fine) =>
     `plan       ${plan.name} · $${planFee(plan)}/month · ${p.usdPerPp ? `site $${p.usdPerPp.toFixed(2)}/weekly pp` : "no site value"}\n` +
     `stop       ${stopText(fine)}\n` +
-    `pacing     ${p.parallel} parallel${p.est ? ` · ${cfg.weights ? "about" : "at most"} ${p.est.hours} h, ${p.est.pp5h != null ? `+${p.est.pp5h} pp 5h ≈ ` : ""}+${p.est.pp} pp weekly, API $${p.est.usd}` : ""}` +
-    (cfg.weights ? `\nset        ${set}` : "");
+    `pacing     ${p.parallel} parallel${p.est ? ` · ${cfg.weights ? `about ${p.est.hours} h, ` : "at most "}${p.est.pp5h != null ? `+${p.est.pp5h} pp 5h ≈ ` : ""}+${p.est.pp} pp weekly, API $${p.est.usd}` : ""}` +
+    (cfg.weights
+      ? `\nset        ${set}`
+      : `\nlongest    ${hm(longestMin(p, idleCheckMin(settleMin, idleMin)))}, ${idleCheckMin(settleMin, idleMin)} min of idle checks included${fine ? " · a 5-hour pause adds up to 5 h" : ""}`);
 
   if (dry) {
     log(`dry run · arm ${arm} (${cfg.label}) · tag ${tag} · model ${model} · effort ${effort}`);
@@ -665,11 +696,11 @@ async function cmdRun(a) {
     return;
   }
 
+  claimTag({ tag, pathsOf: (t) => [path.join(RUNS_DIR, t), path.join(WORK_BASE, t), path.join(RESULTS_DIR, `${t}.json`)], force: !!a.force, fail, log });
   const v = codexVersion(bin);
   if (!v) fail(`codex not found (${bin})`);
   const procs = otherAgentProcesses();
   if (procs.length && !a.force) fail(`close these first (or pass --force): ${procs.map((p) => `${p.kind} pid ${p.pid}`).join(", ")}`);
-  if (fs.existsSync(path.join(runDir, "manifest.json")) && !a.force) fail(`run ${tag} exists: pick another --tag`);
   fs.mkdirSync(workRoot, { recursive: true });
   if (spawnSync("git", ["-C", workRoot, "rev-parse"], { stdio: "ignore" }).status === 0) fail(`${workRoot} is inside a git repository`);
   fs.mkdirSync(path.join(runDir, "logs"), { recursive: true });
@@ -1148,7 +1179,7 @@ async function cmdSmoke(a) {
 
   const report = Smoke.buildReport({ kit: "codex", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: "codex", toolVersion: v ? `codex-cli ${v}` : null, plan: planId, model, steps: S.steps, fields, critical: ["binary", "prompt"], clean });
   const file = Smoke.writeReport(RESULTS_DIR, report);
-  Smoke.printReport(report, file, log);
+  Smoke.printReport(report, file, log, { statusId: report.plan });
   if (report.result === "fails") process.exitCode = 1;
   return report;
 }
@@ -1217,8 +1248,12 @@ function cmdMisses(a) {
   log(`\nwrote ${file}`);
   if (!report.overall.turns) log("no Codex turns with turn ids in this period: nothing to send");
   else {
+    // a low-sample report is not sent: no link, only what to do
     const low = MS.lowSampleLine(report);
-    if (low) log(`\n${low}`);
+    if (low) {
+      log(`\n${low}`);
+      return report;
+    }
     const { url, attach } = MS.missesIssueUrl(report);
     log(attach ? `\nOpen this link and attach ${path.basename(file)} (too long to fill in):` : "\nSend the report: open this link and press Create.");
     log(url);
@@ -1711,7 +1746,7 @@ run options
   --settle-min        wait before the idle check, minutes (default 2)
   --task-timeout-min  per task (default 25)
   --codex             codex binary (default codex)
-  --force             start with other codex / pi processes running, or reuse a tag
+  --force             start with other codex / pi processes running, or delete a used tag's run and start it again
   --dry-run           print the commands; no calls
 
 analyse options

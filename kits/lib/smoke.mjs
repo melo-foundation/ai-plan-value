@@ -22,6 +22,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { SECRET_RES, redact as patternRedact } from "../harness/scripts/lib/util.mjs";
 
 export const SMOKE_SCHEMA = "kit-smoke/1";
@@ -286,8 +287,25 @@ export function issueUrl(r, { limit = URL_LIMIT } = {}) {
   return { url: `${REPO_URL}/issues/new?${base.join("&")}`, attach: true };
 }
 
-/** Summary lines, the report file and the issue link. */
-export function printReport(report, file, log = console.log) {
+/** kits/status.json, or KIT_STATUS_PATH (tests). */
+const STATUS_FILE = () => process.env.KIT_STATUS_PATH || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "status.json");
+export const ALREADY_TESTED = "This plan is already tested; no need to send the report.";
+
+/** True when kits/status.json lists kit / id as tested; false when it lists it untested, has no such entry, or cannot be read. */
+export function isTestedAdapter(kit, id, file = STATUS_FILE()) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")).kits?.[kit]?.adapters?.[id]?.status === "tested";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Summary lines, the report file and the issue link. The link is printed only when
+ * kits/status.json does not list the adapter (statusId: the Codex plan id, else the adapter) as
+ * tested; a tested one gets ALREADY_TESTED instead and url null.
+ */
+export function printReport(report, file, log = console.log, { statusId = report.adapter } = {}) {
   // the Codex kit's adapter is "codex": one name, not "codex · codex"
   const who = report.adapter && report.adapter !== report.kit ? `${report.kit} · ${report.adapter}` : report.kit;
   log(`\nsmoke · ${who}${report.plan ? ` · ${report.plan}` : ""}${report.model ? ` · ${report.model}` : ""} · ${report.result}`);
@@ -296,6 +314,10 @@ export function printReport(report, file, log = console.log) {
   if (report.fields.meter.length) log(`  meter fields  ${report.fields.meter.join(", ")}`);
   if (report.flags?.length) log(`  flags         ${report.flags.join(", ")}`);
   log(`\nwrote ${file}`);
+  if (statusId && isTestedAdapter(report.kit, statusId)) {
+    log(`\n${ALREADY_TESTED}`);
+    return { url: null, attach: false };
+  }
   const { url, attach } = issueUrl(report);
   log(attach ? `\nOpen this link and attach ${path.basename(file)} (too long to fill in):` : "\nSend the report: open this link and press Create.");
   log(url);
