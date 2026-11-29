@@ -43,8 +43,19 @@ Each refresh opens or updates GitHub issues:
 
 Requires Node.js 20 or newer; no npm dependencies.
 
-```bash
+Linux and macOS:
+
+```sh
 curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
+cd ai-plan-value-main
+node server.mjs
+```
+
+Windows (PowerShell):
+
+```powershell
+curl.exe -fsSLo site.tar.gz https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz
+tar -xzf site.tar.gz
 cd ai-plan-value-main
 node server.mjs
 ```

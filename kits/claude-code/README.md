@@ -13,8 +13,22 @@ Requirements: Claude Pro, Max, Ultra or Team; Claude Code ≥ 2.1.300; Node ≥ 
 
    Download the kit and run every command from the folder:
 
-       curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
-       cd ai-plan-value-main
+   Linux and macOS:
+
+   ```sh
+   curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
+   cd ai-plan-value-main
+   ```
+
+   Windows (PowerShell):
+
+   ```powershell
+   curl.exe -fsSLo kits.tar.gz https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz
+   tar -xzf kits.tar.gz
+   cd ai-plan-value-main
+   ```
+
+   Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip), extract it, and open a terminal in the `ai-plan-value-main` folder.
 
    Or paste this into an AI coding tool:
 

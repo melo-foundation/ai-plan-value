@@ -2,10 +2,22 @@
 
 Download the kits and run every command from the folder:
 
-    curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
-    cd ai-plan-value-main
+Linux and macOS:
 
-Windows: `curl.exe -fsSLo kits.tar.gz https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz`, then `tar -xzf kits.tar.gz` and `cd ai-plan-value-main`. Browser: [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip).
+```sh
+curl -fsSL https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz | tar -xz
+cd ai-plan-value-main
+```
+
+Windows (PowerShell):
+
+```powershell
+curl.exe -fsSLo kits.tar.gz https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.tar.gz
+tar -xzf kits.tar.gz
+cd ai-plan-value-main
+```
+
+Browser: download [main.zip](https://github.com/melo-foundation/ai-plan-value/archive/refs/heads/main.zip), extract it, and open a terminal in the `ai-plan-value-main` folder.
 
 Or paste this into an AI coding tool:
 

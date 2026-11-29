@@ -569,7 +569,8 @@ test("AA snapshot: committed snapshot exists, parses and is wired into the build
   if (fs.existsSync(AAS.RATE_PATH)) assert.ok(AAS.readRate(), "data/aa-api/rate.json does not parse");
   assert.ok(workflowYml.includes("data/aa-api/models-free.json.gz") && workflowYml.includes("data/aa-api/rate.json"), "deploy.yml does not commit the AA snapshot");
   const s = dataset.sources?.aaApi;
-  if (s?.ok && s.cached) assert.equal(s.fetchedAt, snap.fetchedAt, "combined.json was built from another snapshot");
+  // CI commits a newer snapshot after each scheduled fetch; a combined.json built from an older one is fine until the next rebuild.
+  if (s?.ok && s.cached) assert.ok(Date.parse(s.fetchedAt) <= Date.parse(snap.fetchedAt), "combined.json was built from a snapshot newer than the committed one");
 });
 
 test("Dead AA v2 data URL is gone", () => {
