@@ -1,8 +1,15 @@
 name: Cache miss share
-description: Send the report of the Codex kit's misses or api-check command (kits/codex/README.md)
-title: "[cache-miss-share] <plan> · <share> · <turns> turns"
+description: Send the report of a kit's misses command (kits/README.md#cache-misses) or the Codex kit's api-check
+title: "[cache-miss-share] <tool> · <plan> · <share> · <turns> turns"
 labels: ["cache-miss-share"]
 body:
+  - type: input
+    id: tool
+    attributes:
+      label: Tool
+      placeholder: codex
+    validations:
+      required: false
   - type: input
     id: plan
     attributes:
@@ -21,7 +28,7 @@ body:
     id: report
     attributes:
       label: Report
-      description: Paste the JSON or attach kits/codex/results/misses-<date>.json or api-check-<date>.json.
+      description: Paste the JSON or attach misses-<tool>-<date>.json, misses-<date>.json or api-check-<date>.json.
       render: json
     validations:
       required: true

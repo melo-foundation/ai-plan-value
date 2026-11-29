@@ -36,7 +36,7 @@ Model: <model id, or "default">
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on another subscription, run every kit command yourself. If you run on the plan being measured, run only the setup check, the smoke check and `start`, and use nothing else of that plan. If that section or `start` rules you out, give me each command that uses quota to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Standard instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
-6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
@@ -53,7 +53,7 @@ Model: <model id, or "default">
 3. Ask me which subscription you yourself run on, then read the kit page's "Where to run" section. If you run on another subscription, run every kit command yourself. If you run on the plan being measured, run only the setup check, the smoke check and `start`, and use nothing else of that plan. If that section or `start` rules you out, give me each command that uses quota to run in a separate terminal, and read the output I paste back.
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Full instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Full, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
-6. If my plan uses Codex, also run `misses`; if it prints a link, show it to me.
+6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
 Never print, log or store my keys.
 ```
 
@@ -95,6 +95,8 @@ Every kit stops at ±10% precision over whole task [cycles](#glossary), or at th
 
 Codex users: run `node kits/codex/scripts/codex-quota.mjs misses` (no quota) and send the [cache miss share](codex/README.md#cache-misses) of your own work once it counts 100 or more turns with follow-up calls.
 
+Any tool: `node kits/misses.mjs --tool all` (no quota). See [Cache misses](#cache-misses).
+
 Wanted: an OpenAI API key holder to run the [API billing check](codex/README.md#api-billing-check-needs-api-credit-about-030) (about $0.30 of API credit).
 
 Usage reading: automatic means the kit reads the meter itself; typed in means you read the plan's usage page when the kit asks and type the number.
@@ -102,6 +104,28 @@ Usage reading: automatic means the kit reads the meter itself; typed in means yo
 Published results: [data/quota-measurements/](../data/quota-measurements/).
 
 Send results by opening a [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue with the result file attached.
+
+## Cache misses
+
+Uses no quota. Run:
+
+    node kits/misses.mjs --tool all
+
+It reads the usage fields and turn ids of your own sessions from the last 30 days (`--days N`, or `--from 2026-11-01 --to 2026-11-30`), one report per tool. It leaves out every kit's own sessions.
+
+| `--tool` | Reads | Other folder or file |
+|---|---|---|
+| `codex` | `~/.codex/sessions/` | `--codex-sessions <folder>` |
+| `claude-code` | `~/.claude/projects/*/*.jsonl`, subagent transcripts included | `--claude-projects <folder>` |
+| `pi` | `~/.pi/agent/sessions/*/*.jsonl`, per provider | `--pi-sessions <folder>` |
+| `kimi` | `~/.kimi-code/sessions/*/*/agents/*/wire.jsonl` | `--kimi-home <folder>` |
+| `qwen` | `~/.qwen/projects/*/chats/*.jsonl` | `--qwen-home <folder>`, `--qwen-telemetry <file>` |
+| `gemini` | `~/.gemini/tmp/*/chats/session-*.json` | `--gemini-home <folder>`, `--gemini-telemetry <file>` |
+| `antigravity` | nothing: prints `skipped` | — |
+
+Each report gives, overall, per model and per week: the within-turn miss share, the follow-up cache-write share and re-written share of resent context (tools that write to the cache), the cached share of input tokens, the uncached, cache-read, cache-write and output shares of API $, and calls per turn.
+
+Send a tool's report only when it prints no `low sample` line, i.e. 100 or more turns with follow-up calls: open the link it prints and press Create. The reports are `kits/results/misses-<tool>-<date>.json` (`--out <file>`: all in one file). They hold counts, API $, shares and model and provider names only: no prompts, paths, session ids or turn ids.
 
 ## Glossary
 
