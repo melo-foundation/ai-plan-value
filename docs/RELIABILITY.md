@@ -75,7 +75,8 @@ Add-ons: integer % reading over Δ pp `0.41/Δ`; promo period 0.2; attribution i
 |---|---|
 | Claude Pro / Max / Ultra / Team | from the scenario range below, min 0.05 (0.1 when the sample mix is unrecorded); CursorBench 0.2 |
 | Google AI, SuperGrok, Kimi, MiniMax | 0.2 |
-| ChatGPT | 0.1 (exact 0.123): measured workload gap, below |
+| ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra | 0.1 (exact 0.073): fitted token weights, Own measurements |
+| Other ChatGPT rows | 0.1 (exact 0.123): widest measured miss share, Own measurements |
 | Cursor, GitHub Copilot, GLM | 0.05 |
 | API, Kilo Pass, Ollama credits | 0 |
 | Other | 0.1 |
@@ -127,6 +128,7 @@ clamped to 0.15–0.35; 0.2 with fewer than 2 groups
 | Id | Rows | Factor on subsidy | σ |
 |---|---|---|---|
 | sdkClient | Claude Pro / Max / Ultra / Team, T3 turn metric | ÷ 2.1 (range 1.8–2.9) | 0.2 |
+| cacheMiss | ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra; AA Coding Agent and T3 turn metrics | × 1.05–1.11 per row (range ×1 to ×1.37; GPT-6.1 Sol ×1 to ×1.57) | 0.123; GPT-6.1 Sol 0.175 |
 
 - Switch: `APPLY_SDK_CLIENT_MULTIPLIER` in `scripts/refresh-data.mjs`; constants `REL.SDK_CLIENT`; σ = ln(2.9 / 1.8) / 2.563 = 0.186.
 - Sources: [claude-code #97074](https://github.com/anthropics/claude-code/issues/97074) (1.8×, 2.0×, 2.4× via T3 Code, 2.83–2.97× via the Agent SDK, 1.6–1.7× from the T3 Code maintainer), [claude-code #111890](https://github.com/anthropics/claude-code/issues/111890) (1.86× over 8 runs).
@@ -135,37 +137,136 @@ clamped to 0.15–0.35; 0.2 with fewer than 2 groups
 
 ## Own measurements
 
-Files: `data/quota-measurements/*.json` (schema `ai-plan-value.quota-measurement/1`), public copies of the quota kit results. One file per workload.
+Files in `data/quota-measurements/`, public copies of the quota kit results:
 
-| Cell | Workload | Weekly limit used | $/pp (95% CI) | Subsidy (95% CI) | Cost metrics |
-|---|---|---|---|---|---|
-| ChatGPT Plus × GPT-6.2 Sol, all levels | agentic coding, 643 calls, 80% of input cached | 19 → 31% (12 pp) | 0.6609 (0.6165–0.7054) | 13.22× (12.33–14.11) | AA Coding Agent, CursorBench, T3 turn |
-| ChatGPT Plus × GPT-6.2 Sol, all levels | single long prompts, little caching | 31 → 39% (8 pp) | 0.4825 (0.4660–0.4989) | 9.65× (9.32–9.98) | AA Intelligence task, per 1M tokens (extrapolated) |
+| File | Schema | Holds |
+|---|---|---|
+| `chatgpt-plus-token-weights.json` | `ai-plan-value.quota-token-weights/1` | fitted token weights, $ per weekly point, token subsidy per cell |
+| `chatgpt-plus-cache-misses.json` | `ai-plan-value.quota-miss-shares/1` | miss share per run, meter weight of the misses |
+| `chatgpt-plus-<model>-agentic.json`, `-single-prompt.json` | `ai-plan-value.quota-measurement/1` | one run: tokens, API $, $/pp, measured subsidy, flags |
+| `chatgpt-plus-gpt-6-2-sol-compare.json` | `ai-plan-value.quota-comparison/1` | $/pp ratio of the agentic and single-prompt runs |
 
-- Run: 1 account, Codex CLI 0.172.0, GPT-6.2 Sol medium, 2026-11-27; API prices $2 input, $0.10 cached, $10 output per 1M tokens.
-- Subsidy = 100 × weekly $/pp × 4 weeks ÷ $20.
-- $/pp ratio agentic ÷ single: 1.37 (1.28–1.46), `chatgpt-plus-gpt-6-2-sol-compare.json`.
-- Grade: S4 (one account, own token logs + first-party meter), σ_S 0.2, no transfer step (no †), no upstream cap. The measured CI (σ 0.014–0.030) is inside σ_S.
-- Replaces: 9.712× = Priors (`priors-repo::chatgpt-plus::gpt-6-2-sol`, Priors medium, 2026-11-27). The 14.93× it is sometimes confused with is Fei2411's GPT-6.1 Sol Plus cell (2 accounts, 31 pp, 2026-11-09), which GPT-6.2 Sol inherited via M2 before Priors listed it. Build record: `entry.replaced { id, origin, subsidy, lines }`, `stats.reliability.ownMeasurements.cells[].previous` / `previousId`.
-- Kit reference: `kits/codex/prices.json` gives the Codex kit the replaced upstream value for this cell (`basis: "upstream"`), not our own measurement; the kit prints `measured ÷ upstream`.
+### Token subsidy
 
-Verdict (per file, `REL.ownMeasurementVerdict`):
+Meter model (ChatGPT Plus, Codex CLI 0.172.0, weekly window):
 
-| File verdict after false positives | Metrics the file sets | Step |
+```
+meter points per call = Σ_kind w_kind × API $_kind ÷ $ per point
+subsidy = 100 × $ per point × 4 weeks ÷ $20
+```
+
+| Weight (uncached input = 1) | Estimate | 95% CI |
+|---|---|---|
+| Cached input | 1.00 | 0.87–1.14 |
+| Visible output | 0.99 | 0.86–1.14 |
+| Reasoning (not identified: 38% of its run's API $) | 0.98 | 0.74–1.31 |
+| Input re-sent within a turn and reported uncached | 0.00 | 0–0.033 |
+| A session's first call missing the shared prefix | 0.99 | 0.93–1.07 |
+
+- Fit: four single-kind runs (cached input, uncached input, output, reasoning), GPT-6.2 Sol, one set, `status: "provisional"`, 2026-11-28.
+- Check: the single-prompt run, predicted ÷ measured meter use 0.999 (0.942–1.060).
+
+| Cell | $ per weekly point (95% CI) | Token subsidy (95% CI) | From |
+|---|---|---|---|
+| ChatGPT Plus × GPT-6.2 Sol, all levels | 0.4795 (0.4278–0.5375) | 9.59× (8.56–10.75) | the four single-kind runs |
+| ChatGPT Plus × GPT-6.1 Sol, all levels | 0.4765 (0.4650–0.4905) | 9.53× (9.30–9.81) | its agentic run, re-sent input fitted as its own kind |
+| ChatGPT Plus × GPT-6.2 Astra, all levels | 0.3735 (0.3708–0.3802) | 7.47× (7.42–7.60) | its agentic run, re-sent input fitted as its own kind |
+
+- The token subsidy sets `subsidyMultiple` and `subsidyByMode` for AA Intelligence task, CursorBench and per 1M tokens.
+- σ_W on these rows, every metric: widest 95% interval of an identified weight as a ln half-width ÷ 1.96, min 0.05. ln(1.145 ÷ 0.866) ÷ 2 ÷ 1.96 = 0.073 (`REL.tokenWeightSigma`, `stats.reliability.ownMeasurements.tokenWeights`).
+- Grade: S4 (one account, own token logs + first-party meter), σ_S 0.2, no transfer step (no †), no upstream cap.
+- API prices per 1M tokens: GPT-6.2 Sol and GPT-6.1 Sol $2 input, $0.10 cached, $10 output; GPT-6.2 Astra $8, $0.40, $40.
+
+### Re-sent input (miss share)
+
+Miss tokens of a follow-up call in a turn = min(its input, the previous call's input) − cached, at most its uncached input. m = miss API $ ÷ run API $.
+
+| Run | Model | Date | Calls | Cached share of input tokens | m | Miss ÷ uncached-input $ | Measured subsidy (95% CI) | × (1 − m) |
+|---|---|---|---|---|---|---|---|---|
+| plus-A1 | GPT-6.2 Sol | 2026-11-27 | 643 | 80% | 0.270 | 0.476 | 13.22× (12.33–14.11) | 9.65× |
+| plus-sol61-A1 | GPT-6.1 Sol | 2026-11-28 | 610 | 86% | 0.117 | 0.289 | 10.69× (10.43–10.96) | 9.45× |
+| plus-astra62-A1 | GPT-6.2 Astra | 2026-11-28 | 132 | 85% | 0.067 | 0.129 | 8.14× (7.93–8.36) | 7.60× |
+| plus-B1 (single prompts) | GPT-6.2 Sol | 2026-11-27 | 32 | 23% | 0 | 0 | 9.65× (9.32–9.98) | 9.65× |
+
+- The three agentic runs use the same 20 tasks.
+- API billing of these tokens: unconfirmed (`apiBilling: "unconfirmed"`). The run logs report them as uncached.
+
+Agent and turn metrics on the three cells (`REL.cacheMissFactor`):
+
+```
+u       = uncached-input share of the cost's API $
+          AA Coding Agent: the config's mean inputTokens − cacheTokens, cacheTokens, outputTokens at AA prices
+          T3 turn: fresh, cached, output tokens per turn at AA prices
+          no token counts (estimated agent cost): median u over ChatGPT rows, agent 0.287, turn 0.206
+top     = max(1 ÷ (1 − largest m in shares[]), shown upstream subsidy ÷ token subsidy)
+share   = u × 0.476            (0.476 = largest miss ÷ uncached-input $ of the three runs)
+factor  = 1 ÷ √(1 − share);  √top when that is not inside 1…top
+subsidyByMode[metric] = token subsidy × factor
+range   = token subsidy × 1 … token subsidy × top
+σ_X     = ln(top) ÷ (2 × 1.2816), added to rel.x[metric]
+rel.d[metric] = ln(factor) − ln(top) ÷ 2      (ln shift of the cost range's centre from the point)
+page    = real cost × e^(d ± 1.2816 σ)
+```
+
+- `shares[]` in `chatgpt-plus-cache-misses.json`: one `{ tag, source, model, date, missShare }` per measured agentic Codex run. Append a run's entry to move `top`.
+- Typical miss share in real use: unknown.
+- Values on 2026-11-29: top 1.369 (m 0.270), σ_X 0.123; u 0.19–0.39, share 0.09–0.18, factor 1.05–1.11. GPT-6.2 Sol medium: agent 9.59× × 1.076 = 10.32×, range 9.59–13.13×; turn 10.13×.
+- AA Codex configs report 89–97% of input tokens cached; T3 Codex turns 94–99%.
+- Other ChatGPT rows (Pro plans, other models): no factor. σ_W = max(0.05, −ln(1 − largest m) ÷ (2 × 1.2816)) = 0.315 ÷ 2.563 = 0.123 on every metric (`stats.reliability.ownMeasurements.chatgptMixSigma`).
+- Data: `entry.cacheMiss[metric] { f, lo, hi, top, source, share, uncached, fallback }`, `entry.rel.x[metric]`, `entry.rel.d[metric]`, `stats.reliability.ownMeasurements.cacheMiss { runs, shares, lo, hi, shareOfUncachedHi, apiBilling, fallbackUncached, rows }`, `entry.codingAgent.tokens { uncached, cached, output }`.
+
+Upstream measurement of the same cell (`entry.replaced`):
+
+| Condition | Sources | Agent and turn range |
+|---|---|---|
+| direct (no transfer step) and more than ×1.3 from the token subsidy | its own line under ours, `replaced.shown: true` | `top` = its subsidy ÷ token subsidy when above the runs' |
+| otherwise | not shown | runs' `top` |
+
+- GPT-6.1 Sol: Fei2411 14.93× (2 accounts, 31 pp, 2026-11-09, workload not stated) is shown; top 14.93 ÷ 9.53 = 1.567, σ_X 0.175, agent and turn range 9.53–14.93×. Task, CursorBench and per 1M tokens: 9.53×.
+- GPT-6.2 Sol (Priors 9.712×) and GPT-6.2 Astra (Priors 7.656×): not shown.
+
+### Sibling plans (ChatGPT Pro)
+
+Rows: same family and model as a measured cell, a direct upstream value that is a whole multiple (ratio ≥ 2) of the measured plan's upstream value. On 2026-11-29: ChatGPT Pro 10x / 20x / 500 × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra, ratio 2 (29.87 ÷ 14.93, 19.42 ÷ 9.71, 15.31 ÷ 7.66).
+
+```
+subsidyMultiple = ratio × the measured plan's token subsidy
+agent, turn     = the measured plan's miss step: same u, factor, range and σ_X
+```
+
+| Upstream value on the sibling plan | Sources | Chain | σ_S |
+|---|---|---|---|
+| more than ×1.3 from ratio × ours | its own line, `replaced.shown: true`; tops the agent and turn range | S4 + P1, marked † | √(0.2² + 0.25²) = 0.32 |
+| within ×1.3, graded tighter than 0.32 | not shown, `planRatio.confirmedBy` | the upstream chain | the upstream grade |
+| within ×1.3, otherwise | not shown | S4 + P1, marked † | 0.32 |
+
+| Model | Pro subsidy | Upstream on Pro | Shown | Agent and turn range |
+|---|---|---|---|---|
+| GPT-6.2 Sol | 19.18× | Priors 19.42× | no | 19.18–26.27× |
+| GPT-6.1 Sol | 19.06× | Priors 29.87× (2026-11-09) | yes | 19.06–29.87× |
+| GPT-6.2 Astra | 14.94× | Priors 15.31× | no | 14.94–20.46× |
+
+- σ_W: 0.073, as on the measured cells.
+- Data: `entry.planRatio { from, ratio, confirmedBy }`, `entry.replaced`, `stats.reliability.ownMeasurements.planRatios[] { cell, from, ratio, subsidy, previous, previousId, shown, confirmed }`.
+- Pro rows of other models: unchanged.
+
+### Build
+
+- A cell in `chatgpt-plus-token-weights.json` `cells[]` sets every metric of its plan × model rows. A cell with result files only: the file with `appliesTo.default` sets `subsidyMultiple`; each file sets `subsidyByMode[metric]` for its `appliesTo.modes`.
+- Row id prefix `own-measurement::`. The page uses `subsidyByMode[metric]` for real cost, sort and ranges.
+- Replaced: GPT-6.2 Sol 9.712× (Priors medium, 2026-11-27); GPT-6.1 Sol 14.93× (Fei2411, 2 accounts, 31 pp, 2026-11-09); GPT-6.2 Astra 7.656× (Priors medium, 2026-11-27). Build record: `entry.replaced { id, origin, subsidy, lines }`, `stats.reliability.ownMeasurements.cells[].previous` / `previousId`.
+- Kit reference: `kits/codex/prices.json` gives the Codex kit the replaced upstream value for each cell; the kit prints `measured ÷ upstream`. Regenerate: `node kits/codex/scripts/codex-quota.mjs prices --site public/data/combined.json`.
+- To add a run: append its miss share to `shares[]`; commit the kit's result as a new file with `plan`, `siteModelId`, `accounts`, `meter.ppConsumed`, `subsidy { est, ci95 }`, `appliesTo { modes, default }`; add its row to `runs[]` of the miss-share file and its cell to `cells[]` of the token-weights file. Strip account and session ids, paths, timestamps and prompts.
+
+Verdict (per result file, `REL.ownMeasurementVerdict`):
+
+| File verdict after false positives | Metrics | Step |
 |---|---|---|
 | `contaminated` | its `appliesTo.modes` (the default file: modes no file names) | attribution, σ 0.15, in `rel.x[metric]` |
 | `check`, `clean` | — | none |
 
 - False positives: `falsePositives: [{ code, reason }]` in the measurement file drops every flag with that code before the verdict is recomputed (worst remaining severity: error → contaminated, warning → check, else clean). An entry without a `reason` is ignored.
 - Data: `entry.ownMeasurement[].verdict`, `entry.ownMeasurement[].falsePositives`, `stats.reliability.ownMeasurements.cells[].contaminatedModes`.
-
-Token mix (W1) from the two workloads:
-
-- ChatGPT σ_W = max(0.05, |ln(S_agentic ÷ S_single)| ÷ (2 × 1.2816)): the measured gap is taken as an 80% range. 13.22 ÷ 9.65 = 1.37, ln 1.37 = 0.315 → σ_W 0.123 on every ChatGPT row and metric. Data: `stats.reliability.ownMeasurements.chatgptMixSigma`.
-- Per 1M tokens (3:1 input:output, no cache) lies outside both workloads: 37.5% input, 62.5% output in API $, against 57% / 1% / 42% (uncached / cached / output) for single prompts. Extrapolation step σ_E = ln-gap × (distance from the single-prompt mix ÷ distance between the two workload mixes) ÷ 1.2816, distances in API-$-share space. On 2026-11-27: 0.315 × 0.280 ÷ 0.150 ÷ 1.2816 = 0.457. σ_W(tokens) = √(0.123² + 0.457²) = 0.474. Data: `rel.w.tokens`, `stats.reliability.ownMeasurements.cells[].extrapolation`.
-- Not applied: ChatGPT Pro plans, other GPT models.
-- Build: the file with `appliesTo.default` sets `subsidyMultiple`; each file sets `subsidyByMode[metric]` for its `appliesTo.modes`. Row id prefix `own-measurement::`. The page uses `subsidyByMode[metric]` for real cost, sort and ranges.
-- To add a cell: commit the kit's result as a new file with `plan`, `siteModelId`, `accounts`, `meter.ppConsumed`, `subsidy { est, ci95 }`, `appliesTo { modes, default }`. Strip account and session ids, paths, timestamps and prompts.
 
 ## Consistency checks
 
@@ -181,14 +282,13 @@ Results: `stats.reliability.consistency`.
 
 Failed T-quad and T-pool checks change no range and show nothing on the site. Each build lists them in the log line `Disagreements worth measuring` and in `stats.reliability.consistency` (`verdict: "fail"`, `flagged` = the least certain cell). To clear one, measure the flagged cell.
 
-As of 2026-11-28:
+As of 2026-11-29:
 
 | Check | Gap | Measure next |
 |---|---|---|
 | Claude Opus 5 / Opus 5.5, Pro vs Max | ×2.07 | Claude Max, Opus 5 |
 | Claude Opus 5 / Opus 5.5, Pro vs Ultra | ×1.78 | Claude Ultra, Opus 5 |
 | Claude Opus 5 vs Opus 5.5, same pool on Pro | ×1.55 | Claude Pro, Opus 5 |
-| ChatGPT GPT-6.2 Sol / GPT-6 Astra, Plus vs Pro 20x | ×1.63 | ChatGPT Pro 20x, GPT-6 Astra |
 | Google Gemini 3.8 Flash vs Gemini 4 Neon, same pool on Pro | ×1.49 | Google AI Pro, Gemini 3.8 Flash |
 
 ## Calibration
@@ -271,7 +371,7 @@ Credits and products a plan bundles outside its quota (API credits, cloud credit
 - Intelligence Index, cost per task, the six capability indices, token prices and output speed, per model and reasoning level: [Artificial Analysis](https://artificialanalysis.ai/) free API (`/api/v2/language/models/free`). Status in `sources.aaApi`, provenance per row in `entry.aaSource` (`api`, `fei`, `priors`, `scrape`, `estimate`), counts in `stats.aaApi`.
 - Key: repo secret `AA_API_KEY` in CI. Local build: `AA_API_KEY="$(cat ~/.config/ai-plan-value/aa-api-key)" node scripts/refresh-data.mjs`.
 - Levels the API does not list: Fei2411 benchmark configurations or Priors, newest observation first, then the artificialanalysis.ai/models page.
-- Per-test scores (HLE, Terminal-Bench, FrontierCode and the rest) and subscription subsidies: Priors and Fei2411. ChatGPT Plus × GPT-6.2 Sol: own measurement (Own measurements).
+- Per-test scores (HLE, Terminal-Bench, FrontierCode and the rest) and subscription subsidies: Priors and Fei2411. ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra: own measurement (Own measurements).
 - Coding Agent Index: the artificialanalysis.ai/agents/coding-agents page (the free API tier returns 403).
 - Snapshot: `data/aa-api/models-free.json.gz`, rate-limit state in `data/aa-api/rate.json`. Builds fetch live on the 6-hourly schedule, when the snapshot is older than 6 h, or with `--refresh-aa`; CI commits the new snapshot. `--no-aa-fetch` never fetches. Limit: 100 requests per 24 h; one fetch costs 4.
 - Key missing, rate-limited or API down: the build uses the snapshot (`sources.aaApi.cached`, `ageHours`, `error`). No snapshot: the fallbacks above. Snapshot older than 48 h or missing: the data alert lists the source; once `rate.json` `resetAt` has passed, run `AA_API_KEY="$(cat ~/.config/ai-plan-value/aa-api-key)" node scripts/refresh-data.mjs --refresh-aa` and commit `data/aa-api/`.
@@ -347,7 +447,7 @@ The bar chart and the table both show rows at or above the Min confidence settin
 - `entry.rel`: `level`, `sigma`, `lo`, `hi` (AA task cost, Intelligence Index, Shared); `s`; `w` and `c` per cost metric; `x` per cost metric (metric-only subsidy steps); `score { ii, agent }`; `cap`; `chain`; `flags`; `sd` (subsidy derived); `ce` (metrics with an estimated cost); `cl` (cost source labels).
 - `entry.quotaMix[metric]`: `{ f, lo, hi }` on corrected Claude rows.
 - `entry.clientFactor[metric]`: `{ f, lo, hi, k }`; the page multiplies the subsidy by `f`.
-- `entry.subsidyByMode[metric]`: measured subsidy per cost metric on own-measurement rows; the page uses it instead of `subsidyMultiple`. `entry.ownMeasurement`: `[{ file, workload, modes, subsidy, ci95, pp }]`. `stats.reliability.ownMeasurements`: files read, cells applied.
+- `entry.subsidyByMode[metric]`: measured subsidy per cost metric on own-measurement rows; the page uses it instead of `subsidyMultiple`. `entry.cacheMiss[metric]`: `{ f, lo, hi, top, source, share, uncached, fallback }` on agent and turn; `entry.rel.d[metric]`: ln shift of the range centre. `entry.ownMeasurement`: `[{ file, workload, modes, subsidy, ci95, pp }]`. `stats.reliability.ownMeasurements`: files read, cells applied.
 - Subscription rows: `priceUsdMonthly`; `priceUsdYearly` (annual fee ÷ 12, or null); `billingYearly` (`official`, `none`, `unknown`, `variant`); `billingOnly: "yearly"` on annual-variant rows; `hideYearly` on their monthly twins; `rel.y` (0.03) on rows with an official annual price.
 - Subscription rows: `includedCredits` (`[{ kind, usdPerMonth, text, url, checked }]`); `includedCreditsStatus` (`listed`, `none`, `unknown`).
 - `stats.includedCredits`: row counts per status, `unmatched` plans, `subsidyUnchanged`.

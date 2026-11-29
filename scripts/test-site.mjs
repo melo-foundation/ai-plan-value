@@ -1942,7 +1942,7 @@ function loadApp(search = "", { phone = false, data = null } = {}) {
   const ctx = vm.createContext(g);
   vm.runInContext(appJs.replace(/\bimport\.meta\.url\b/g, JSON.stringify("http://localhost/app.js?v=test")), ctx, { filename: "public/app.js" });
   const api = vm.runInContext(
-    "({ state, render, renderMeta, subsidySources, getAllEntriesResolved, getFilteredRows, chartBars, relTooltip, plainSource, renderProvenance, fmtUsd, syncUrlFromState, pairedBench, pairedCost, COST_MODES, BENCHMARKS, LEVELS, LEVEL_LABEL, LEVEL_GLYPH, LEVEL_RANK, TABLE_PAGE })",
+    "({ state, render, renderMeta, subsidySources, realCostText, getAllEntriesResolved, getFilteredRows, chartBars, relTooltip, plainSource, renderProvenance, fmtUsd, syncUrlFromState, pairedBench, pairedCost, COST_MODES, BENCHMARKS, LEVELS, LEVEL_LABEL, LEVEL_GLYPH, LEVEL_RANK, TABLE_PAGE })",
     ctx
   );
   const app = { ...api, $: document.getElementById, document, location, localStorage: g.localStorage, created, keydown: (props) => (docListeners.keydown || []).forEach((f) => f({ repeat: false, ...props })) };
@@ -2811,70 +2811,193 @@ test("Fable 5.2 on Claude Max / Ultra does not reuse the Fable 5.1 multiplier", 
   }
 });
 
-// Own quota measurement: ChatGPT Plus × GPT-6.2 Sol (data/quota-measurements, docs/RELIABILITY.md)
+// Own quota measurements: ChatGPT Plus (data/quota-measurements, docs/RELIABILITY.md)
 const MEAS_DIR = path.join(ROOT, "data", "quota-measurements");
 // Expected values come from the measurement files themselves (re-analysing a run changes them).
-const OWN_FILES = fs
+const MEAS_ALL = fs
   .readdirSync(MEAS_DIR)
   .filter((f) => f.endsWith(".json"))
-  .map((f) => ({ ...JSON.parse(fs.readFileSync(path.join(MEAS_DIR, f), "utf8")), file: f }))
-  .filter((m) => m.schema === "ai-plan-value.quota-measurement/1" && m.plan === "ChatGPT Plus" && m.siteModelId === "gpt-6-2-sol");
-const OWN_DEFAULT = OWN_FILES.find((m) => m.appliesTo?.default) || OWN_FILES[0];
-const ownFileFor = (mode) => OWN_FILES.find((m) => m.appliesTo?.modes?.includes(mode)) || OWN_DEFAULT;
-const OWN_SINGLE = OWN_FILES.find((m) => m.workload === "single long prompts");
-const OWN_AGENTIC = OWN_FILES.find((m) => m.workload === "agentic coding");
-const OWN_TASK = REL.r4(ownFileFor("task").subsidy.est);
-const OWN_AGENT = REL.r4(OWN_DEFAULT.subsidy.est);
+  .map((f) => ({ ...JSON.parse(fs.readFileSync(path.join(MEAS_DIR, f), "utf8")), file: f }));
+const OWN_RESULTS = MEAS_ALL.filter((m) => m.schema === "ai-plan-value.quota-measurement/1" && m.plan === "ChatGPT Plus");
+const OWN_TOKEN = MEAS_ALL.find((m) => m.schema === "ai-plan-value.quota-token-weights/1");
+const OWN_MISS = MEAS_ALL.find((m) => m.schema === "ai-plan-value.quota-miss-shares/1");
+const OWN_MODES = ["task", "agent", "cursor", "turn", "tokens"];
+const MISS_MODES = ["agent", "turn"];
 const fmtX = (v) => `${v.toFixed(v >= 10 ? 1 : 2)}×`;
-const OWN_PP = OWN_FILES.reduce((a, m) => a + (m.meter?.ppConsumed || 0), 0);
-const plusSol62 = entries.filter((e) => e.plan === "ChatGPT Plus" && e.baseModelId === "gpt-6-2-sol");
+const OWN_CELLS = (OWN_TOKEN?.cells || []).map((c) => {
+  const files = OWN_RESULTS.filter((m) => m.siteModelId === c.siteModelId);
+  return { ...c, files, rows: entries.filter((e) => e.plan === c.plan && e.baseModelId === c.siteModelId), pp: files.reduce((a, m) => a + (m.meter?.ppConsumed || 0), 0) };
+});
+const ownRows = OWN_CELLS.flatMap((c) => c.rows);
+const ownCellOf = (e) => OWN_CELLS.find((c) => c.plan === e.plan && c.siteModelId === e.baseModelId);
+const ownFileFor = (cell, mode) => cell.files.find((m) => m.appliesTo?.modes?.includes(mode)) || cell.files.find((m) => m.appliesTo?.default) || cell.files[0];
+const MISS_SUM = REL.missSummary(OWN_MISS);
+const MISS_TOKENS = {
+  agent: (e) => (e.codingAgent?.estimate ? null : e.codingAgent?.tokens || null),
+  turn: (e) => (e.t3Turn?.perTurn ? { uncached: e.t3Turn.perTurn.fresh, cached: e.t3Turn.perTurn.cached, output: e.t3Turn.perTurn.output } : null),
+};
+const missFallback = (m) => {
+  const us = entries.filter((e) => /^ChatGPT\b/.test(e.plan) && e.billing === "subscription").map((e) => REL.uncachedUsdShare(MISS_TOKENS[m](e), e.aaPricing)).filter((u) => u > 0).sort((a, b) => a - b);
+  return REL.r4(us[Math.floor((us.length - 1) / 2)]);
+};
+const MISS_FALLBACK = Object.fromEntries(MISS_MODES.map((m) => [m, missFallback(m)]));
+/** Expected miss factor of a row in a metric, from the row's own tokens and the miss-share file. */
+const missFactorOf = (e, m) => {
+  if (!MISS_MODES.includes(m) || !(API_OF[m](e) > 0)) return null;
+  return REL.cacheMissFactor(REL.uncachedUsdShare(MISS_TOKENS[m](e), e.aaPricing) ?? MISS_FALLBACK[m], MISS_SUM.phiHi, missTopOf(e).ratio);
+};
+/** Top of a row's agent / turn range ÷ its token subsidy: the largest measured share, or a shown upstream value above it. */
+const missTopOf = (e) => {
+  const runs = 1 / (1 - MISS_SUM.hi);
+  const up = e.replaced?.shown ? e.replaced.subsidy / REL.r4(ownCellOf(e).subsidy.est) : 0;
+  return up > runs ? { ratio: up, top: "upstream" } : { ratio: runs, top: "runs" };
+};
+const UPSTREAM_NAME = { fei2411: "Fei2411", "priors-repo": "Priors" };
+const upstreamLine = (e) => `${UPSTREAM_NAME[e.replaced.origin]} measured ${fmtX(e.replaced.subsidy)} (${e.replaced.lines[0]}) and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`;
+const ownSubsidyOf = (e, m) => REL.r4(ownCellOf(e).subsidy.est) * (missFactorOf(e, m)?.f ?? 1);
 
-test("Own measurement: files assign task and tokens to single prompts, agent / cursor / turn to agentic coding", () => {
-  assert.ok(OWN_SINGLE && OWN_AGENTIC, `workloads: ${OWN_FILES.map((m) => m.workload)}`);
-  assert.deepEqual([...OWN_SINGLE.appliesTo.modes].sort(), ["task", "tokens"]);
-  assert.deepEqual([...OWN_AGENTIC.appliesTo.modes].sort(), ["agent", "cursor", "turn"]);
-  assert.equal(OWN_AGENTIC.appliesTo.default, true);
+test("Own measurement files: token weights, miss shares and one result file per agentic run", () => {
+  assert.ok(OWN_TOKEN && OWN_MISS, "token-weights or miss-share file missing");
+  assert.equal(OWN_TOKEN.status, "provisional");
+  assert.equal(OWN_TOKEN.sets, 1);
+  assert.deepEqual(OWN_CELLS.map((c) => c.siteModelId).sort(), ["gpt-6-1-sol", "gpt-6-2-astra", "gpt-6-2-sol"]);
+  for (const [k, w] of Object.entries(OWN_TOKEN.weights)) {
+    if (w.reference) continue;
+    assert.ok(w.ci95[0] < 1 && 1 < w.ci95[1], `weight ${k} ${w.est} (${w.ci95}) excludes the API price`);
+  }
+  const fee = OWN_TOKEN.planPriceUsd;
+  const month = OWN_TOKEN.subsidy.monthFactor;
+  for (const c of OWN_CELLS) {
+    assert.ok(near(c.subsidy.est, (100 * c.usdPerPp.est * month) / fee, 1e-5), `${c.siteModelId} token subsidy ${c.subsidy.est}`);
+    assert.ok(c.subsidy.ci95[0] < c.subsidy.est && c.subsidy.est < c.subsidy.ci95[1], `${c.siteModelId} CI`);
+    assert.ok(c.files.length >= 1 && c.rows.length >= 3, `${c.siteModelId}: ${c.files.length} files, ${c.rows.length} rows`);
+  }
+  assert.ok(near(OWN_CELLS.find((c) => c.siteModelId === "gpt-6-2-sol").usdPerPp.est, OWN_TOKEN.usdPerPp.est, 1e-9), "GPT-6.2 Sol cell is not the fitted scale");
+  const agentic = OWN_MISS.runs.filter((r) => r.workload === "agentic coding");
+  assert.equal(agentic.length, 3);
+  assert.equal(MISS_SUM.runs, agentic.length);
+  // shares[]: the list new measured shares are appended to; today the three agentic runs.
+  assert.deepEqual(OWN_MISS.shares.map((x) => x.missShare).sort(), agentic.map((r) => r.missShare).sort());
+  for (const x of OWN_MISS.shares) for (const k of ["tag", "source", "model", "date", "missShare"]) assert.ok(x[k] != null, `shares[] entry lacks ${k}`);
+  assert.deepEqual(MISS_SUM.shares, OWN_MISS.shares.map((x) => x.missShare).sort((a, b) => a - b));
+  assert.equal(REL.missSummary({ ...OWN_MISS, shares: [...OWN_MISS.shares, { missShare: 0.4 }] }).hi, 0.4, "an appended share must move the range");
+  for (const r of OWN_MISS.runs) {
+    assert.ok(near(r.missShare, r.missUsd / r.apiUsd, 1e-5), `${r.tag} miss share ${r.missShare}`);
+    assert.ok(near(r.subsidy.withoutMisses, r.subsidy.measured * (1 - r.missShare), 1e-5), `${r.tag} subsidy without misses`);
+    assert.ok(r.missUsd <= r.uncachedInputUsd, `${r.tag} misses exceed uncached input`);
+    assert.match(r.date, /^\d{4}-\d{2}-\d{2}$/);
+    const f = OWN_RESULTS.find((m) => m.tag === r.tag);
+    assert.ok(f, `${r.tag}: no public result file`);
+    assert.equal(f.siteModelId, r.siteModelId);
+    assert.equal(f.date, r.date);
+    assert.ok(near(f.subsidy.est, r.subsidy.measured, 1e-6) && near(f.apiUsd.total, r.apiUsd, 1e-6), `${r.tag}: result file and miss file disagree`);
+    // Without the misses every run lands on its model's token subsidy.
+    const cell = OWN_CELLS.find((c) => c.siteModelId === r.siteModelId);
+    assert.ok(Math.abs(Math.log(r.subsidy.withoutMisses / cell.subsidy.est)) < 0.03, `${r.tag}: ${r.subsidy.withoutMisses} vs token subsidy ${cell.subsidy.est}`);
+  }
+  for (const r of OWN_MISS.runs.filter((x) => x.workload !== "agentic coding")) assert.equal(r.missShare, 0, `${r.tag}: single-call run with misses`);
+  assert.ok(OWN_MISS.meterWeight.est === 0 && OWN_MISS.meterWeight.ci95[1] < 0.05, "meter weight of the misses");
+  assert.equal(OWN_MISS.apiBilling, "unconfirmed");
 });
 
-test("Own measurement: ChatGPT Plus GPT-6.2 Sol takes each metric's subsidy from its workload's file", () => {
-  assert.ok(plusSol62.length >= 3, `only ${plusSol62.length} Plus GPT-6.2 Sol rows`);
-  const want = Object.fromEntries(["task", "agent", "cursor", "turn", "tokens"].map((m) => [m, REL.r4(ownFileFor(m).subsidy.est)]));
-  for (const e of plusSol62) {
+test("Own measurement: task, tokens and cursor take the token subsidy; agent and turn add the row's miss factor", () => {
+  let withFactor = 0;
+  for (const e of ownRows) {
+    const S = REL.r4(ownCellOf(e).subsidy.est);
     assert.equal(e.origin, "own-measurement", `${e.id} origin ${e.origin}`);
-    assert.ok(near(e.subsidyMultiple, OWN_AGENT, 1e-4), `${e.id} subsidyMultiple ${e.subsidyMultiple}`);
-    for (const [m, v] of Object.entries(want)) assert.ok(near(e.subsidyByMode?.[m], v, 1e-4), `${e.id} subsidyByMode.${m} = ${e.subsidyByMode?.[m]}`);
-    assert.ok(near(e.rel.lo * e.rel.hi, (e.aaCostPerTaskUsd / OWN_TASK) ** 2, 1e-2), `${e.id} build range not centred on the task subsidy`);
-    assert.ok(near(e.realUsdPerMtok, e.listBlendedUsdPerMtok / want.tokens, 1e-9), `${e.id} realUsdPerMtok ${e.realUsdPerMtok}`);
+    assert.ok(near(e.subsidyMultiple, S, 1e-9), `${e.id} subsidyMultiple ${e.subsidyMultiple}`);
+    for (const m of OWN_MODES) {
+      const cf = missFactorOf(e, m);
+      assert.ok(near(e.subsidyByMode?.[m], REL.r4(S * (cf?.f ?? 1)), 1e-9), `${e.id} subsidyByMode.${m} = ${e.subsidyByMode?.[m]}, want ${S} × ${cf?.f ?? 1}`);
+      if (!cf) {
+        assert.ok(!e.cacheMiss?.[m], `${e.id}: miss factor in ${m}`);
+        continue;
+      }
+      withFactor++;
+      const top = missTopOf(e);
+      assert.ok(cf.f > 1 && cf.f < cf.hi, `${e.id} ${m}: point ×${cf.f} outside ×1 to ×${cf.hi}`);
+      assert.ok(near(cf.hi, REL.r4(top.ratio), 1e-9) && cf.hi >= REL.r4(1 / (1 - MISS_SUM.hi)), `${e.id} ${m}: range top ×${cf.hi}`);
+      assert.ok(near(cf.f, 1 / Math.sqrt(1 - cf.share), 1e-3), `${e.id} ${m}: point is not the row's own estimate`);
+      assert.ok(cf.share <= MISS_SUM.phiHi * 0.9 && cf.share > 0, `${e.id} ${m}: share ${cf.share}`);
+      for (const k of ["f", "lo", "hi", "share"]) assert.ok(near(e.cacheMiss?.[m]?.[k], cf[k], 1e-9), `${e.id} cacheMiss.${m}.${k} ${e.cacheMiss?.[m]?.[k]} ≠ ${cf[k]}`);
+      assert.equal(e.cacheMiss[m].top, top.top, `${e.id} ${m}: top of the range`);
+      assert.equal(Boolean(e.cacheMiss[m].fallback), MISS_TOKENS[m](e) == null, `${e.id} ${m}: fallback flag`);
+    }
+    assert.ok(near(e.rel.lo * e.rel.hi, (e.aaCostPerTaskUsd / S) ** 2, 1e-2), `${e.id} build range not centred on the token subsidy`);
+    assert.ok(near(e.realUsdPerMtok, e.listBlendedUsdPerMtok / S, 1e-9), `${e.id} realUsdPerMtok ${e.realUsdPerMtok}`);
   }
-  for (const [m, v] of Object.entries(want)) {
+  assert.ok(withFactor >= ownRows.length, `only ${withFactor} miss factors on ${ownRows.length} rows`);
+  assert.ok(ownRows.some((e) => MISS_TOKENS.agent(e)) && ownRows.some((e) => MISS_TOKENS.turn(e)), "no row has its own agent / turn token counts");
+  for (const m of MISS_MODES) assert.ok(near(relStats.ownMeasurements.cacheMiss.fallbackUncached[m], MISS_FALLBACK[m], 1e-9), `fallback uncached share ${m}`);
+  for (const m of OWN_MODES) {
     const app = appWithData();
     app.state.costMode = m;
-    const rows = app.getAllEntriesResolved().filter((r) => r.plan === "ChatGPT Plus" && r.baseModelId === "gpt-6-2-sol");
-    assert.equal(rows.length, plusSol62.length);
+    const rows = app.getAllEntriesResolved().filter((r) => ownCellOf(r));
+    assert.equal(rows.length, ownRows.length);
     for (const r of rows) {
-      assert.ok(near(r.subsidy, v, 1e-4), `${m}: ${r.id} subsidy ${r.subsidy}`);
+      const S = ownSubsidyOf(r, m);
+      assert.ok(near(r.subsidy, S, 1e-4), `${m}: ${r.id} subsidy ${r.subsidy} ≠ ${S}`);
       const api = API_OF[m](r);
-      if (api > 0) assert.ok(near(r.effectiveCost, api / v, 1e-6), `${m}: ${r.id} real cost ${r.effectiveCost} ≠ ${api} / ${v}`);
-      if (r.effectiveCost > 0) assert.ok(near(r.relLo * r.relHi, r.effectiveCost ** 2, 1e-6), `${m}: ${r.id} range not centred on its real cost`);
+      if (api > 0) assert.ok(near(r.effectiveCost, api / S, 1e-4), `${m}: ${r.id} real cost ${r.effectiveCost} ≠ ${api} / ${S}`);
+      if (r.effectiveCost > 0) {
+        const shift = missFactorOf(r, m)?.shift ?? 0;
+        assert.ok(near(r.relLo * r.relHi, (r.effectiveCost * Math.exp(-shift)) ** 2, 1e-6), `${m}: ${r.id} range centre`);
+        assert.ok(r.relLo < r.effectiveCost && r.effectiveCost < r.relHi, `${m}: ${r.id} point outside its range`);
+      }
     }
   }
 });
 
-test("Own measurement: tokens metric σ adds the extrapolation step; ChatGPT token-mix σ follows the measured workload gap", () => {
-  const gap = REL.workloadGap(OWN_FILES);
-  assert.ok(gap && near(gap.lnGap, Math.abs(Math.log(OWN_AGENTIC.subsidy.est / OWN_SINGLE.subsidy.est)), 1e-3), `gap ${JSON.stringify(gap)}`);
-  const mixS = REL.workloadGapSigma(gap.lnGap);
-  assert.ok(near(mixS, gap.lnGap / (2 * REL.Z80), 1e-3) && mixS > 0.05, `ChatGPT mix σ ${mixS}`);
-  assert.ok(near(relStats.ownMeasurements.chatgptMixSigma.sigma, mixS, 1e-4), `stats σ ${relStats.ownMeasurements.chatgptMixSigma.sigma}`);
-  for (const e of entries.filter((x) => /^ChatGPT\b/.test(x.plan) && x.billing === "subscription" && !x.unmetered)) {
-    for (const m of ["task", "agent", "cursor", "turn"]) assert.ok(near(e.rel.w[m], mixS, 1e-4), `${e.id} w.${m} ${e.rel.w[m]}`);
+test("Own measurement: Range widens in agent and turn by the miss step and spans the token subsidy to the highest measured", () => {
+  // The top of the GPT-6.2 Sol range is its own agentic run (the largest share).
+  const a1 = OWN_MISS.runs.find((r) => r.missShare === MISS_SUM.hi);
+  const sol = OWN_CELLS.find((c) => c.siteModelId === a1.siteModelId);
+  assert.ok(Math.abs(Math.log((sol.subsidy.est / (1 - MISS_SUM.hi)) / a1.subsidy.measured)) < 0.02, "largest-share top is not the measured agentic subsidy");
+  for (const e of ownRows) {
+    for (const m of OWN_MODES) {
+      const cf = missFactorOf(e, m);
+      const dirty = REL.ownMeasurementVerdict(ownFileFor(ownCellOf(e), m)).verdict === "contaminated";
+      const want = REL.qsum(dirty ? REL.STEP_SIGMA.attribution : 0, cf?.sigma ?? 0);
+      if (want > 0) assert.ok(near(e.rel.x?.[m], REL.r4(want), 1e-9), `${e.id} x.${m} ${e.rel.x?.[m]} ≠ ${want}`);
+      else assert.ok(!(e.rel.x?.[m] > 0) && e.rel.d?.[m] == null, `${e.id} x.${m} ${e.rel.x?.[m]} without a step`);
+      if (!cf) continue;
+      assert.ok(near(cf.sigma, Math.log(cf.hi) / (2 * REL.Z80), 1e-3), `${e.id} ${m}: miss σ ${cf.sigma}`);
+      assert.ok(near(e.rel.d?.[m], -cf.shift, 1e-9), `${e.id} d.${m} ${e.rel.d?.[m]} ≠ ${-cf.shift}`);
+      // The step alone: ×f × e^shift × e^(∓1.28σ) = ×1 (token subsidy) and ×hi (highest measured).
+      assert.ok(near(cf.f * Math.exp(cf.shift - REL.Z80 * cf.sigma), 1, 2e-3) && near(cf.f * Math.exp(cf.shift + REL.Z80 * cf.sigma), cf.hi, 2e-3), `${e.id} ${m}: range of the step`);
+      // Not narrow: at least the spread of our own runs.
+      assert.ok(cf.sigma >= REL.r4(MISS_SUM.lnGap / (2 * REL.Z80)) - 1e-4, `${e.id} ${m}: miss σ ${cf.sigma} below the measured spread`);
+    }
   }
-  for (const e of plusSol62) {
-    const ex = REL.extrapolationSigma({ gap, from: REL.usdShares(ownFileFor("tokens")), to: REL.tokensMetricShares(e.aaPricing) });
-    assert.ok(ex > 0.2, `${e.id} extrapolation σ ${ex}`);
-    assert.ok(near(e.rel.w.tokens, REL.qsum(mixS, ex), 2e-4), `${e.id} w.tokens ${e.rel.w.tokens} ≠ √(${mixS}² + ${ex}²)`);
+  for (const m of OWN_MODES) {
+    const app = appWithData();
+    app.state.costMode = m;
+    app.state.costView = "range";
+    for (const r of app.getAllEntriesResolved().filter((x) => ownCellOf(x) && x.effectiveCost > 0)) {
+      const rl = r.rel;
+      const without = REL.qsum(rl.s, rl.w[m], rl.c[m]);
+      const width = Math.log(r.relHi / r.relLo) / (2 * REL.Z80);
+      assert.ok(near(width, REL.qsum(without, rl.x?.[m]), 1e-6), `${m}: ${r.id} range σ ${width}`);
+      if (MISS_MODES.includes(m)) assert.ok(width > without + 1e-4, `${m}: ${r.id} range not widened (${width} vs ${without})`);
+      else assert.ok(near(width, without, 1e-9), `${m}: ${r.id} range widened without a miss step`);
+      if (r.level !== "high") assert.equal(app.realCostText(r), `${app.fmtUsd(r.relLo)}–${app.fmtUsd(r.relHi).replace(/^\$/, "")}`, `${m}: ${r.id} Range text`);
+    }
   }
-  for (const e of entries.filter((x) => /^ChatGPT\b/.test(x.plan) && !x.ownMeasurement && x.billing === "subscription" && !x.unmetered)) assert.ok(near(e.rel.w.tokens, mixS, 1e-4), `${e.id} w.tokens ${e.rel.w.tokens}`);
+});
+
+test("Own measurement: token-mix σ comes from the fitted weights; other ChatGPT rows keep the widest measured miss gap", () => {
+  const ws = REL.tokenWeightSigma(OWN_TOKEN);
+  const widest = Math.max(...Object.values(OWN_TOKEN.weights).filter((w) => w.identified).map((w) => Math.log(w.ci95[1] / w.ci95[0]) / 2));
+  assert.ok(near(ws, REL.r4(widest / 1.959964), 1e-9) && ws >= 0.05, `token-weight σ ${ws}`);
+  assert.ok(near(relStats.ownMeasurements.tokenWeights.sigma, ws, 1e-9), `stats σ ${relStats.ownMeasurements.tokenWeights.sigma}`);
+  for (const e of ownRows) for (const m of OWN_MODES) assert.ok(near(e.rel.w[m], ws, 1e-9), `${e.id} w.${m} ${e.rel.w[m]}`);
+  const mixS = REL.workloadGapSigma(MISS_SUM.lnGap);
+  assert.ok(near(MISS_SUM.lnGap, -Math.log(1 - Math.max(...OWN_MISS.runs.map((r) => r.missShare))), 1e-3), `gap ${MISS_SUM.lnGap}`);
+  assert.ok(near(mixS, MISS_SUM.lnGap / (2 * REL.Z80), 1e-3) && mixS > 0.05, `ChatGPT mix σ ${mixS}`);
+  assert.ok(near(relStats.ownMeasurements.chatgptMixSigma.sigma, mixS, 1e-9), `stats σ ${relStats.ownMeasurements.chatgptMixSigma.sigma}`);
+  const others = entries.filter((x) => /^ChatGPT\b/.test(x.plan) && !x.ownMeasurement && x.billing === "subscription" && !x.unmetered);
+  assert.ok(others.length > 50, `${others.length} other ChatGPT rows`);
+  for (const e of others) for (const m of OWN_MODES) assert.ok(near(e.rel.w[m], mixS, 1e-9), `${e.id} w.${m} ${e.rel.w[m]}`);
 });
 
 test("Own measurement: a contaminated verdict adds the attribution σ to that file's metrics unless its flags are known false positives", () => {
@@ -2885,78 +3008,194 @@ test("Own measurement: a contaminated verdict adds the attribution σ to that fi
   assert.equal(v([idle], { falsePositives: [{ code: "meter_moved_idle" }] }), "contaminated", "a false positive needs a reason");
   assert.equal(v([idle, { code: "idle_unchecked", severity: "warning" }], { falsePositives: [{ code: "meter_moved_idle", reason: "r" }] }), "check");
   assert.equal(REL.ownMeasurementVerdict({ verdict: "contaminated" }).verdict, "contaminated");
-  for (const e of plusSol62) {
-    for (const m of ["task", "agent", "cursor", "turn", "tokens"]) {
-      const dirty = REL.ownMeasurementVerdict(ownFileFor(m)).verdict === "contaminated";
-      if (dirty) assert.ok(near(e.rel.x?.[m], REL.STEP_SIGMA.attribution, 1e-4), `${e.id} x.${m} ${e.rel.x?.[m]}`);
-      else assert.ok(!(e.rel.x?.[m] > 0), `${e.id} x.${m} ${e.rel.x?.[m]} on a clean file`);
-    }
-    for (const o of e.ownMeasurement) assert.equal(o.verdict, REL.ownMeasurementVerdict(OWN_FILES.find((m) => o.file.endsWith(m.file))).verdict, `${e.id} ${o.file} verdict`);
+  for (const e of ownRows) {
+    const cell = ownCellOf(e);
+    for (const o of e.ownMeasurement) assert.equal(o.verdict, REL.ownMeasurementVerdict(cell.files.find((m) => o.file.endsWith(m.file))).verdict, `${e.id} ${o.file} verdict`);
+    assert.equal(e.ownMeasurement.length, cell.files.length, `${e.id} files`);
   }
 });
 
-test("Own measurement: graded S4 (σ 0.2), no †, provenance in plain words", () => {
-  for (const e of plusSol62) {
+test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", () => {
+  const runs = relStats.ownMeasurements.cacheMiss;
+  assert.equal(runs.runs, MISS_SUM.runs);
+  assert.ok(near(runs.lo, REL.r4(MISS_SUM.lo), 1e-9) && near(runs.hi, REL.r4(MISS_SUM.hi), 1e-9), `stats miss range ${runs.lo}–${runs.hi}`);
+  assert.equal(runs.apiBilling, OWN_MISS.apiBilling);
+  assert.equal(runs.rows, entries.filter((e) => e.cacheMiss).length);
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  assert.deepEqual(runs.shares, MISS_SUM.shares.map(REL.r4));
+  // GPT-6.1 Sol: Fei's two-account value stays in the sources and tops the agent / turn range.
+  const sol61 = OWN_CELLS.find((c) => c.siteModelId === "gpt-6-1-sol").rows;
+  assert.ok(sol61.every((e) => e.replaced.shown && e.replaced.origin === "fei2411" && missTopOf(e).top === "upstream"), "GPT-6.1 Sol Plus lost Fei's measurement");
+  for (const e of ownRows) {
+    const cell = ownCellOf(e);
     const ch = chains[e.rel.chain];
     assert.deepEqual(ch.steps.map((x) => x.k), ["S4"], `${e.id} steps ${ch.steps.map((x) => x.k)}`);
     assert.ok(near(e.rel.s, REL.STEP_SIGMA.S4), `${e.id} σ_S ${e.rel.s}`);
     assert.equal(e.rel.sd, false, `${e.id} still marked derived`);
     assert.ok(!REL.chainDerived(ch), `${e.id} chain has a transfer step`);
     assert.equal(e.rel.cap, null, `${e.id} cap ${e.rel.cap}`);
-    assert.equal(e.dataDate, OWN_FILES.map((m) => m.date).sort().at(-1));
-    assert.equal(ch.lines[0], `Our measurement: 1 account, Codex, ${OWN_PP}% of the weekly limit, ${e.dataDate}`);
-    const both = `Coding-agent work gets ${fmtX(OWN_AGENTIC.subsidy.est)} and single-question work gets ${fmtX(OWN_SINGLE.subsidy.est)}`;
-    assert.equal(ch.lines.filter((l) => l.includes(both)).length, 1, ch.lines.join(" | "));
-    for (const l of ch.lines) assert.ok(!/\bpp\b|σ|\bS4\b|\barm\b/.test(l), `jargon in source line: ${l}`);
+    assert.equal(e.dataDate, [...cell.files.map((m) => m.date), cell.date].sort().at(-1));
+    assert.deepEqual(ch.lines, [
+      `Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit, ${e.dataDate}`,
+      `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`,
+      ...(e.replaced.shown ? [upstreamLine(e)] : []),
+    ]);
+    // An upstream measurement more than ×1.3 away is shown beside ours, never dropped.
+    assert.equal(Boolean(e.replaced.shown), Math.abs(Math.log(e.replaced.subsidy / cell.subsidy.est)) > Math.log(1.3), `${e.id} replaced.shown`);
     assert.ok(e.replaced && e.replaced.subsidy > 0 && !/own-measurement/.test(e.replaced.id), `${e.id} replaced ${JSON.stringify(e.replaced)}`);
   }
-  for (const mode of ["task", "agent"]) {
+  for (const mode of OWN_MODES) {
     const app = appWithData();
     app.state.costMode = mode;
     const all = app.getAllEntriesResolved();
-    const rows = all.filter((r) => r.plan === "ChatGPT Plus" && r.baseModelId === "gpt-6-2-sol");
-    assert.ok(rows.every((r) => !r.subDerived), `${mode}: † on a Plus GPT-6.2 Sol row`);
-    const tip = app.relTooltip(rows[0]);
-    const x = fmtX(ownFileFor(mode).subsidy.est);
-    assert.ok(tip.includes(x) && tip.includes(`Our measurement: 1 account, Codex, ${OWN_PP}% of the weekly limit`), tip);
-    const prov = app.renderProvenance(all.filter((r) => r.plan === "ChatGPT Plus"), []);
-    assert.ok(prov.includes(`Our measurement: 1 account, Codex, ${OWN_PP}% of the weekly limit`) && prov.includes(rows[0].dataDate), "drawer lacks the measurement source");
-    assert.ok(prov.includes(`<td class="prov-num">${x}</td>`), `${mode}: drawer subsidy not the ${mode} value`);
+    for (const cell of OWN_CELLS) {
+      const rows = all.filter((r) => ownCellOf(r) === cell);
+      assert.ok(rows.every((r) => !r.subDerived), `${mode}: † on a ${cell.siteModelId} row`);
+      const token = `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`;
+      for (const r of rows) {
+        const src = app.subsidySources(r);
+        const tip = app.relTooltip(r);
+        const S = ownSubsidyOf(r, mode);
+        const cf = missFactorOf(r, mode);
+        assert.equal(src[0], `Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit, ${r.dataDate}`);
+        assert.equal(src[1], token);
+        const n = r.replaced.shown ? 3 : 2;
+        if (r.replaced.shown) assert.equal(src[2], app.plainSource(upstreamLine(r)));
+        if (cf) {
+          const base = S / cf.f;
+          const shares = MISS_SUM.shares.map(pct);
+          const top = missTopOf(r).top === "upstream" ? `the value from ${UPSTREAM_NAME[r.replaced.origin]}` : "the largest share we measured";
+          assert.equal(src.slice(n).join("\n"), [
+            `Coding-agent work gets ${fmtX(S)} here, in a range from ${fmtX(base)} with no uncounted input to ${fmtX(base * cf.hi)} at ${top}.`,
+            `The limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${shares.slice(0, -1).join(", ")} and ${shares.at(-1)} of the API cost in our ${MISS_SUM.runs} coding runs.`,
+            `The typical share in real use is unknown, and contributors' Codex logs will measure it.`,
+            `Whether OpenAI's API bills that input is not confirmed.`,
+          ].join("\n"));
+          assert.ok(near(base, REL.r4(cell.subsidy.est), 1e-3), `${mode}: ${r.id} range does not start at the token subsidy`);
+          if (r.replaced.shown) assert.ok(near(base * cf.hi, r.replaced.subsidy, 1e-3), `${mode}: ${r.id} range does not reach the upstream value`);
+        } else assert.equal(src.length, n, `${mode}: ${r.id} sources ${src.slice(n).join(" | ")}`);
+        for (const l of src) {
+          assert.ok(!/\bpp\b|σ|\bS4\b|\barm\b|\bEV\b|expected value|\bprefix\b|lucky/.test(l), `jargon in source line: ${l}`);
+          assert.ok(tip.includes(l), `${mode}: ${r.id} tooltip lacks: ${l}`);
+        }
+        assert.ok(tip.includes(fmtX(S)), `${mode}: ${r.id} tooltip lacks ${fmtX(S)}`);
+      }
+    }
+    const plus = all.filter((r) => r.plan === "ChatGPT Plus");
+    const prov = app.renderProvenance(plus, []);
+    for (const cell of OWN_CELLS) {
+      const r = plus.find((x) => ownCellOf(x) === cell);
+      assert.ok(prov.includes(`Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit`) && prov.includes(r.dataDate), "drawer lacks the measurement source");
+      assert.ok(prov.includes(`which gives ${fmtX(cell.subsidy.est)}.`), `${mode}: drawer lacks the ${cell.siteModelId} token subsidy`);
+      assert.ok(prov.includes(`<td class="prov-num">${fmtX(ownSubsidyOf(r, mode))}</td>`), `${mode}: drawer subsidy of ${cell.siteModelId} not the ${mode} value`);
+    }
+    assert.equal(prov.includes("is not confirmed."), MISS_MODES.includes(mode), `${mode}: drawer and the API billing sentence`);
   }
 });
 
-test("Codex kit prices.json: the GPT-6.2 Sol Plus reference is the upstream value the measurement replaced", () => {
+test("Codex kit prices.json: each measured Plus cell's reference is the upstream value the measurement replaced", () => {
   const pj = JSON.parse(fs.readFileSync(path.join(ROOT, "kits", "codex", "prices.json"), "utf8"));
-  const ref = pj.sites["ChatGPT Plus"]["gpt-6.2-sol"];
-  const e = plusSol62[0];
-  assert.equal(ref.basis, "upstream");
-  assert.equal(ref.id, e.replaced.id);
-  assert.ok(near(ref.subsidy, e.replaced.subsidy, 1e-9), `prices.json ${ref.subsidy} vs replaced ${e.replaced.subsidy}`);
-  assert.ok(!/own-measurement/.test(ref.id));
+  for (const cell of OWN_CELLS) {
+    const ref = pj.sites["ChatGPT Plus"][cell.model];
+    const e = cell.rows[0];
+    assert.equal(ref.id, e.replaced.id);
+    assert.ok(near(ref.subsidy, e.replaced.subsidy, 1e-9), `prices.json ${ref.subsidy} vs replaced ${e.replaced.subsidy}`);
+    assert.ok(!/own-measurement/.test(ref.id));
+  }
 });
 
-test("Own measurement: GPT-6.1 Sol Plus, Pro plans and other models keep their own values", () => {
-  const own = entries.filter((e) => e.subsidyByMode || e.origin === "own-measurement" || e.ownMeasurement);
-  assert.deepEqual([...new Set(own.map((e) => `${e.plan}|${e.baseModelId}`))], ["ChatGPT Plus|gpt-6-2-sol"]);
-  const sol61 = entries.filter((e) => e.plan === "ChatGPT Plus" && e.baseModelId === "gpt-6-1-sol");
-  assert.ok(sol61.length > 0, "GPT-6.1 Sol Plus missing");
-  for (const e of sol61) {
-    assert.ok(!near(e.subsidyMultiple, OWN_AGENT, 1e-3) && !near(e.subsidyMultiple, OWN_TASK, 1e-3), `${e.id} took the measured value`);
-    assert.ok(!chains[e.rel.chain].lines.some((l) => /Our measurement/.test(l)), `${e.id} cites our measurement`);
+// Sibling plans of the measured cells: ChatGPT Pro rows of the same models.
+const PRO_ROWS = entries.filter((e) => e.planRatio);
+const plusTwinOf = (e) => entries.find((p) => p.plan === e.planRatio.from && p.modelId === e.modelId);
+
+test("Own measurement: ChatGPT Pro rows of the measured models are the plan ratio × the Plus value in every metric", () => {
+  const stats = relStats.ownMeasurements.planRatios;
+  assert.deepEqual([...new Set(PRO_ROWS.map((e) => `${e.plan}|${e.baseModelId}`))].sort(), stats.map((x) => x.cell).sort());
+  for (const cell of OWN_CELLS) {
+    const plans = [...new Set(PRO_ROWS.filter((e) => e.baseModelId === cell.siteModelId).map((e) => e.plan))].sort();
+    assert.deepEqual(plans, [...new Set(entries.filter((e) => /^ChatGPT Pro/.test(e.plan)).map((e) => e.plan))].sort(), `${cell.siteModelId}: Pro plans with the ratio`);
   }
-  // Pro GPT-6.2 Sol never borrows from the Plus measurement (it is either Priors-direct or a transfer from its own plan).
-  const pro62 = entries.filter((e) => /^ChatGPT Pro/.test(e.plan) && e.baseModelId === "gpt-6-2-sol");
-  assert.ok(pro62.length > 0, "Pro GPT-6.2 Sol rows missing");
-  for (const e of pro62) {
-    assert.ok(!e.subsidyByMode, `${e.id} took the Plus per-metric values`);
-    assert.ok(!chains[e.rel.chain].lines.some((l) => /Our measurement/.test(l)), `${e.id} cites our measurement`);
-    const anchors = chains[e.rel.chain].anchors || [];
-    assert.ok(!anchors.some((a) => /own-measurement/.test(a)), `${e.id} anchored on the Plus measurement`);
+  for (const e of PRO_ROWS) {
+    const plus = plusTwinOf(e);
+    const cell = ownCellOf(plus);
+    assert.ok(plus && cell, `${e.id}: no Plus twin`);
+    const k = e.planRatio.ratio;
+    // The ratio is the one the sources themselves use: upstream value on this plan ÷ upstream value on Plus.
+    assert.ok(Number.isInteger(k) && near(e.replaced.subsidy / plus.replaced.subsidy, k, 1e-2), `${e.id}: ratio ${k} vs upstream ${e.replaced.subsidy} / ${plus.replaced.subsidy}`);
+    assert.equal(e.origin, "own-measurement");
+    assert.ok(near(e.subsidyMultiple, REL.r4(k * plus.subsidyMultiple), 1e-9), `${e.id} subsidyMultiple ${e.subsidyMultiple}`);
+    for (const m of OWN_MODES) {
+      assert.ok(near(e.subsidyByMode[m], k * plus.subsidyByMode[m], 1e-3), `${e.id} ${m}: ${e.subsidyByMode[m]} ≠ ${k} × ${plus.subsidyByMode[m]}`);
+      assert.ok(near(e.rel.w[m], plus.rel.w[m], 1e-9), `${e.id} w.${m}`);
+      // Same miss step, point and range as Plus (× the ratio).
+      assert.equal(Boolean(e.cacheMiss?.[m]), Boolean(plus.cacheMiss?.[m]), `${e.id} ${m}: miss step`);
+      if (e.cacheMiss?.[m]) {
+        for (const f of ["f", "hi", "share", "top"]) assert.ok(e.cacheMiss[m][f] === plus.cacheMiss[m][f] || near(e.cacheMiss[m][f], plus.cacheMiss[m][f], 1e-3), `${e.id} cacheMiss.${m}.${f}`);
+        assert.ok(near(e.rel.x[m], plus.rel.x[m], 1e-3) && near(e.rel.d[m], plus.rel.d[m], 1e-3), `${e.id} ${m}: range step`);
+        if (e.replaced.shown) assert.ok(near((e.subsidyByMode[m] / e.cacheMiss[m].f) * e.cacheMiss[m].hi, e.replaced.subsidy, 1e-3), `${e.id} ${m}: range top is not the upstream value on this plan`);
+      }
+    }
+    // Upstream value on this plan: shown when more than ×1.3 from the ratio × ours; else it confirms the row.
+    const far = Math.abs(Math.log(e.replaced.subsidy / e.subsidyMultiple)) > Math.log(1.3);
+    assert.equal(Boolean(e.replaced.shown), far, `${e.id} replaced.shown`);
+    const ch = chains[e.rel.chain];
+    const derived = REL.qsum(REL.STEP_SIGMA.S4, REL.STEP_SIGMA.P1);
+    if (far || !e.planRatio.confirmedBy) {
+      assert.deepEqual(ch.steps.map((x) => x.k), ["S4", "P1"], `${e.id} steps`);
+      assert.ok(near(e.rel.s, REL.r4(derived), 1e-9) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
+    } else {
+      assert.equal(e.planRatio.confirmedBy, e.replaced.id);
+      assert.ok(e.rel.s < derived, `${e.id}: confirming grade ${e.rel.s} is not the tighter one`);
+    }
+    assert.equal(ch.lines[0], `${k === 2 ? "Twice" : `${k} times`} our ChatGPT Plus measurement: every source gives this plan ${k === 2 ? "twice" : `${k} times`} the Plus value per dollar.`);
+    assert.equal(ch.lines[1], `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`);
+    assert.equal(ch.lines.length, far ? 3 : 2, ch.lines.join(" | "));
+    if (far) assert.equal(ch.lines[2], `${UPSTREAM_NAME[e.replaced.origin]} lists ${fmtX(e.replaced.subsidy)} for this plan as of ${e.replaced.lines[0].slice(-10)} and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`);
+  }
+  assert.ok(PRO_ROWS.some((e) => e.replaced.shown) && PRO_ROWS.some((e) => e.planRatio.confirmedBy), "expected one shown and one confirming upstream value");
+  // Page: Pro real cost = Plus real cost × (API cost ratio) ÷ plan ratio, in every metric.
+  for (const m of OWN_MODES) {
+    const app = appWithData();
+    app.state.costMode = m;
+    const byId = new Map(app.getAllEntriesResolved().map((r) => [r.id, r]));
+    for (const e of PRO_ROWS) {
+      const r = byId.get(e.id);
+      const p = byId.get(plusTwinOf(e).id);
+      assert.ok(near(r.subsidy, e.planRatio.ratio * p.subsidy, 1e-3), `${m}: ${e.id} subsidy ${r.subsidy} ≠ ${e.planRatio.ratio} × ${p.subsidy}`);
+      const src = app.subsidySources(r);
+      assert.equal(src.some((l) => /not confirmed/.test(l)), MISS_MODES.includes(m) && API_OF[m](e) > 0, `${m}: ${e.id} miss sentences`);
+      for (const l of src) assert.ok(!/\bpp\b|σ|\bS4\b|\bP1\b|lucky/.test(l), `jargon in source line: ${l}`);
+    }
+  }
+});
+
+test("Own measurement: other models' Pro rows and every non-ChatGPT plan keep their own values", () => {
+  const own = entries.filter((e) => e.subsidyByMode || e.origin === "own-measurement" || e.ownMeasurement || e.cacheMiss);
+  assert.deepEqual(
+    [...new Set(own.map((e) => `${e.plan}|${e.baseModelId}`))].sort(),
+    [...OWN_CELLS.map((c) => `${c.plan}|${c.siteModelId}`), ...new Set(PRO_ROWS.map((e) => `${e.plan}|${e.baseModelId}`))].sort()
+  );
+  for (const e of entries.filter((x) => !/^ChatGPT\b/.test(x.plan))) {
+    assert.ok(!e.cacheMiss && !e.subsidyByMode && !e.ownMeasurement && !e.planRatio, `${e.id}: a ChatGPT measurement on another plan`);
+    assert.ok(!chains[e.rel.chain].lines.some((l) => /Our measurement|every kind of token/.test(l)), `${e.id} cites our measurement`);
+  }
+  // Their token-mix σ is the vendor's own, not the ChatGPT terms.
+  const ws = REL.tokenWeightSigma(OWN_TOKEN);
+  for (const e of entries.filter((x) => /^(Cursor|GitHub Copilot|GLM)\b/.test(x.plan) && x.billing === "subscription" && !x.unmetered)) assert.ok(near(e.rel.w.task, 0.05, 1e-9) && e.rel.w.task !== ws, `${e.id} w.task ${e.rel.w.task}`);
+  for (const e of entries.filter((x) => /^(Google AI|SuperGrok|Kimi|MiniMax)\b/.test(x.plan) && x.billing === "subscription" && !x.unmetered)) assert.ok(near(e.rel.w.task, 0.15, 1e-9), `${e.id} w.task ${e.rel.w.task}`);
+  // Pro rows of models we have not measured on Plus keep their upstream value and chain.
+  const measured = new Set(OWN_CELLS.map((c) => c.siteModelId));
+  const otherPro = entries.filter((e) => /^ChatGPT Pro/.test(e.plan) && !measured.has(e.baseModelId));
+  assert.ok(otherPro.length > 30, `${otherPro.length} other Pro rows`);
+  for (const e of otherPro) {
+    assert.ok(!e.subsidyByMode && !e.cacheMiss && !e.planRatio && e.origin !== "own-measurement", `${e.id} took the Plus measurement`);
+    assert.ok(!chains[e.rel.chain].lines.some((l) => /our ChatGPT Plus measurement/.test(l)), `${e.id} cites our measurement`);
+    assert.ok(!(chains[e.rel.chain].anchors || []).some((x) => /own-measurement/.test(x)), `${e.id} anchored on the Plus measurement`);
   }
   // Page side: rows without subsidyByMode get subsidyMultiple × billing scale × mix factors in every metric.
   const rawById = new Map(entries.map((e) => [e.id, e]));
   const app = appWithData();
-  for (const m of ["task", "agent", "cursor", "turn", "tokens"]) {
+  for (const m of OWN_MODES) {
     app.state.costMode = m;
     for (const r of app.getAllEntriesResolved()) {
       if (r.subsidyByMode || r.isApi || r.unmetered || r.subsidyReadings || !(r.subsidyMultiple > 0)) continue;
@@ -2964,13 +3203,15 @@ test("Own measurement: GPT-6.1 Sol Plus, Pro plans and other models keep their o
       const scale = raw.priceUsd > 0 && raw.priceUsdMonthly > 0 ? raw.priceUsd / raw.priceUsdMonthly : 1;
       const f = (r.quotaMix?.[m]?.f ?? 1) * (r.clientFactor?.[m]?.f ?? 1);
       assert.ok(near(r.subsidy, r.subsidyMultiple * scale * f, 1e-9), `${m}: ${r.id} subsidy ${r.subsidy} ≠ ${r.subsidyMultiple} × ${scale} × ${f}`);
+      assert.equal(app.subsidySources(r).some((l) => /re-sends|not confirmed/.test(l)), false, `${m}: ${r.id} shows the miss sentence`);
     }
   }
 });
 
 test("Own measurement: public JSON carries no identifying fields", () => {
   const files = fs.readdirSync(MEAS_DIR).filter((f) => f.endsWith(".json"));
-  assert.ok(files.length >= 3, `files: ${files}`);
+  assert.ok(files.length >= 7, `files: ${files}`);
+  for (const schema of ["ai-plan-value.quota-token-weights/1", "ai-plan-value.quota-miss-shares/1"]) assert.ok(MEAS_ALL.some((m) => m.schema === schema), `no ${schema} file`);
   const BAD_KEY = /account.?id|session|user|email|path|cwd|home|host|prompt|resets?at|^start$|^end$|generatedAt|hash|token.?id|org/i;
   const BAD_VAL = /\/home\/|\/Users\/|[A-Za-z]:\\|@|\b[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}T\d{2}:|\bsk-|meow/i;
   const walk = (o, where) => {
@@ -2990,6 +3231,14 @@ test("Own measurement: public JSON carries no identifying fields", () => {
     if (j.schema === "ai-plan-value.quota-measurement/1") {
       for (const k of ["plan", "model", "effort", "harness", "harnessVersion", "date", "meter", "tokens", "apiUsd", "usdPerPp", "subsidy", "flags", "verdict", "appliesTo"]) assert.ok(j[k] != null, `${f} lacks ${k}`);
       assert.ok(Array.isArray(j.subsidy.ci95) && j.subsidy.ci95[0] < j.subsidy.est && j.subsidy.est < j.subsidy.ci95[1], `${f} subsidy CI`);
+    }
+    if (j.schema === "ai-plan-value.quota-token-weights/1") {
+      for (const k of ["plan", "model", "harness", "status", "sets", "date", "prices", "runs", "weights", "usdPerPp", "cells"]) assert.ok(j[k] != null, `${f} lacks ${k}`);
+      for (const c of j.cells) for (const k of ["plan", "model", "siteModelId", "usdPerPp", "subsidy", "basis", "date"]) assert.ok(c[k] != null, `${f} cell lacks ${k}`);
+    }
+    if (j.schema === "ai-plan-value.quota-miss-shares/1") {
+      for (const k of ["plan", "harness", "definition", "meterWeight", "apiBilling", "runs"]) assert.ok(j[k] != null, `${f} lacks ${k}`);
+      for (const r of j.runs) for (const k of ["tag", "model", "siteModelId", "date", "calls", "apiUsd", "missUsd", "missShare"]) assert.ok(r[k] != null, `${f} run lacks ${k}`);
     }
   }
 });

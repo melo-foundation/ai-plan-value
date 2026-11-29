@@ -294,6 +294,22 @@ function subsidySources(r) {
   if (client) sub.push(`Adjusted ÷${(1 / client.f).toFixed(1)}: T3 Code's SDK client uses the limit faster (${(1 / client.hi).toFixed(1)}–${(1 / client.lo).toFixed(1)})`);
   // Source-disagreement lines stay in the data (their extra uncertainty is in the range) but are not shown.
   sub.push(...(chain?.lines || []).filter((l) => !/^(inconsistent|disagrees with)/.test(l)).map(plainSource));
+  // Our token subsidy, raised for costs that may hold re-sent input the limit does not count (agent, turn).
+  const miss = r.cacheMiss?.[state.costMode];
+  const runs = state.dataset?.stats?.reliability?.ownMeasurements?.cacheMiss;
+  if (miss && runs && r.subsidy > 0) {
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const base = r.subsidy / miss.f;
+    const s = runs.shares || [];
+    const shares = s.length > 1 && s.length <= 4 ? `${s.slice(0, -1).map(pct).join(", ")} and ${pct(s.at(-1))}` : `${pct(runs.lo)} to ${pct(runs.hi)}`;
+    const top = miss.top === "upstream" ? `the value from ${miss.source}` : "the largest share we measured";
+    sub.push(
+      `Coding-agent work gets ${fmtMult(r.subsidy)} here, in a range from ${fmtMult(base * miss.lo)} with no uncounted input to ${fmtMult(base * miss.hi)} at ${top}.`,
+      `The limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${shares} of the API cost in our ${runs.runs} coding runs.`,
+      `The typical share in real use is unknown, and contributors' Codex logs will measure it.`,
+      `Whether OpenAI's API bills that input is not confirmed.`
+    );
+  }
   return sub;
 }
 
@@ -450,8 +466,10 @@ function getAllEntriesResolved() {
       const level = e.rel ? worseLevel(levelFromSigma(sigma), levelFromScore(scorePts), rl.cap) : "speculative";
       const costDerived = Boolean(rl.ce?.includes(mode));
       const subDerived = Boolean(rl.sd);
-      const relLo = effectiveCost > 0 ? effectiveCost * Math.exp(-Z80 * sigma) : null;
-      const relHi = effectiveCost > 0 ? effectiveCost * Math.exp(Z80 * sigma) : null;
+      // rl.d: the range's centre sits off the point on a one-sided step (re-sent input the limit skips).
+      const shift = rl.d?.[mode] ?? 0;
+      const relLo = effectiveCost > 0 ? effectiveCost * Math.exp(shift - Z80 * sigma) : null;
+      const relHi = effectiveCost > 0 ? effectiveCost * Math.exp(shift + Z80 * sigma) : null;
 
       // Volume uses the model's share of the pool (Fable: half the weekly limit) in both readings.
       const capShare = state.fableCap === "own" ? 1 : e.capShare ?? 1;

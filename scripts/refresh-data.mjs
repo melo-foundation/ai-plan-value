@@ -1351,6 +1351,13 @@ function extractBalancedJsonObject(text, openBraceIdx) {
  * /agents/coding-agents RSC payload. Each config is an independently measured run, so the
  * resulting index/cost are attached only on exact (agent?, base model, effort) matches.
  */
+/** Mean tokens per task of an AA agent config: { uncached, cached, output }; null when AA lists none. */
+function aaAgentTokens(mean) {
+  const [input, cached, output] = [mean?.inputTokens, mean?.cacheTokens, mean?.outputTokens].map(Number);
+  if (!(input > 0) || !(cached >= 0) || !(output >= 0) || cached > input) return null;
+  return { uncached: Math.round(input - cached), cached: Math.round(cached), output: Math.round(output) };
+}
+
 function parseAaCodingAgentsHtml(html) {
   const rsc = extractNextRscText(html);
   const configs = [];
@@ -1390,6 +1397,7 @@ function parseAaCodingAgentsHtml(html) {
       index: round1(index * 100),
       costPerTaskUsd: Number(cost.toFixed(4)),
       wallTimeSec: Number.isFinite(Number(o.mean?.agentWallTimeSec)) ? Math.round(o.mean.agentWallTimeSec) : null,
+      tokens: aaAgentTokens(o.mean),
     });
   }
   if (configs.length === 0) throw new Error("Could not locate coding-agent configs in Artificial Analysis HTML");
@@ -1521,6 +1529,7 @@ function resolveCodingAgent(entry, agentIndex) {
     index: pick.index,
     costPerTaskUsd: pick.costPerTaskUsd,
     wallTimeSec: pick.wallTimeSec,
+    ...(pick.tokens ? { tokens: pick.tokens } : {}),
   };
 }
 
@@ -4346,8 +4355,14 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   // One file per workload. The file whose appliesTo.default is true sets subsidyMultiple; every
   // file sets subsidyByMode for its appliesTo.modes (modes no file names take the default). The
   // measured cell replaces whatever Fei / Priors / a transfer gave that plan × model.
+  // A cell listed in the token-weights file takes that file's token subsidy in every metric
+  // instead: the meter charges each token kind at its API price, so one number fits every mix.
+  // The miss-share file then raises agent and turn per row (reliability pass, REL.cacheMissFactor).
   const ownMeasurementStats = { files: 0, cells: [] };
   const ownWorkloadGaps = [];
+  let ownTokenWeights = null; // { file, sigma, cells: Map("plan|siteModelId" → cell) }
+  let ownMisses = null; // REL.missSummary of the miss-share file, plus its file name
+  const ownTokenCells = []; // measured token cells, for their sibling plans: { plan, modelId, subsidy, upstream, lines, ... }
   {
     const files = fs.existsSync(QUOTA_MEASUREMENTS_DIR)
       ? fs.readdirSync(QUOTA_MEASUREMENTS_DIR).filter((f) => f.endsWith(".json")).sort()
@@ -4355,6 +4370,16 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     const groups = new Map();
     for (const f of files) {
       const m = JSON.parse(fs.readFileSync(path.join(QUOTA_MEASUREMENTS_DIR, f), "utf8"));
+      if (m.schema === "ai-plan-value.quota-token-weights/1") {
+        const cells = new Map((m.cells || []).filter((c) => c.subsidy?.est > 0).map((c) => [`${c.plan}|${c.siteModelId}`, c]));
+        ownTokenWeights = { file: f, status: m.status || null, sets: m.sets ?? null, sigma: REL.tokenWeightSigma(m), cells };
+        continue;
+      }
+      if (m.schema === "ai-plan-value.quota-miss-shares/1") {
+        const sum = REL.missSummary(m);
+        if (sum) ownMisses = { file: f, plan: m.plan, apiBilling: m.apiBilling || null, ...sum };
+        continue;
+      }
       if (m.schema !== "ai-plan-value.quota-measurement/1") continue;
       ownMeasurementStats.files++;
       const k = `${m.plan}|${m.siteModelId}`;
@@ -4364,8 +4389,9 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     const WORKLOAD_WORDS = { "agentic coding": "coding-agent work", "single long prompts": "single-question work" };
     for (const [k, ms] of groups) {
       const def = ms.find((m) => m.appliesTo?.default) || ms[0];
+      const tokenCell = ownTokenWeights?.cells.get(k) || null;
       const byMode = {};
-      for (const mode of COST_MODES) byMode[mode] = REL.r4((ms.find((m) => m.appliesTo?.modes?.includes(mode)) || def).subsidy.est);
+      for (const mode of COST_MODES) byMode[mode] = REL.r4(tokenCell ? tokenCell.subsidy.est : (ms.find((m) => m.appliesTo?.modes?.includes(mode)) || def).subsidy.est);
       const targets = entries.filter((e) => e.billing === "subscription" && `${e.plan}|${e.modelId}` === k && !e._drop);
       if (!targets.length) {
         log(`Own quota measurement ${k}: no row to apply it to`);
@@ -4374,11 +4400,13 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       }
       const accounts = Math.max(...ms.map((m) => m.accounts || 1));
       const pp = ms.reduce((a, m) => a + (m.meter?.ppConsumed || 0), 0);
-      const date = ms.map((m) => m.date).sort().at(-1);
+      const date = [...ms.map((m) => m.date), ...(tokenCell ? [tokenCell.date] : [])].sort().at(-1);
       const harness = String(def.harness || "").replace(/\s+CLI$/, "");
       const srcKind = accounts > 1 ? "S3" : "S4";
       const lines = [`Our measurement: ${accounts} account${accounts === 1 ? "" : "s"}, ${harness}, ${pp}% of the weekly limit, ${date}`];
-      if (ms.length > 1) {
+      if (tokenCell) {
+        lines.push(`The limit counts every kind of token at its API price, which gives ${tokenCell.subsidy.est.toFixed(tokenCell.subsidy.est >= 10 ? 1 : 2)}×.`);
+      } else if (ms.length > 1) {
         const parts = [...ms].sort((a, b) => b.subsidy.est - a.subsidy.est).map((m) => `${WORKLOAD_WORDS[m.workload] || m.workload} gets ${m.subsidy.est.toFixed(m.subsidy.est >= 10 ? 1 : 2)}×`); // same digits as the page's fmtMult
         const s = parts.join(" and ");
         lines.push(`${s[0].toUpperCase()}${s.slice(1)}.`);
@@ -4389,22 +4417,32 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       const verdicts = new Map(ms.map((m) => [m, REL.ownMeasurementVerdict(m)]));
       const contaminatedModes = COST_MODES.filter((mode) => verdicts.get(fileOf(mode)).verdict === "contaminated");
       // Workload gap: the widest $/pp ratio between two workloads of the cell, and their $-mix distance.
-      const gap = REL.workloadGap(ms);
+      const gap = tokenCell ? null : REL.workloadGap(ms);
       if (gap) ownWorkloadGaps.push({ cell: k, ...gap });
       for (const e of targets) {
         const prev = e.subsidyMultiple;
         const replaced = { id: e.id.replace(/@.*/, ""), origin: e.origin, subsidy: prev, lines: e._chain?.lines ?? [] };
+        // An upstream measurement of this cell (not a transfer) more than ×1.3 from our token subsidy stays
+        // in the sources and bounds the agent / turn range: a different workload, not a wrong number.
+        const upstreamShown = Boolean(tokenCell && e._chain && !REL.chainDerived(e._chain) && Math.abs(Math.log(prev / tokenCell.subsidy.est)) > Math.log(1.3));
+        if (upstreamShown) replaced.shown = true;
+        const upstreamName = { fei2411: "Fei2411", "priors-repo": "Priors" }[e.origin] || "Another source";
+        const ownLines = upstreamShown
+          ? [...lines, `${upstreamName} measured ${prev.toFixed(prev >= 10 ? 1 : 2)}× (${replaced.lines[0]}) and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`]
+          : lines;
         // The tokens metric (3:1 input:output, no cache) lies outside the measured workloads: σ grows with the distance.
         const tokShares = REL.tokensMetricShares(e.aaPricing);
         const extrap = gap && tokShares ? REL.extrapolationSigma({ gap, from: REL.usdShares(fileOf("tokens")), to: tokShares }) : null;
-        e._own = { contaminatedModes, extrap: extrap ? { tokens: extrap } : {} };
-        e.id = e.id.replace(/^[^:]+::/, "own-measurement::");
+        e._own = { contaminatedModes, extrap: extrap ? { tokens: extrap } : {}, token: Boolean(tokenCell), upstream: upstreamShown ? prev : null, upstreamName };
+        // Fei ids are `<plan>::<model>`, Priors ids `<origin>::<plan>::<model>`: keep the plan in both.
+        const idRest = e.id.replace(/^[^:]+::/, "");
+        e.id = `own-measurement::${idRest.includes("::") ? idRest : `${e.plan.toLowerCase().replace(/[^a-z0-9]+/g, "-")}::${idRest}`}`;
         e.origin = "own-measurement";
         e.isPreliminary = false;
         e.estimateType = null;
         e.confidence = "medium";
-        e.subsidyMultiple = REL.r4(def.subsidy.est);
-        e.subsidyByMode = byMode;
+        e.subsidyMultiple = tokenCell ? byMode.task : REL.r4(def.subsidy.est);
+        e.subsidyByMode = { ...byMode };
         if (e.listBlendedUsdPerMtok > 0) e.realUsdPerMtok = e.listBlendedUsdPerMtok / byMode.tokens;
         e.monthlyTokens = null;
         e.dataDate = date;
@@ -4421,12 +4459,65 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           verdict: verdicts.get(m).verdict,
           ...(verdicts.get(m).falsePositives.length ? { falsePositives: verdicts.get(m).falsePositives } : {}),
         }));
-        e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines };
-        e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...lines] });
-        ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, previousId: replaced.id, byMode, contaminatedModes, extrapolation: e._own.extrap });
+        e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines, ...(replaced.shown ? { shown: true } : {}) };
+        e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...ownLines] });
+        if (tokenCell) ownTokenCells.push({ plan: e.plan, modelId: e.modelId, subsidy: byMode.task, upstream: prev, lines, date, accounts, srcKind, contaminatedModes, ownMeasurement: e.ownMeasurement, sourceNote: e.sourceNote });
+        ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, previousId: replaced.id, byMode, contaminatedModes, extrapolation: e._own.extrap, ...(tokenCell ? { tokenSubsidy: byMode.task } : {}) });
       }
-      log(`Own quota measurement ${k}: ${JSON.stringify(byMode)} on ${targets.length} row(s)`);
+      log(`Own quota measurement ${k}: ${tokenCell ? `token subsidy ${byMode.task}` : JSON.stringify(byMode)} on ${targets.length} row(s)`);
     }
+    // Sibling plans of a measured token cell (same family and model, a direct upstream value that is a
+    // whole multiple of the measured plan's upstream value): plan ratio × our token subsidy in every
+    // metric. The upstream value stays in the sources when it is more than ×1.3 away; when it agrees,
+    // the row keeps the upstream grade if that is the tighter one.
+    ownMeasurementStats.planRatios = [];
+    const NAMES = { fei2411: "Fei2411", "priors-repo": "Priors" };
+    for (const cell of ownTokenCells) {
+      const family = cell.plan.split(" ")[0];
+      for (const e of entries) {
+        if (e.billing !== "subscription" || e._drop || e.unmetered || e.origin === "own-measurement" || e.plan.split(" ")[0] !== family || e.modelId !== cell.modelId) continue;
+        if (!e._chain || REL.chainDerived(e._chain) || !(e.subsidyMultiple > 0)) continue;
+        const ratio = Math.round(e.subsidyMultiple / cell.upstream);
+        if (ratio < 2 || Math.abs(e.subsidyMultiple / cell.upstream - ratio) > 0.01) continue;
+        const prev = e.subsidyMultiple;
+        const S = REL.r4(ratio * cell.subsidy);
+        const shown = Math.abs(Math.log(prev / S)) > Math.log(1.3);
+        const name = NAMES[e.origin] || "Another source";
+        const replaced = { id: e.id.replace(/@.*/, ""), origin: e.origin, subsidy: prev, lines: e._chain.lines ?? [], ...(shown ? { shown: true } : {}) };
+        const derived = [
+          { k: cell.srcKind, s: REL.STEP_SIGMA[cell.srcKind], t: `${cell.accounts} account${cell.accounts === 1 ? "" : "s"}, own logs, ${cell.plan}` },
+          { k: "P1", s: REL.STEP_SIGMA.P1, t: `${cell.plan} × ${ratio}` },
+        ];
+        const confirmed = !shown && e._chain.s < REL.qsum(...derived.map((x) => x.s));
+        const times = ratio === 2 ? "twice" : `${ratio} times`;
+        const lines = [
+          `${times[0].toUpperCase()}${times.slice(1)} our ${cell.plan} measurement: every source gives this plan ${times} the ${cell.plan.replace(/^\S+ /, "")} value per dollar.`,
+          ...cell.lines.slice(1),
+          ...(shown ? [`${name} lists ${prev.toFixed(prev >= 10 ? 1 : 2)}× for this plan${/\d{4}-\d{2}-\d{2}$/.test(replaced.lines[0] || "") ? ` as of ${replaced.lines[0].slice(-10)}` : ""} and did not state the workload. The difference matches cache misses in coding-agent work that the limit does not count.`] : []),
+        ];
+        e._own = { contaminatedModes: cell.contaminatedModes, extrap: {}, token: true, upstream: shown ? prev : null, upstreamName: name };
+        const idRest = e.id.replace(/^[^:]+::/, "");
+        e.id = `own-measurement::${idRest.includes("::") ? idRest : `${e.plan.toLowerCase().replace(/[^a-z0-9]+/g, "-")}::${idRest}`}`;
+        e.origin = "own-measurement";
+        e.isPreliminary = false;
+        e.estimateType = null;
+        e.confidence = "medium";
+        e.subsidyMultiple = S;
+        e.subsidyByMode = Object.fromEntries(COST_MODES.map((m) => [m, S]));
+        if (e.listBlendedUsdPerMtok > 0) e.realUsdPerMtok = e.listBlendedUsdPerMtok / S;
+        e.monthlyTokens = null;
+        e.dataDate = cell.date;
+        e.sourceNote = cell.sourceNote;
+        e.decisionNote = null;
+        e.preliminary = null;
+        e.ownMeasurement = cell.ownMeasurement;
+        e.planRatio = { from: cell.plan, ratio, ...(confirmed ? { confirmedBy: replaced.id } : {}) };
+        e.replaced = replaced;
+        e._chain = REL.makeChain({ steps: confirmed ? e._chain.steps : derived, lines });
+        ownMeasurementStats.planRatios.push({ cell: `${e.plan}|${e.modelId}`, id: e.id, from: cell.plan, ratio, subsidy: S, previous: prev, previousId: replaced.id, shown, confirmed });
+      }
+    }
+    if (ownTokenWeights) ownMeasurementStats.tokenWeights = { file: ownTokenWeights.file, status: ownTokenWeights.status, sets: ownTokenWeights.sets, sigma: ownTokenWeights.sigma, cells: [...ownTokenWeights.cells.keys()] };
   }
 
   // ---- Reliability: deterministic sources (API list price, published credit pools) ----
@@ -4942,10 +5033,28 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   }
   const baseById = new Map(entries.map((e) => [e.id, e]));
   const sampleKnown = (b) => Boolean(b._sampleMix || b._sampleKind === "t3" || (b._x1 && b._x1.refs.every((r) => sampleKnown(r.t) && sampleKnown(r.a))));
-  // ChatGPT token mix (W1): the measured gap between our two Plus workloads (REL.workloadGapSigma).
-  const chatgptGap = ownWorkloadGaps.filter((g) => /^ChatGPT\b/.test(g.cell)).sort((a, b) => b.lnGap - a.lnGap)[0] || null;
+  // ChatGPT token mix (W1) on rows without our token subsidy: an upstream sample may or may not hold
+  // re-sent input the meter skips, so the widest measured effective ÷ token subsidy ratio is the 80%
+  // range (REL.workloadGapSigma). Without a miss-share file: the gap between two measured workloads.
+  const chatgptMiss = ownMisses && /^ChatGPT\b/.test(ownMisses.plan || "") ? ownMisses : null;
+  const chatgptGap = chatgptMiss
+    ? { cell: chatgptMiss.file, lnGap: chatgptMiss.lnGap }
+    : ownWorkloadGaps.filter((g) => /^ChatGPT\b/.test(g.cell)).sort((a, b) => b.lnGap - a.lnGap)[0] || null;
   const chatgptMixSigma = REL.workloadGapSigma(chatgptGap?.lnGap ?? null);
   ownMeasurementStats.chatgptMixSigma = { sigma: chatgptMixSigma, from: chatgptGap ? { cell: chatgptGap.cell, ratio: REL.r4(Math.exp(chatgptGap.lnGap)) } : null };
+  // Uncached-input share of each cost's API $: the row's own AA agent tokens / T3 turn tokens, else
+  // the median over ChatGPT rows that have them.
+  const missTokens = {
+    agent: (e) => (e.codingAgent?.estimate ? null : e.codingAgent?.tokens || null),
+    turn: (e) => (e.t3Turn?.perTurn ? { uncached: e.t3Turn.perTurn.fresh, cached: e.t3Turn.perTurn.cached, output: e.t3Turn.perTurn.output } : null),
+  };
+  const missShareOf = (e, m) => REL.uncachedUsdShare(missTokens[m](e), e.aaPricing);
+  const missFallback = {};
+  for (const m of Object.keys(missTokens)) {
+    const us = expandedEntries.filter((e) => /^ChatGPT\b/.test(e.plan) && e.billing === "subscription").map((e) => missShareOf(e, m)).filter((u) => u > 0).sort((a, b) => a - b);
+    missFallback[m] = us.length ? REL.r4(us[Math.floor((us.length - 1) / 2)]) : null;
+  }
+  let cacheMissRows = 0;
   const vendorMixSigma = (e) => {
     if (e.billing === "metered" || ["kilo-pass", "ollama-cloud", "artificial-analysis"].includes(e.origin)) return 0;
     if (/^ChatGPT\b/.test(e.plan)) return chatgptMixSigma;
@@ -5132,7 +5241,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       if (appliedAny) quotaRowsApplied++;
       quotaCellRef = { cells: qc.keys, status: decision.status, applied: appliedAny };
     } else {
-      const ws = vendorMixSigma(e);
+      // Our token subsidy: the fitted weights' own interval replaces the vendor term.
+      const ws = e._own?.token && ownTokenWeights ? ownTokenWeights.sigma : vendorMixSigma(e);
       for (const m of modes) w[m] = ws;
       // Own measurement: a metric outside the measured workloads' mix adds the extrapolation term.
       for (const [m, s] of Object.entries(e._own?.extrap || {})) w[m] = REL.r4(REL.qsum(ws, s));
@@ -5142,7 +5252,26 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     // Subsidy steps that apply to one cost metric only (`x`): Agent SDK client weighting in T3 mode.
     let x = null;
     // Own measurement whose (effective) verdict is contaminated: other use on the account possible.
+    // Range centre of one cost metric, as a ln shift from the point (`d`): a one-sided step.
+    let d = null;
     for (const m of e._own?.contaminatedModes || []) (x ||= {})[m] = REL.r4(REL.STEP_SIGMA.attribution);
+    // Our token subsidy on a Codex plan: agent and turn costs may hold re-sent input the meter skips.
+    if (e._own?.token && chatgptMiss && /^ChatGPT\b/.test(e.plan)) {
+      for (const m of Object.keys(missTokens)) {
+        if (!(c[m] > 0)) continue;
+        const own = missShareOf(e, m);
+        // Top of the range: the largest measured miss share, or a shown upstream measurement above it.
+        const runsHi = 1 / (1 - chatgptMiss.hi);
+        const upHi = e._own.upstream > 0 ? e._own.upstream / e.subsidyMultiple : 0;
+        const cf = REL.cacheMissFactor(own ?? missFallback[m], chatgptMiss.phiHi, Math.max(runsHi, upHi));
+        if (!cf) continue;
+        e.subsidyByMode = { ...e.subsidyByMode, [m]: REL.r4(e.subsidyMultiple * cf.f) };
+        (e.cacheMiss ||= {})[m] = { f: cf.f, lo: cf.lo, hi: cf.hi, top: upHi > runsHi ? "upstream" : "runs", ...(upHi > runsHi ? { source: e._own.upstreamName } : {}), share: cf.share, uncached: REL.r4(own ?? missFallback[m]), ...(own == null ? { fallback: true } : {}) };
+        (x ||= {})[m] = REL.r4(REL.qsum(x[m], cf.sigma));
+        (d ||= {})[m] = -cf.shift;
+      }
+      if (e.cacheMiss) cacheMissRows++;
+    }
     if (APPLY_SDK_CLIENT_MULTIPLIER && c.turn && isClaudeFirstParty(e.plan) && e.billing === "subscription" && !e.unmetered) {
       const k = REL.SDK_CLIENT;
       e.clientFactor = { turn: { f: REL.r4(1 / k.central), lo: REL.r4(1 / k.hi), hi: REL.r4(1 / k.lo), k: "sdkClient" } };
@@ -5156,6 +5285,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       w,
       c,
       ...(x ? { x } : {}),
+      ...(d ? { d } : {}),
       score: { ii: REL.r4(eff.pts), ...(agentPts != null ? { agent: agentPts } : {}) },
       cap: capped ? "speculative" : ch.cap || null,
       chain: key,
@@ -5180,8 +5310,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     rel.level = level;
     rel.sigma = REL.r4(sigma);
     if (real != null) {
-      rel.lo = Number((real * Math.exp(-REL.Z80 * sigma)).toPrecision(4));
-      rel.hi = Number((real * Math.exp(REL.Z80 * sigma)).toPrecision(4));
+      rel.lo = Number((real * Math.exp((d?.task ?? 0) - REL.Z80 * sigma)).toPrecision(4));
+      rel.hi = Number((real * Math.exp((d?.task ?? 0) + REL.Z80 * sigma)).toPrecision(4));
     }
     e.rel = rel;
     levelCounts[level]++;
@@ -5191,6 +5321,20 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       const lv = REL.worseLevel(REL.levelFromSigma(REL.qsum(rel.s, w[m], c[m], x?.[m])), REL.levelFromScore(rel.score.ii), rel.cap);
       (levelCountsByMode[m] ||= { high: 0, medium: 0, low: 0, speculative: 0 })[lv]++;
     }
+  }
+
+  if (chatgptMiss) {
+    ownMeasurementStats.cacheMiss = {
+      file: chatgptMiss.file,
+      runs: chatgptMiss.runs,
+      shares: chatgptMiss.shares.map(REL.r4),
+      lo: REL.r4(chatgptMiss.lo),
+      hi: REL.r4(chatgptMiss.hi),
+      shareOfUncachedHi: REL.r4(chatgptMiss.phiHi),
+      apiBilling: chatgptMiss.apiBilling,
+      fallbackUncached: missFallback,
+      rows: cacheMissRows,
+    };
   }
 
   // Calibration ledger: read, append this run's cells, score old ranges against new direct values.

@@ -1,0 +1,101 @@
+{
+  "schema": "ai-plan-value.quota-measurement/1",
+  "tag": "plus-sol61-A1",
+  "workload": "agentic coding",
+  "plan": "ChatGPT Plus",
+  "planPriceUsd": 20,
+  "model": "gpt-6.1-sol",
+  "siteModelId": "gpt-6-1-sol",
+  "effort": "medium",
+  "harness": "Codex CLI",
+  "harnessVersion": "0.172.0",
+  "accounts": 1,
+  "date": "2026-11-28",
+  "calls": 610,
+  "window": "weekly",
+  "meter": {
+    "from": 51,
+    "to": 5,
+    "ppConsumed": 12,
+    "resets": 1
+  },
+  "prices": {
+    "unit": "USD per 1M tokens",
+    "input": 2,
+    "cachedInput": 0.1,
+    "output": 10,
+    "asOf": "2026-11-28"
+  },
+  "tokens": {
+    "input": 9518966,
+    "cachedInput": 8216576,
+    "uncachedInput": 1302390,
+    "output": 302602,
+    "reasoning": 18653
+  },
+  "apiUsd": {
+    "uncachedInput": 2.60478,
+    "cachedInput": 0.821658,
+    "output": 3.02602,
+    "total": 6.452458
+  },
+  "usdPerPp": {
+    "est": 0.534698,
+    "ci95": [
+      0.521421,
+      0.547975
+    ],
+    "relSe": 0.010977
+  },
+  "monthlyApiUsd": {
+    "est": 213.879077,
+    "ci95": [
+      208.568299,
+      219.189855
+    ]
+  },
+  "subsidy": {
+    "est": 10.693954,
+    "ci95": [
+      10.428415,
+      10.959493
+    ],
+    "sigmaLn": 0.010977,
+    "definition": "monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $20",
+    "monthFactor": 4,
+    "monthFactorSource": "site convention: Fei2411 \"×4周\", monthly value = 4 weekly pools (scripts/refresh-data.mjs)",
+    "ci95Label": "fit precision for this workload (excludes the workload effect)"
+  },
+  "appliesTo": {
+    "modes": [
+      "agent",
+      "cursor",
+      "turn"
+    ],
+    "default": true
+  },
+  "flags": [
+    {
+      "code": "window_reset",
+      "severity": "info",
+      "detail": "5h window reset 1× during the run; one intercept per window"
+    },
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "5h: no single line through every step; the meter does not follow API $ exactly"
+    },
+    {
+      "code": "window_reset",
+      "severity": "warning",
+      "detail": "weekly window reset 1× during the run; one intercept per window"
+    },
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "weekly: no single line through every step; the meter does not follow API $ exactly"
+    }
+  ],
+  "verdict": "check",
+  "kitVersion": "1.3.0"
+}
