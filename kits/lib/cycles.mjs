@@ -35,15 +35,9 @@
 
 import * as RF from "../codex/scripts/rollout-fit.mjs";
 import { splitEpochs } from "./epochs.mjs";
-import { CAP_SLACK_PP, DEFAULT_PRECISION, capFor, relHalfWidth, usedPp } from "./stop.mjs";
+import { CAP_SLACK_PP, DEFAULT_PRECISION, MIN_PRECISION_CYCLES, capFor, relHalfWidth, usedPp } from "./stop.mjs";
 
-export { CAP_SLACK_PP };
-/**
- * Cycles a precision stop needs: 2, so that the interval carries a between-cycle term. On the
- * real Plus run A (GPT-6.2 Sol), one cycle gave 14.04× ±4.5% (fit only) against 13.22× for the
- * whole run: the within-fit interval alone misses the cycle-to-cycle spread.
- */
-export const MIN_PRECISION_CYCLES = 2;
+export { CAP_SLACK_PP, MIN_PRECISION_CYCLES };
 const Z95 = 1.959964;
 const MAX_LEVELS = 80;
 /** Smallest 1-2-5 step ≥ x. */

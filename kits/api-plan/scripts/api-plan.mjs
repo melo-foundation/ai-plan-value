@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import { ADAPTERS, adapterFor, allowancePrimary, apiModelOf, baseUrlFor, planAllowance, windowDef, MeterShapeError } from "./adapters.mjs";
 import { siteModelId, priceFromSite, parsePriceOption, nearModels, priceUsage, plansFor, planFee, siteRef } from "./site.mjs";
 import { analyseRun, apiStop, armBudget, finerWindow, RESULT_SCHEMA, RUN_SCHEMA, typedResolution, windowRatio } from "./fit.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WHOLE, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, armPlanPoints, capFor, capText, monthSharePct, wholePercent, MIN_STOP_STEPS, manualEvery, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WHOLE, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, armPlanPoints, capFor, capText, monthSharePct, wholePercent, MIN_STOP_STEPS, manualEvery, lowPrecisionReason, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { WORKLOAD_CYCLE, promptAt, WORKLOAD_VERSION, workloadHash, approxTokens } from "../workload/prompts.mjs";
 import { API_ARM_CYCLE, API_ARMS, ARM_MAX_TOKENS, ARM_WORKLOAD_VERSION, armPromptAt, armWorkloadHash } from "../workload/arms.mjs";
 import * as WT from "./weights.mjs";
@@ -993,7 +993,7 @@ async function cmdRun(a) {
   }
   if (interrupted) run.stopReason = "interrupted";
   log(`\nstopped: ${run.stopReason}`);
-  if (!arm && !run.stopRule.reached && run.calls.length) log(`low precision: ${run.stopRule.halfWidth == null ? "no 95% interval" : `±${f(100 * run.stopRule.halfWidth, 1)}%`} at the stop; target ±${Math.round(precision * 100)}%`);
+  if (!arm && !run.stopRule.reached && run.calls.length) log(`low precision: ${lowPrecisionReason({ precision, ...run.stopRule }).short}`);
   if (interrupted < 2) {
     if (ctx.mode === "manual") log(`waiting ${settleMin} min for the dashboard to update`);
     await sleep(settleMin * 60000);

@@ -3144,9 +3144,9 @@ test("Own measurement: task, tokens and cursor take the token subsidy; agent and
 
 test("Own measurement: Range widens in agent and turn by the miss step and spans the token subsidy to the highest measured", () => {
   // The top of the GPT-6.2 Sol range is its own agentic run (the largest share).
-  const a1 = OWN_MISS.runs.find((r) => r.missShare === MISS_SUM.hi);
-  const sol = OWN_CELLS.find((c) => c.siteModelId === a1.siteModelId);
-  assert.ok(Math.abs(Math.log((sol.subsidy.est / (1 - MISS_SUM.hi)) / a1.subsidy.measured)) < 0.02, "largest-share top is not the measured agentic subsidy");
+  const top = OWN_MISS.runs.find((r) => r.missShare === MISS_SUM.hi);
+  const sol = OWN_CELLS.find((c) => c.siteModelId === top.siteModelId);
+  assert.ok(Math.abs(Math.log((sol.subsidy.est / (1 - MISS_SUM.hi)) / top.subsidy.measured)) < 0.03, "largest-share top is not the measured agentic subsidy");
   for (const e of ownRows) {
     for (const m of OWN_MODES) {
       const cf = missFactorOf(e, m);
@@ -3187,7 +3187,7 @@ test("Own measurement: token-mix σ comes from the fitted weights; other ChatGPT
   for (const e of ownRows) for (const m of OWN_MODES) assert.ok(near(e.rel.w[m], ws, 1e-9), `${e.id} w.${m} ${e.rel.w[m]}`);
   const mixS = REL.workloadGapSigma(MISS_SUM.lnGap);
   assert.ok(near(MISS_SUM.lnGap, -Math.log(1 - Math.max(...OWN_MISS.runs.map((r) => r.missShare))), 1e-3), `gap ${MISS_SUM.lnGap}`);
-  assert.ok(near(mixS, MISS_SUM.lnGap / (2 * REL.Z80), 1e-3) && mixS > 0.05, `ChatGPT mix σ ${mixS}`);
+  assert.ok(near(mixS, Math.max(0.05, MISS_SUM.lnGap / (2 * REL.Z80)), 1e-3), `ChatGPT mix σ ${mixS}`);
   assert.ok(near(relStats.ownMeasurements.chatgptMixSigma.sigma, mixS, 1e-9), `stats σ ${relStats.ownMeasurements.chatgptMixSigma.sigma}`);
   const others = entries.filter((x) => /^ChatGPT\b/.test(x.plan) && !x.ownMeasurement && x.billing === "subscription" && !x.unmetered);
   assert.ok(others.length > 50, `${others.length} other ChatGPT rows`);

@@ -243,7 +243,7 @@ export function fitRuns({ runs, model, plan = null, prices, boot = 400, seed = 1
   const subsidyByMix = pooledSubsidy(pooled, anchors, prices.models[model]);
   // arms on the fixed budget report no precision of their own; precision comes from pooled sets
   const precision = weightsPrecision({ windows, runs, target: runs.find((r) => r.stopRule)?.stopRule.precision ?? DEFAULT_PRECISION, pooled });
-  for (const r of precision.runs) if (r.reached === false && !r.capOnly) flag("arm_low_precision", "info", `${r.tag}: ${r.halfWidth == null ? "no 95% interval" : `±${Math.round(r.halfWidth * 1000) / 10}%`} on the ${r.stopWindow} meter at its stop; target ±${Math.round(precision.target * 100)}%`);
+  for (const r of precision.runs) if (r.reached === false && !r.capOnly) flag("arm_low_precision", "info", `${r.tag}: ${r.lowPrecision ?? `${r.halfWidth == null ? "no 95% interval" : `±${Math.round(r.halfWidth * 1000) / 10}%`} on the ${r.stopWindow} meter at its stop; target ±${Math.round(precision.target * 100)}%`}`);
   const sev = new Set(flags.map((f) => f.severity));
   const p = prices.models[model];
   return TW.roundDeep({

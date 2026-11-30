@@ -1,14 +1,15 @@
 # Codex cache misses on ChatGPT Plus
 
-Status: cause found; new kit runs pending. Last updated 2026-11-30.
+Status: Complete. Last updated 2026-11-30.
 
 ## Summary
 
-- The Codex kit's agentic runs on ChatGPT Plus lost 7–27% of their API cost to cache misses within a turn. Most of it came from one kit setting: `-c web_search="disabled"`.
+- The Codex kit's agentic runs on kit 1.4.0 lost 7–27% of their API cost to cache misses within a turn. Most of it came from one kit setting: `-c web_search="disabled"`.
 - With web search disabled, 12 of 328 follow-up calls in the controlled test had no cached tokens at all. With Codex's default tool list, 0 of 441 did.
 - Partial misses, where a call reuses only an older part of the context, happen with any setting: 3–5% of resent tokens at medium effort.
 - Kit 1.5.0 leaves web search at the Codex default. No task in the test called web search.
-- The token subsidies (9.59× GPT-6.2 Sol, 9.53× GPT-6.1 Sol, 7.47× GPT-6.2 Astra) do not depend on this. The site's ChatGPT agentic figures do.
+- Kit 1.5.0 runs: 0 zero-cached calls in 767 follow-up calls; m 7.9–10.6%.
+- The token subsidies (9.59× GPT-6.2 Sol, 9.53× GPT-6.1 Sol, 7.47× GPT-6.2 Astra) do not depend on this. The site's ChatGPT agentic figures use the kit 1.5.0 runs.
 
 ## Definitions
 
@@ -34,6 +35,8 @@ Kit 1.4.0, 20 tasks (`kits/codex/workload/tasks.mjs`, `TASKS_A`), Codex CLI 0.17
 | plus-astra62-A1 | GPT-6.2 Astra | 2026-11-28 | 97 | 97% | 2% | 1.0% | 2.6% | 6.7% (0.5–14.2) |
 
 Confidence intervals are bootstrapped over turns.
+
+These runs are superseded: `superseded` in `data/quota-measurements/chatgpt-plus-cache-misses.json`. They do not set the site's agent and turn figures.
 
 ## 2. Ruled out from the logs
 
@@ -97,11 +100,38 @@ The pi agent on the same ChatGPT login, last 30 days, from `node kits/misses.mjs
 
 pi has no sessions on GPT-6.2 Sol or GPT-6.1 Sol, and builds its context differently from Codex.
 
-## 5. Effect on the site
+## 5. Kit 1.5.0 runs
 
-- **Token subsidies:** unaffected. They come from the four single-kind runs and the fitted token weights.
-- **Agentic figures:** the ChatGPT Plus agent and turn figures add within-turn misses, which the meter does not charge. They use the shares in section 1 and are too high until the kit 1.5.0 runs replace them.
-- **Fei2411's 14.9× for GPT-6.1 Sol** sets that row's range top. It comes from one 6-point reading on a whole-percent meter (`points.csv`, 2026-11-10), which replaced a 31-point reading of their own that gives about 8.6×. Our measurement of the same cell is 9.53× (9.30–9.81).
+Same 20 tasks (`TASKS_A`), Codex CLI 0.172.0, medium effort, web search at the Codex default (no web search calls), ChatGPT Plus. plus-astra62-A2 ran on kit 1.5.1, which changes only `api-check`. Dates are the UTC date of the run start.
+
+| Run | Model | Date | Follow-up calls | Zero-cached | Miss ÷ resent | m (95% CI) | Measured subsidy (95% CI) |
+|---|---|---|---|---|---|---|---|
+| plus-A2 | GPT-6.2 Sol | 2026-11-29 | 361 | 0 | 3.1% | 10.6% (8.4–13.1) | 11.05× (10.93–11.16) |
+| plus-sol61-A2 | GPT-6.1 Sol | 2026-11-29 | 302 | 0 | 2.6% | 7.9% (5.7–9.8) | 10.20× (10.05–10.36) |
+| plus-astra62-A2 | GPT-6.2 Astra | 2026-11-30 | 104 | 0 | 2.6% | 9.4% (5.1–13.1) | 8.01× (7.80–8.22) |
+
+- m at list prices: GPT-6.2 Sol and GPT-6.1 Sol $2 / $0.10 / $10 per 1M input / cached / output tokens; GPT-6.2 Astra $8 / $0.40 / $40.
+- Miss ÷ uncached-input $: 0.278, 0.252, 0.242.
+- Measured subsidy × (1 − m): 9.87×, 9.39×, 7.25×.
+- plus-astra62-A2: verdict `check`, `low_precision`: stopped at the +10 pp weekly cap after 1 whole cycle; a precision stop needs 2.
+- Source: kit result files, re-analysed with `codex-quota.mjs analyse --run <tag>` (kit 1.5.2). Public copies: `data/quota-measurements/chatgpt-plus-<model>-agentic-a2.json`.
+
+## 6. Effect on the site
+
+- **Token subsidies:** unchanged: 9.59× GPT-6.2 Sol (four single-kind runs), 9.53× GPT-6.1 Sol and 7.47× GPT-6.2 Astra (plus-sol61-A1 and plus-astra62-A1 with re-sent input fitted as its own kind, weight 0).
+- **Agentic figures:** agent and turn figures on ChatGPT Plus and Pro × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra use the section 5 shares: `shares[]` 0.079, 0.094, 0.106; largest miss ÷ uncached-input $ 0.278; range top × 1.119 (1 ÷ (1 − 0.106)); factor per row × 1.03–1.06.
+
+| Row | Agent, medium (range) | Turn, medium (range) |
+|---|---|---|
+| ChatGPT Plus × GPT-6.2 Sol | 10.00× (9.59–10.73) | 9.89× (9.59–10.73) |
+| ChatGPT Plus × GPT-6.1 Sol | 9.94× (9.53–10.66) | 9.86× (9.53–10.66) |
+| ChatGPT Plus × GPT-6.2 Astra | 7.87× (7.47–8.36) | 7.73× (7.47–8.36) |
+| ChatGPT Pro 10x / 20x / 500 × GPT-6.2 Sol | 20.00× (19.18–21.46) | 19.77× (19.18–21.46) |
+| ChatGPT Pro 10x / 20x / 500 × GPT-6.1 Sol | 19.87× (19.06–21.33) | 19.72× (19.06–21.33) |
+| ChatGPT Pro 10x / 20x / 500 × GPT-6.2 Astra | 15.73× (14.94–16.72) | 15.45× (14.94–16.72) |
+
+- Other ChatGPT rows: σ_W 0.05 (floor; −ln(1 − 0.106) ÷ 2.563 = 0.044).
+- **Fei2411's 14.9× for GPT-6.1 Sol** is shown in that row's sources and sets no value or range. It comes from one 6-point reading on a whole-percent meter (`points.csv`, 2026-11-10), which replaced a 31-point reading of their own that gives about 8.6×. Our measurement of the same cell is 9.53× (9.30–9.81).
 
 ## Data
 

@@ -156,6 +156,12 @@ export const ARM_POINTS_WHOLE = ARM_PLAN_BUDGET_WHOLE / ARMS_PER_SET;
 export const ARM_POINTS_DECIMAL = ARM_POINTS_WHOLE / 2;
 /** Fewest steps for a usable fit (and for the Codex hours cap). */
 export const MIN_STOP_STEPS = 3;
+/**
+ * Cycles a precision stop needs (kits/lib/cycles.mjs): 2, so that the interval carries a
+ * between-cycle term. On the real Plus run A (GPT-6.2 Sol), one cycle gave 14.04× ±4.5% (fit only)
+ * against 13.22× for the whole run: the within-fit interval alone misses the cycle-to-cycle spread.
+ */
+export const MIN_PRECISION_CYCLES = 2;
 /** What a result's 95% interval covers: the fit on this workload's token mix, not other workloads. */
 export const CI_LABEL = "fit precision for this workload (excludes the workload effect)";
 
@@ -192,10 +198,36 @@ export function precisionText(precision, windowWord = "meter", cycleLength = nul
 /** "±12.3%" */
 export const pctText = (x) => `±${Math.round(x * 1000) / 10}%`;
 
-/** The low_precision flag detail for a run's stopRule, or null when the rule was reached, is cap only (a token-weight arm) or absent. */
-export function lowPrecisionDetail(rule) {
+/**
+ * Why a run's stopRule missed the precision stop, or null when the rule was reached, is cap only
+ * (a token-weight arm) or absent. An interval wider than the target names its width; a run that
+ * stopped with an interval but too few whole cycles names the count (its interval may already be
+ * inside the target, so its width would read as a pass); no interval at all says so. Otherwise the run
+ * stopped (cap, hours, ceiling) away from the tick its last whole-cycle estimate sits on.
+ * Returns { kind: "wide" | "cycles" | "none" | "tick", text, short }: short is the run-log form.
+ */
+export function lowPrecisionReason(rule) {
   if (!rule || rule.reached || rule.capOnly) return null;
-  return `95% interval ${rule.halfWidth == null ? "not reached" : pctText(rule.halfWidth)} of the estimate on the ${rule.stopWindow ?? rule.window} meter at the stop; target ${pctText(rule.precision)}`;
+  const win = rule.stopWindow ?? rule.window;
+  const target = pctText(rule.precision ?? DEFAULT_PRECISION);
+  const hw = rule.halfWidth;
+  if (hw != null && hw > (rule.precision ?? DEFAULT_PRECISION)) {
+    return { kind: "wide", text: `95% interval ${pctText(hw)} of the estimate on the ${win} meter at the stop; target ${target}`, short: `${pctText(hw)} at the stop; target ${target}` };
+  }
+  if (hw == null) return { kind: "none", text: `95% interval not reached on the ${win} meter at the stop; target ${target}`, short: `no 95% interval at the stop; target ${target}` };
+  const min = rule.minCycles ?? MIN_PRECISION_CYCLES;
+  const cycles = rule.estimate?.cycles ?? rule.cycles ?? null;
+  if (cycles != null && cycles < min) {
+    const c = `${cycles} whole cycle${cycles === 1 ? "" : "s"} at the stop`;
+    return { kind: "cycles", text: `${c} on the ${win} meter; a precision stop needs ${min}`, short: `${c}; a precision stop needs ${min}` };
+  }
+  const t = `stopped between ${win} meter ticks; ${pctText(hw)} at the last whole-cycle tick`;
+  return { kind: "tick", text: t, short: t };
+}
+
+/** The low_precision flag detail for a run's stopRule (lowPrecisionReason), or null. */
+export function lowPrecisionDetail(rule) {
+  return lowPrecisionReason(rule)?.text ?? null;
 }
 
 /** Stop rule record kept in a run manifest; update() copies a decide() result into it. */
@@ -217,7 +249,7 @@ export function monthSharePct(usedPoints, window) {
  */
 export function ruleRecord({ precision, maxPct, window, fineWindow = null, cycleLength = null, capOnly = false, extra = {} }) {
   const { monthSharePct: share, perMonth, floorTicks } = capBasis(window);
-  return { rule: capOnly ? "fixed budget (cap only)" : "tick-aligned whole cycles", precision, maxPct, capSlackPp: CAP_SLACK_PP, minCycles: 2, cycleLength, window, fineWindow, capBasis: { monthSharePct: share, perMonth, floorTicks }, ...(capOnly ? { capOnly: true } : {}), ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, usedMonthSharePct: perMonth == null ? null : 0, stopWindow: null, fine: [] };
+  return { rule: capOnly ? "fixed budget (cap only)" : "tick-aligned whole cycles", precision, maxPct, capSlackPp: CAP_SLACK_PP, minCycles: MIN_PRECISION_CYCLES, cycleLength, window, fineWindow, capBasis: { monthSharePct: share, perMonth, floorTicks }, ...(capOnly ? { capOnly: true } : {}), ...extra, reached: false, halfWidth: null, steps: 0, usedPp: 0, usedMonthSharePct: perMonth == null ? null : 0, stopWindow: null, fine: [] };
 }
 /**
  * stopWindow: the window the rule ran on (the plan window for subsidy runs; for token-weight arms
@@ -260,7 +292,7 @@ export function weightsPrecision({ windows, runs, target = DEFAULT_PRECISION, po
     const worst = all.some((v) => v == null) ? null : Math.max(...all);
     out[w] = { scale, kinds, worst };
   }
-  const fitRuns = runs.filter((r) => r.role === "fit").map((r) => ({ tag: r.tag, arm: r.arm, set: r.set ?? null, capOnly: !!r.stopRule?.capOnly, reached: r.stopRule ? !!r.stopRule.reached : null, halfWidth: r.stopRule?.halfWidth ?? null, stopWindow: r.stopRule ? r.stopRule.stopWindow ?? r.stopRule.window : null }));
+  const fitRuns = runs.filter((r) => r.role === "fit").map((r) => ({ tag: r.tag, arm: r.arm, set: r.set ?? null, capOnly: !!r.stopRule?.capOnly, reached: r.stopRule ? !!r.stopRule.reached : null, halfWidth: r.stopRule?.halfWidth ?? null, stopWindow: r.stopRule ? r.stopRule.stopWindow ?? r.stopRule.window : null, lowPrecision: lowPrecisionDetail(r.stopRule) }));
   const pool = {};
   for (const [w, x] of Object.entries(pooled?.windows || {})) {
     if (!x.usable) continue;

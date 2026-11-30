@@ -311,7 +311,7 @@ test("run stops at the +--max-pct weekly cap when ±precision is out of reach: f
     assert.ok(manifest.stopRule.usedPp >= 3 && manifest.stopRule.usedPp < 4, String(manifest.stopRule.usedPp));
     assert.equal(manifest.stopRule.reached, false);
     // 0.9 weekly pp a task: no whole 20-task cycle fits in +3 pp, so there is no interval at the stop
-    assert.match(r.stdout, /low precision: (±[\d.]+%|no 95% interval) at the stop; target ±0%/);
+    assert.match(r.stdout, /low precision: (±[\d.]+%|no 95% interval) at the stop; target ±0\.1%/);
     const f = result.flags.find((x) => x.code === "low_precision");
     assert.ok(f && f.severity === "warning", JSON.stringify(result.flags));
     assert.match(f.detail, /on the weekly meter at the stop/);

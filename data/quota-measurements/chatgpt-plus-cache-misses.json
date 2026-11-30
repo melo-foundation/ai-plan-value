@@ -28,134 +28,126 @@
   },
   "apiBilling": "unconfirmed",
   "apiBillingNote": "The run logs report these tokens as uncached. Whether the OpenAI API bills them at the uncached price is not confirmed.",
-  "sharesDefinition": "one entry per measured agentic Codex run; append new runs here",
+  "sharesDefinition": "one entry per measured agentic Codex run with web search at the Codex default (kit 1.5.0 or later); append new runs here",
   "shares": [
     {
-      "tag": "plus-A1",
+      "tag": "plus-A2",
       "source": "own run",
       "model": "gpt-6.2-sol",
-      "date": "2026-11-27",
-      "missShare": 0.269758
+      "date": "2026-11-29",
+      "missShare": 0.106301
     },
     {
-      "tag": "plus-sol61-A1",
+      "tag": "plus-sol61-A2",
       "source": "own run",
       "model": "gpt-6.1-sol",
-      "date": "2026-11-28",
-      "missShare": 0.11656
+      "date": "2026-11-29",
+      "missShare": 0.078957
     },
     {
-      "tag": "plus-astra62-A1",
+      "tag": "plus-astra62-A2",
       "source": "own run",
       "model": "gpt-6.2-astra",
-      "date": "2026-11-28",
-      "missShare": 0.067151
+      "date": "2026-11-30",
+      "missShare": 0.094459
     }
   ],
+  "followUpDefinition": "follow-up call: a call after a turn's first; zeroCachedCalls: follow-up calls with no cached tokens; missShareOfResent: miss tokens ÷ min(input, previous call's input) over follow-up calls; missShareCi95: bootstrap over turns",
   "runs": [
     {
-      "tag": "plus-A1",
+      "tag": "plus-A2",
       "workload": "agentic coding",
       "model": "gpt-6.2-sol",
       "siteModelId": "gpt-6-2-sol",
-      "date": "2026-11-27",
-      "calls": 643,
-      "turns": 114,
-      "followUpCalls": 529,
-      "cachedShareOfInputTokens": 0.802491,
-      "apiUsd": 7.433338,
-      "uncachedInputUsd": 4.215894,
-      "missUsd": 2.005206,
-      "missShare": 0.269758,
-      "missShareOfUncachedInput": 0.47563,
+      "date": "2026-11-29",
+      "kitVersion": "1.5.0",
+      "webSearch": "default",
+      "calls": 446,
+      "turns": 85,
+      "followUpCalls": 361,
+      "zeroCachedCalls": 0,
+      "missShareOfResent": 0.030921,
+      "cachedShareOfInputTokens": 0.911353,
+      "apiUsd": 3.942181,
+      "uncachedInputUsd": 1.505622,
+      "missUsd": 0.419058,
+      "missShare": 0.106301,
+      "missShareOfUncachedInput": 0.278329,
+      "missShareCi95": [
+        0.083624,
+        0.131101
+      ],
       "subsidy": {
-        "measured": 13.21881,
-        "withoutMisses": 9.652924
-      },
-      "fitAlone": {
-        "usdPerPp": 0.484099,
-        "ci95": [
-          0.476645,
-          0.499474
+        "measured": 11.045202,
+        "measuredCi95": [
+          10.926606,
+          11.163798
         ],
-        "missWeight": {
-          "est": 0.031616,
-          "ci95": [
-            0,
-            0.122551
-          ]
-        },
-        "crossings": 12
+        "withoutMisses": 9.871086
       }
     },
     {
-      "tag": "plus-sol61-A1",
+      "tag": "plus-sol61-A2",
       "workload": "agentic coding",
       "model": "gpt-6.1-sol",
       "siteModelId": "gpt-6-1-sol",
-      "date": "2026-11-28",
-      "calls": 610,
-      "turns": 125,
-      "followUpCalls": 485,
-      "cachedShareOfInputTokens": 0.863179,
-      "apiUsd": 6.452458,
-      "uncachedInputUsd": 2.60478,
-      "missUsd": 0.752096,
-      "missShare": 0.11656,
-      "missShareOfUncachedInput": 0.288737,
+      "date": "2026-11-29",
+      "kitVersion": "1.5.0",
+      "webSearch": "default",
+      "calls": 379,
+      "turns": 77,
+      "followUpCalls": 302,
+      "zeroCachedCalls": 0,
+      "missShareOfResent": 0.02604,
+      "cachedShareOfInputTokens": 0.9188,
+      "apiUsd": 3.581096,
+      "uncachedInputUsd": 1.124132,
+      "missUsd": 0.282754,
+      "missShare": 0.078957,
+      "missShareOfUncachedInput": 0.251531,
+      "missShareCi95": [
+        0.057255,
+        0.098037
+      ],
       "subsidy": {
-        "measured": 10.693954,
-        "withoutMisses": 9.447471
-      },
-      "fitAlone": {
-        "usdPerPp": 0.476525,
-        "ci95": [
-          0.465022,
-          0.490476
+        "measured": 10.200398,
+        "measuredCi95": [
+          10.04516,
+          10.355636
         ],
-        "missWeight": {
-          "est": 0.051595,
-          "ci95": [
-            0,
-            0.281683
-          ]
-        },
-        "crossings": 12
+        "withoutMisses": 9.395005
       }
     },
     {
-      "tag": "plus-astra62-A1",
+      "tag": "plus-astra62-A2",
       "workload": "agentic coding",
       "model": "gpt-6.2-astra",
       "siteModelId": "gpt-6-2-astra",
-      "date": "2026-11-28",
-      "calls": 132,
-      "turns": 35,
-      "followUpCalls": 97,
-      "cachedShareOfInputTokens": 0.853479,
-      "apiUsd": 4.711683,
-      "uncachedInputUsd": 2.44548,
-      "missUsd": 0.316392,
-      "missShare": 0.067151,
-      "missShareOfUncachedInput": 0.129378,
+      "date": "2026-11-30",
+      "kitVersion": "1.5.1",
+      "webSearch": "default",
+      "calls": 140,
+      "turns": 36,
+      "followUpCalls": 104,
+      "zeroCachedCalls": 0,
+      "missShareOfResent": 0.026064,
+      "cachedShareOfInputTokens": 0.920824,
+      "apiUsd": 4.1862,
+      "uncachedInputUsd": 1.632392,
+      "missUsd": 0.395424,
+      "missShare": 0.094459,
+      "missShareOfUncachedInput": 0.242236,
+      "missShareCi95": [
+        0.050779,
+        0.131372
+      ],
       "subsidy": {
-        "measured": 8.144175,
-        "withoutMisses": 7.597289
-      },
-      "fitAlone": {
-        "usdPerPp": 0.373499,
-        "ci95": [
-          0.370821,
-          0.380192
+        "measured": 8.010956,
+        "measuredCi95": [
+          7.801813,
+          8.220099
         ],
-        "missWeight": {
-          "est": 0,
-          "ci95": [
-            0,
-            0.167457
-          ]
-        },
-        "crossings": 12
+        "withoutMisses": 7.254249
       }
     },
     {
@@ -178,5 +170,138 @@
         "withoutMisses": 9.649789
       }
     }
-  ]
+  ],
+  "superseded": {
+    "reason": "kit 1.4.0 disabled Codex web search, which causes zero-cached follow-up calls; docs/CODEX-CACHE-MISSES.md",
+    "shares": [
+      {
+        "tag": "plus-A1",
+        "source": "own run",
+        "model": "gpt-6.2-sol",
+        "date": "2026-11-27",
+        "missShare": 0.269758
+      },
+      {
+        "tag": "plus-sol61-A1",
+        "source": "own run",
+        "model": "gpt-6.1-sol",
+        "date": "2026-11-28",
+        "missShare": 0.11656
+      },
+      {
+        "tag": "plus-astra62-A1",
+        "source": "own run",
+        "model": "gpt-6.2-astra",
+        "date": "2026-11-28",
+        "missShare": 0.067151
+      }
+    ],
+    "runs": [
+      {
+        "tag": "plus-A1",
+        "workload": "agentic coding",
+        "model": "gpt-6.2-sol",
+        "siteModelId": "gpt-6-2-sol",
+        "date": "2026-11-27",
+        "calls": 643,
+        "turns": 114,
+        "followUpCalls": 529,
+        "cachedShareOfInputTokens": 0.802491,
+        "apiUsd": 7.433338,
+        "uncachedInputUsd": 4.215894,
+        "missUsd": 2.005206,
+        "missShare": 0.269758,
+        "missShareOfUncachedInput": 0.47563,
+        "subsidy": {
+          "measured": 13.21881,
+          "withoutMisses": 9.652924
+        },
+        "fitAlone": {
+          "usdPerPp": 0.484099,
+          "ci95": [
+            0.476645,
+            0.499474
+          ],
+          "missWeight": {
+            "est": 0.031616,
+            "ci95": [
+              0,
+              0.122551
+            ]
+          },
+          "crossings": 12
+        }
+      },
+      {
+        "tag": "plus-sol61-A1",
+        "workload": "agentic coding",
+        "model": "gpt-6.1-sol",
+        "siteModelId": "gpt-6-1-sol",
+        "date": "2026-11-28",
+        "calls": 610,
+        "turns": 125,
+        "followUpCalls": 485,
+        "cachedShareOfInputTokens": 0.863179,
+        "apiUsd": 6.452458,
+        "uncachedInputUsd": 2.60478,
+        "missUsd": 0.752096,
+        "missShare": 0.11656,
+        "missShareOfUncachedInput": 0.288737,
+        "subsidy": {
+          "measured": 10.693954,
+          "withoutMisses": 9.447471
+        },
+        "fitAlone": {
+          "usdPerPp": 0.476525,
+          "ci95": [
+            0.465022,
+            0.490476
+          ],
+          "missWeight": {
+            "est": 0.051595,
+            "ci95": [
+              0,
+              0.281683
+            ]
+          },
+          "crossings": 12
+        }
+      },
+      {
+        "tag": "plus-astra62-A1",
+        "workload": "agentic coding",
+        "model": "gpt-6.2-astra",
+        "siteModelId": "gpt-6-2-astra",
+        "date": "2026-11-28",
+        "calls": 132,
+        "turns": 35,
+        "followUpCalls": 97,
+        "cachedShareOfInputTokens": 0.853479,
+        "apiUsd": 4.711683,
+        "uncachedInputUsd": 2.44548,
+        "missUsd": 0.316392,
+        "missShare": 0.067151,
+        "missShareOfUncachedInput": 0.129378,
+        "subsidy": {
+          "measured": 8.144175,
+          "withoutMisses": 7.597289
+        },
+        "fitAlone": {
+          "usdPerPp": 0.373499,
+          "ci95": [
+            0.370821,
+            0.380192
+          ],
+          "missWeight": {
+            "est": 0,
+            "ci95": [
+              0,
+              0.167457
+            ]
+          },
+          "crossings": 12
+        }
+      }
+    ]
+  }
 }

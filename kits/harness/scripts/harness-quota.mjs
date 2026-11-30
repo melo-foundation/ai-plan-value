@@ -30,7 +30,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, getAdapter } from "./adapters/index.mjs";
 import { acuTasks, analyse, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
-import { CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, manualEvery, capFor, capText, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
+import { CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, manualEvery, capFor, capText, lowPrecisionReason, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
 import { stopCheck } from "../../lib/cycles.mjs";
 import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
@@ -608,7 +608,7 @@ async function cmdRun(a) {
     m.endedAt = nowIso();
     saveManifest(runDir, m);
     log(`\nstopped: ${m.stopReason}`);
-    if (m.stopRule && !m.stopRule.reached && m.tasks.length) log(`low precision: ${m.stopRule.halfWidth == null ? "no 95% interval" : `±${Math.round(m.stopRule.halfWidth * 1000) / 10}%`} at the stop; target ±${Math.round(precision * 100)}%`);
+    if (m.stopRule && !m.stopRule.reached && m.tasks.length) log(`low precision: ${lowPrecisionReason({ precision, ...m.stopRule }).short}`);
     analyseAndWrite({ run: tag, site: a.site });
     log(`run ${tag} · result ${resultFile}`);
   }

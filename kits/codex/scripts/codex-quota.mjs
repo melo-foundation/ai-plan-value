@@ -41,13 +41,13 @@ import * as WT from "./weights.mjs";
 import * as MS from "./misses.mjs";
 import * as MX from "../../lib/misses/exclude.mjs";
 import * as AC from "./api-check.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, capFor, MIN_STOP_STEPS, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, capFor, MIN_STOP_STEPS, lowPrecisionReason, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 import * as DT from "../../lib/detach.mjs";
 import { launcherSplit, launcherLine } from "../../lib/detach.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-const KIT_VERSION = "1.5.1";
+const KIT_VERSION = "1.5.2";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
 const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
@@ -982,7 +982,7 @@ async function cmdRun(a) {
   else await idleCheck("after");
   m.endedAt = nowIso();
   saveManifest(runDir, m);
-  if (!cfg.weights && !m.stopRule.reached && m.tasks.length) log(`low precision: ${m.stopRule.halfWidth == null ? "no 95% interval" : `±${Math.round(m.stopRule.halfWidth * 1000) / 10}%`} at the stop; target ±${Math.round(precision * 100)}%`);
+  if (!cfg.weights && !m.stopRule.reached && m.tasks.length) log(`low precision: ${lowPrecisionReason({ precision, ...m.stopRule }).short}`);
 
   // other Codex sessions during the run (ids only)
   const all = RF.listRolloutFiles(SESSIONS_DIR, startMs).map((f) => RF.parseRolloutFile(f));

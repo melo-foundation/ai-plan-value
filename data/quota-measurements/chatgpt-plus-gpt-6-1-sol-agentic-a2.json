@@ -1,0 +1,103 @@
+{
+  "schema": "ai-plan-value.quota-measurement/1",
+  "tag": "plus-sol61-A2",
+  "workload": "agentic coding",
+  "plan": "ChatGPT Plus",
+  "planPriceUsd": 20,
+  "model": "gpt-6.1-sol",
+  "siteModelId": "gpt-6-1-sol",
+  "effort": "medium",
+  "harness": "Codex CLI",
+  "harnessVersion": "0.172.0",
+  "webSearch": {
+    "tool": "default",
+    "calls": 0
+  },
+  "accounts": 1,
+  "date": "2026-11-29",
+  "calls": 379,
+  "turns": 77,
+  "followUpCalls": {
+    "calls": 302,
+    "zeroCached": 0,
+    "resentTokens": 5429130,
+    "missTokens": 141377,
+    "missShareOfResent": 0.02604
+  },
+  "window": "weekly",
+  "meter": {
+    "from": 45,
+    "to": 52,
+    "ppConsumed": 7
+  },
+  "prices": {
+    "unit": "USD per 1M tokens",
+    "input": 2,
+    "cachedInput": 0.1,
+    "output": 10,
+    "asOf": "2026-11-29"
+  },
+  "tokens": {
+    "input": 6922002,
+    "cachedInput": 6359936,
+    "uncachedInput": 562066,
+    "output": 182097,
+    "reasoning": 10941
+  },
+  "apiUsd": {
+    "uncachedInput": 1.124132,
+    "cachedInput": 0.635994,
+    "output": 1.82097,
+    "total": 3.581096
+  },
+  "usdPerPp": {
+    "est": 0.51002,
+    "ci95": [
+      0.502258,
+      0.517782
+    ],
+    "relSe": 0.00592
+  },
+  "monthlyApiUsd": {
+    "est": 204.007959,
+    "ci95": [
+      200.903194,
+      207.112723
+    ]
+  },
+  "subsidy": {
+    "est": 10.200398,
+    "ci95": [
+      10.04516,
+      10.355636
+    ],
+    "sigmaLn": 0.00592,
+    "definition": "monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $20",
+    "monthFactor": 4,
+    "monthFactorSource": "site convention: Fei2411 \"×4周\", monthly value = 4 weekly pools (scripts/refresh-data.mjs)",
+    "ci95Label": "fit precision for this workload (excludes the workload effect)"
+  },
+  "appliesTo": {
+    "modes": [
+      "agent",
+      "cursor",
+      "turn"
+    ],
+    "default": true
+  },
+  "flags": [
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "5h: no single line through every step; the meter does not follow API $ exactly"
+    },
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "weekly: no single line through every step; the meter does not follow API $ exactly"
+    }
+  ],
+  "verdict": "clean",
+  "kitVersion": "1.5.0",
+  "analysisKitVersion": "1.5.2"
+}

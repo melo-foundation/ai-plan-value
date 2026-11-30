@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import * as RF from "../scripts/rollout-fit.mjs";
 import { codexStop, runCycles, WEEKLY_CAP } from "../scripts/codex-quota.mjs";
 import { simulateRun, PRICES } from "./sim.mjs";
-import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, weightsPrecision } from "../../lib/stop.mjs";
+import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, lowPrecisionDetail, lowPrecisionReason, ruleRecord, weightsPrecision } from "../../lib/stop.mjs";
 import { CAP_SLACK_PP, MIN_PRECISION_CYCLES, cycleDecide } from "../../lib/cycles.mjs";
 
 const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
@@ -89,6 +89,31 @@ test("cap: ±precision out of reach stops at +--max-pct weekly pp (with the fini
   assert.ok(st.usedPp >= 4 && st.usedPp <= 4 + CAP_SLACK_PP, String(st.usedPp));
   assert.ok(st.estimate && st.estimate.to.pct <= st.pct, JSON.stringify(st.estimate?.to));
   assert.ok(st.halfWidth > 0.001);
+});
+
+test("low_precision detail: the actual reason; the interval width only when it is wider than the target", () => {
+  const rule = (x) => ({ ...ruleRecord({ precision: 0.1, maxPct: 10, window: "weekly", fineWindow: "5h", cycleLength: 20 }), stopWindow: "weekly", ...x });
+  // plus-astra62-A2: the +10 pp cap after 1 whole cycle, interval ±2.6% (inside the target)
+  const oneCycle = rule({ halfWidth: 0.026404, cycles: 1, estimate: { usdPerPp: 0.3959, ci95: [0.3854, 0.4063], cycles: 1 } });
+  assert.equal(lowPrecisionDetail(oneCycle), "1 whole cycle at the stop on the weekly meter; a precision stop needs 2");
+  assert.equal(lowPrecisionReason(oneCycle).short, "1 whole cycle at the stop; a precision stop needs 2");
+  assert.doesNotMatch(lowPrecisionDetail(oneCycle), /±/);
+  assert.equal(lowPrecisionDetail(rule({ halfWidth: 0.05, cycles: 0 })), "0 whole cycles at the stop on the weekly meter; a precision stop needs 2");
+  // wider than the target: the width, with or without enough cycles
+  const wide = "95% interval ±23.4% of the estimate on the weekly meter at the stop; target ±10%";
+  assert.equal(lowPrecisionDetail(rule({ halfWidth: 0.234, cycles: 3, estimate: { cycles: 3 } })), wide);
+  assert.equal(lowPrecisionDetail(rule({ halfWidth: 0.234, cycles: 1, estimate: { cycles: 1 } })), wide);
+  assert.equal(lowPrecisionReason(rule({ halfWidth: 0.234 })).short, "±23.4% at the stop; target ±10%");
+  // no interval (no whole cycle after the first tick)
+  assert.equal(lowPrecisionDetail(rule({ halfWidth: null })), "95% interval not reached on the weekly meter at the stop; target ±10%");
+  assert.equal(lowPrecisionReason(rule({ halfWidth: null, cycles: 0 })).short, "no 95% interval at the stop; target ±10%");
+  // inside the target over enough cycles, stopped off the tick
+  assert.match(lowPrecisionDetail(rule({ halfWidth: 0.05, cycles: 2, estimate: { cycles: 2 } })), /^stopped between weekly meter ticks; ±5% at the last whole-cycle tick$/);
+  // reached, cap only, absent: no flag
+  for (const r of [rule({ reached: true, halfWidth: 0.05 }), rule({ capOnly: true }), null]) assert.equal(lowPrecisionDetail(r), null);
+  // the weights fit names the same reason for a fit run that stopped early
+  const p = weightsPrecision({ windows: {}, runs: [{ tag: "plus-astra62-A2", arm: "A", role: "fit", stopRule: oneCycle }] });
+  assert.equal(p.runs[0].lowPrecision, lowPrecisionDetail(oneCycle));
 });
 
 test("--precision moves the stop: a looser target stops sooner", () => {

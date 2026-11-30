@@ -76,7 +76,7 @@ Add-ons: integer % reading over Δ pp `0.41/Δ`; promo period 0.2; attribution i
 | Claude Pro / Max / Ultra / Team | from the scenario range below, min 0.05 (0.1 when the sample mix is unrecorded); CursorBench 0.2 |
 | Google AI, SuperGrok, Kimi, MiniMax | 0.2 |
 | ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra | 0.1 (exact 0.073): fitted token weights, Own measurements |
-| Other ChatGPT rows | 0.1 (exact 0.123): widest measured miss share, Own measurements |
+| Other ChatGPT rows | 0.05 (floor; exact 0.044): widest measured miss share, Own measurements |
 | Cursor, GitHub Copilot, GLM | 0.05 |
 | API, Kilo Pass, Ollama credits | 0 |
 | Other | 0.1 |
@@ -128,7 +128,7 @@ clamped to 0.15–0.35; 0.2 with fewer than 2 groups
 | Id | Rows | Factor on subsidy | σ |
 |---|---|---|---|
 | sdkClient | Claude Pro / Max / Ultra / Team, T3 turn metric | ÷ 2.1 (range 1.8–2.9) | 0.2 |
-| cacheMiss | ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra; AA Coding Agent and T3 turn metrics | × 1.05–1.11 per row (range ×1 to ×1.37; GPT-6.1 Sol ×1 to ×1.57) | 0.123; GPT-6.1 Sol 0.175 |
+| cacheMiss | ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra; AA Coding Agent and T3 turn metrics | × 1.03–1.06 per row (range ×1 to ×1.12) | 0.044 |
 
 - Switch: `APPLY_SDK_CLIENT_MULTIPLIER` in `scripts/refresh-data.mjs`; constants `REL.SDK_CLIENT`; σ = ln(2.9 / 1.8) / 2.563 = 0.186.
 - Sources: [claude-code #97074](https://github.com/anthropics/claude-code/issues/97074) (1.8×, 2.0×, 2.4× via T3 Code, 2.83–2.97× via the Agent SDK, 1.6–1.7× from the T3 Code maintainer), [claude-code #111890](https://github.com/anthropics/claude-code/issues/111890) (1.86× over 8 runs).
@@ -142,8 +142,8 @@ Files in `data/quota-measurements/`, public copies of the quota kit results:
 | File | Schema | Holds |
 |---|---|---|
 | `chatgpt-plus-token-weights.json` | `ai-plan-value.quota-token-weights/1` | fitted token weights, $ per weekly point, token subsidy per cell |
-| `chatgpt-plus-cache-misses.json` | `ai-plan-value.quota-miss-shares/1` | miss share per run, meter weight of the misses |
-| `chatgpt-plus-<model>-agentic.json`, `-single-prompt.json` | `ai-plan-value.quota-measurement/1` | one run: tokens, API $, $/pp, measured subsidy, flags |
+| `chatgpt-plus-cache-misses.json` | `ai-plan-value.quota-miss-shares/1` | miss share per run, meter weight of the misses, superseded runs |
+| `chatgpt-plus-<model>-agentic.json`, `-agentic-a2.json`, `-single-prompt.json` | `ai-plan-value.quota-measurement/1` | one run: tokens, API $, $/pp, measured subsidy, flags; `-agentic-a2.json` also web search setting and follow-up call counts |
 | `chatgpt-plus-gpt-6-2-sol-compare.json` | `ai-plan-value.quota-comparison/1` | $/pp ratio of the agentic and single-prompt runs |
 
 ### Token subsidy
@@ -170,8 +170,8 @@ subsidy = 100 × $ per point × 4 weeks ÷ $20
 | Cell | $ per weekly point (95% CI) | Token subsidy (95% CI) | From |
 |---|---|---|---|
 | ChatGPT Plus × GPT-6.2 Sol, all levels | 0.4795 (0.4278–0.5375) | 9.59× (8.56–10.75) | the four single-kind runs |
-| ChatGPT Plus × GPT-6.1 Sol, all levels | 0.4765 (0.4650–0.4905) | 9.53× (9.30–9.81) | its agentic run, re-sent input fitted as its own kind |
-| ChatGPT Plus × GPT-6.2 Astra, all levels | 0.3735 (0.3708–0.3802) | 7.47× (7.42–7.60) | its agentic run, re-sent input fitted as its own kind |
+| ChatGPT Plus × GPT-6.1 Sol, all levels | 0.4765 (0.4650–0.4905) | 9.53× (9.30–9.81) | its agentic run plus-sol61-A1 (kit 1.4.0), re-sent input fitted as its own kind |
+| ChatGPT Plus × GPT-6.2 Astra, all levels | 0.3735 (0.3708–0.3802) | 7.47× (7.42–7.60) | its agentic run plus-astra62-A1 (kit 1.4.0), re-sent input fitted as its own kind |
 
 - The token subsidy sets `subsidyMultiple` and `subsidyByMode` for AA Intelligence task, CursorBench and per 1M tokens.
 - σ_W on these rows, every metric: widest 95% interval of an identified weight as a ln half-width ÷ 1.96, min 0.05. ln(1.145 ÷ 0.866) ÷ 2 ÷ 1.96 = 0.073 (`REL.tokenWeightSigma`, `stats.reliability.ownMeasurements.tokenWeights`).
@@ -182,15 +182,19 @@ subsidy = 100 × $ per point × 4 weeks ÷ $20
 
 Miss tokens of a follow-up call in a turn = min(its input, the previous call's input) − cached, at most its uncached input. m = miss API $ ÷ run API $.
 
-| Run | Model | Date | Calls | Cached share of input tokens | m | Miss ÷ uncached-input $ | Measured subsidy (95% CI) | × (1 − m) |
-|---|---|---|---|---|---|---|---|---|
-| plus-A1 | GPT-6.2 Sol | 2026-11-27 | 643 | 80% | 0.270 | 0.476 | 13.22× (12.33–14.11) | 9.65× |
-| plus-sol61-A1 | GPT-6.1 Sol | 2026-11-28 | 610 | 86% | 0.117 | 0.289 | 10.69× (10.43–10.96) | 9.45× |
-| plus-astra62-A1 | GPT-6.2 Astra | 2026-11-28 | 132 | 85% | 0.067 | 0.129 | 8.14× (7.93–8.36) | 7.60× |
-| plus-B1 (single prompts) | GPT-6.2 Sol | 2026-11-27 | 32 | 23% | 0 | 0 | 9.65× (9.32–9.98) | 9.65× |
+| Run | Model | Date | Kit | Calls | Zero-cached follow-up calls | Cached share of input tokens | m | Miss ÷ uncached-input $ | Measured subsidy (95% CI) | × (1 − m) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| plus-A2 | GPT-6.2 Sol | 2026-11-29 | 1.5.0 | 446 | 0 of 361 | 91% | 0.106 | 0.278 | 11.05× (10.93–11.16) | 9.87× |
+| plus-sol61-A2 | GPT-6.1 Sol | 2026-11-29 | 1.5.0 | 379 | 0 of 302 | 92% | 0.079 | 0.252 | 10.20× (10.05–10.36) | 9.39× |
+| plus-astra62-A2 | GPT-6.2 Astra | 2026-11-30 | 1.5.1 | 140 | 0 of 104 | 92% | 0.094 | 0.242 | 8.01× (7.80–8.22) | 7.25× |
+| plus-B1 (single prompts) | GPT-6.2 Sol | 2026-11-27 | 1.4.0 | 32 | — | 23% | 0 | 0 | 9.65× (9.32–9.98) | 9.65× |
+| plus-A1 (superseded) | GPT-6.2 Sol | 2026-11-27 | 1.4.0 | 643 | 40 of 529 | 80% | 0.270 | 0.476 | 13.22× (12.33–14.11) | 9.65× |
+| plus-sol61-A1 (superseded) | GPT-6.1 Sol | 2026-11-28 | 1.4.0 | 610 | 16 of 485 | 86% | 0.117 | 0.289 | 10.69× (10.43–10.96) | 9.45× |
+| plus-astra62-A1 (superseded) | GPT-6.2 Astra | 2026-11-28 | 1.4.0 | 132 | 1 of 97 | 85% | 0.067 | 0.129 | 8.14× (7.93–8.36) | 7.60× |
 
-- The three agentic runs use the same 20 tasks.
-- These runs used kit 1.4.0, which disabled Codex web search; that setting causes most of their misses. Findings and the controlled test: [CODEX-CACHE-MISSES.md](CODEX-CACHE-MISSES.md).
+- The agentic runs use the same 20 tasks. Kit 1.5.0 and 1.5.1 leave Codex web search at its default.
+- Superseded runs: kit 1.4.0 disabled Codex web search, which causes zero-cached follow-up calls; [CODEX-CACHE-MISSES.md](CODEX-CACHE-MISSES.md). Kept under `superseded` in `chatgpt-plus-cache-misses.json`; not in `shares[]` or `runs[]`.
+- plus-astra62-A2: `low_precision`, 1 whole cycle at the +10 pp weekly cap; a precision stop needs 2.
 - API billing of these tokens: unconfirmed (`apiBilling: "unconfirmed"`). The run logs report them as uncached.
 
 Agent and turn metrics on the three cells (`REL.cacheMissFactor`):
@@ -201,7 +205,7 @@ u       = uncached-input share of the cost's API $
           T3 turn: fresh, cached, output tokens per turn at AA prices
           no token counts (estimated agent cost): median u over ChatGPT rows, agent 0.287, turn 0.206
 top     = 1 ÷ (1 − largest m in shares[])
-share   = u × 0.476            (0.476 = largest miss ÷ uncached-input $ of the three runs)
+share   = u × 0.278            (0.278 = largest miss ÷ uncached-input $ of the three runs in runs[])
 factor  = 1 ÷ √(1 − share);  √top when that is not inside 1…top
 subsidyByMode[metric] = token subsidy × factor
 range   = token subsidy × 1 … token subsidy × top
@@ -210,11 +214,12 @@ rel.d[metric] = ln(factor) − ln(top) ÷ 2      (ln shift of the cost range's c
 page    = real cost × e^(d ± 1.2816 σ)
 ```
 
-- `shares[]` in `chatgpt-plus-cache-misses.json`: one `{ tag, source, model, date, missShare }` per measured agentic Codex run. Append a run's entry to move `top`.
+- `shares[]` in `chatgpt-plus-cache-misses.json`: one `{ tag, source, model, date, missShare }` per measured agentic Codex run with web search at the Codex default (kit 1.5.0 or later). Append a run's entry to move `top`.
+- `superseded { reason, shares, runs }`: plus-A1, plus-sol61-A1, plus-astra62-A1; read by nothing.
 - Typical miss share in real use: unknown.
-- Values on 2026-11-29: top 1.369 (m 0.270), σ_X 0.123; u 0.19–0.39, share 0.09–0.18, factor 1.05–1.11. GPT-6.2 Sol medium: agent 9.59× × 1.076 = 10.32×, range 9.59–13.13×; turn 10.13×.
+- Values on 2026-11-30: top 1.119 (m 0.106, plus-A2), σ_X 0.044; u 0.19–0.39, share 0.05–0.11, factor 1.03–1.06. GPT-6.2 Sol medium: agent 9.59× × 1.043 = 10.00×, range 9.59–10.73×; turn 9.89×.
 - AA Codex configs report 89–97% of input tokens cached; T3 Codex turns 94–99%.
-- Other ChatGPT rows (Pro plans, other models): no factor. σ_W = max(0.05, −ln(1 − largest m) ÷ (2 × 1.2816)) = 0.315 ÷ 2.563 = 0.123 on every metric (`stats.reliability.ownMeasurements.chatgptMixSigma`).
+- Other ChatGPT rows (Pro plans, other models): no factor. σ_W = max(0.05, −ln(1 − largest m) ÷ (2 × 1.2816)) = max(0.05, 0.112 ÷ 2.563 = 0.044) = 0.05 on every metric (`stats.reliability.ownMeasurements.chatgptMixSigma`).
 - Data: `entry.cacheMiss[metric] { f, lo, hi, top: "runs", share, uncached, fallback }`, `entry.rel.x[metric]`, `entry.rel.d[metric]`, `stats.reliability.ownMeasurements.cacheMiss { runs, shares, lo, hi, shareOfUncachedHi, apiBilling, fallbackUncached, rows }`, `entry.codingAgent.tokens { uncached, cached, output }`.
 
 Upstream measurement of the same cell (`entry.replaced`):
@@ -224,7 +229,7 @@ Upstream measurement of the same cell (`entry.replaced`):
 | direct (no transfer step) and more than ×1.3 from the token subsidy | its own line under ours, `replaced.shown: true`: "`<name>` measured X× (`<its line>`) and did not state the workload; it is not used for this row." | runs' `top` |
 | otherwise | not shown | runs' `top` |
 
-- GPT-6.1 Sol: Fei2411 14.93× (6 pp, 2026-11-09, workload not stated) is shown; top 1.369, σ_X 0.123, agent and turn range 9.53–13.05×. Task, CursorBench and per 1M tokens: 9.53×. Listed under [Disagreements worth measuring](#disagreements-worth-measuring).
+- GPT-6.1 Sol: Fei2411 14.93× (6 pp, 2026-11-09, workload not stated) is shown; top 1.119, σ_X 0.044, agent and turn range 9.53–10.66×. Task, CursorBench and per 1M tokens: 9.53×. Listed under [Disagreements worth measuring](#disagreements-worth-measuring).
 - GPT-6.2 Sol (Priors 9.712×) and GPT-6.2 Astra (Priors 7.656×): not shown.
 
 ### Sibling plans (ChatGPT Pro)
@@ -244,9 +249,9 @@ agent, turn     = the measured plan's miss step: same u, factor, range and σ_X
 
 | Model | Pro subsidy | Upstream on Pro | Shown | Agent and turn range |
 |---|---|---|---|---|
-| GPT-6.2 Sol | 19.18× | Priors 19.42× | no | 19.18–26.27× |
-| GPT-6.1 Sol | 19.06× | Priors 29.87× (2026-11-09) | yes | 19.06–26.10× |
-| GPT-6.2 Astra | 14.94× | Priors 15.31× | no | 14.94–20.46× |
+| GPT-6.2 Sol | 19.18× | Priors 19.42× | no | 19.18–21.46× |
+| GPT-6.1 Sol | 19.06× | Priors 29.87× (2026-11-09) | yes | 19.06–21.33× |
+| GPT-6.2 Astra | 14.94× | Priors 15.31× | no | 14.94–16.72× |
 
 - σ_W: 0.073, as on the measured cells.
 - Data: `entry.planRatio { from, ratio, confirmedBy }`, `entry.replaced`, `stats.reliability.ownMeasurements.planRatios[] { cell, from, ratio, subsidy, previous, previousId, shown, confirmed }`.
