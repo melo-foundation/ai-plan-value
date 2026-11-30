@@ -653,24 +653,28 @@ function plainSource(line) {
   if (pre && !/^(Fei|Priors)$/.test(pre[1])) return `${pre[1]}: ${plainSource(pre[2])}`;
   let t = String(line);
   const pp = (x) => x.replace(/(\d+(?:\.\d+)?) pp\b/g, (_, n) => `${Math.round(Number(n))}% of the limit`);
-  t = t.replace(/^= (.+?) \(same pool, rate card\)$/, "estimated from $1 (same quota, priced by rate card)")
-    .replace(/^= (.+?) \(same pool\)$/, "estimated from $1 (same quota)")
-    .replace(/^= (.+?) \(assumed equal\)$/, "assumed the same as $1")
-    .replace(/^(.+?) × ([\d.]+) \(ruled plan ratio\)$/, "estimated from $1 (×$2, Fei's plan ratio)")
-    .replace(/^(.+?) × ([\d.]+) \(official plan ratio\)$/, "estimated from $1 (×$2, official plan ratio)")
-    .replace(/^(.+?) × ([\d.]+) \(shared \$ pool\)$/, "estimated from $1 (×$2, shared dollar pool)")
-    .replace(/^(.+?) × ([\d.]+) \(token pool\)$/, "estimated from $1 (×$2, same token pool)")
-    .replace(/^(.+?) ÷ ([\d.]+) \(Fable\/Opus, Pro \+ Ultra\)$/, "estimated from $1 (÷$2: Fable uses the limit about 2.5× faster)")
+  // Rule lines (a value carried from another plan or model) state the assumption and that it is untested here.
+  const PLAN = "Not measured on this plan.";
+  const MODEL = "Not measured for this model on this plan.";
+  t = t.replace(/^= (.+?) \(same pool, rate card\)$/, `Assumed to use the same quota as $1, priced by OpenAI's rate card. ${MODEL}`)
+    .replace(/^= (.+?) \(same pool\)$/, `Assumed to use the same quota as $1 at API prices. ${MODEL}`)
+    .replace(/^= (.+?) \(assumed equal\)$/, `Assumed the same as $1. ${MODEL}`)
+    .replace(/^(.+?) × ([\d.]+) \(ruled plan ratio\)$/, `Assumed to be $2 × $1, by Fei2411's plan ratio. ${PLAN}`)
+    .replace(/^(.+?) × ([\d.]+) \(official plan ratio\)$/, `Assumed to be $2 × $1, by the official plan ratio Fei2411 cites. ${PLAN}`)
+    .replace(/^(.+?) × ([\d.]+) \(Priors plan ratio\)$/, `Assumed to be $2 × $1, the fixed ratio Priors lists between the two plans. ${PLAN}`)
+    .replace(/^(.+?) × ([\d.]+) \(shared \$ pool\)$/, `Assumed to be $2 × $1, from one shared dollar pool. ${MODEL}`)
+    .replace(/^(.+?) × ([\d.]+) \(token pool\)$/, `Assumed to be $2 × $1, from one shared token pool. ${MODEL}`)
+    .replace(/^(.+?) ÷ ([\d.]+) \(Fable\/Opus, Pro \+ Ultra\)$/, `Assumed to be $1 ÷ $2: Fable used the limit $2× as fast as Opus on Pro and Ultra, assumed the same here. ${MODEL}`)
+    .replace(/^Kimi K3\.1 Pro measurement \(price ratio\)$/, `Measured with Kimi K3.1 Pro, assumed to hold for this model at API prices. Not measured for this model.`)
     .replace(/^Fable only ÷ 0\.5 \(50% cap\)$/, "Fable-only use: counts Fable's half of the weekly limit; the other half is for other Claude models")
     .replace(/^Fable-only reading ÷ 0\.5 \(converted to whole week\)$/, "source assumed Fable alone (half the week); doubled to count the whole week")
     .replace(/^pooled ([\d.]+)× Fei \+ ([\d.]+)× Priors$/, "average of Fei ($1×) and Priors ($2×)")
-    .replace(/^derived \(official plan ratio\)$/, "estimated from a sibling plan (official plan ratio)")
-    .replace(/^(.+?) tokens × 1 \(price ratio\)$/, "same quota as $1")
+    .replace(/^derived \(official plan ratio\)$/, `Assumed from a sibling plan by the official plan ratio Fei2411 cites. ${PLAN}`)
+    .replace(/^(.+?) tokens × 1 \(price ratio\)$/, `Assumed to use the same quota as $1. ${MODEL}`)
     .replace(/^(.+?) tokens × ([\d.]+) \(price ratio\)$/, (_, m, r) => {
       const x = Number(r);
-      return x >= 1
-        ? `same quota as ${m}: ${r}× the tokens, since each costs 1/${r} as much`
-        : `same quota as ${m}: ${r}× the tokens, since each costs ${Number((1 / x).toFixed(2))}× as much`;
+      const per = x >= 1 ? `1/${r}` : `${Number((1 / x).toFixed(2))}×`;
+      return `Assumed to use the same quota as ${m} at API prices: ${r}× the tokens, at ${per} the price each. ${MODEL}`;
     })
     .replace(/^(.+?) × ([\d.]+)$/, "estimated from $1 (×$2)");
   t = t.replace(/Priors: Priors, /g, "Priors dataset, ").replace(/\bPriors (high|medium|low)\b/g, "Priors dataset ($1)").replace(/\bPriors, /g, "Priors dataset, ")

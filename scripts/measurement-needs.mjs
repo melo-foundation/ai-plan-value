@@ -22,10 +22,17 @@
  *   priced cells are listed on one line at the end.
  * - "Measured" = the chain has a first-hand step (accounts, screenshot, tweet, Priors users).
  *   Official quota tables (S1 "official", S2) are arithmetic on vendor numbers, not measurements.
- * - Need score = 100 × (0.35·low + 0.30·borrowed + 0.20·old) weighted shares
+ * - Need score = 100 × (0.35·low + 0.30·borrowed + 0.20·old + 1.0·ruled) weighted shares
  *   + 40 per disagreement fail that flags the plan (max 2) + 30 when no cell is measured first-hand,
- *   all × (0.5 + 0.5·plan weight), plan weight = heaviest model on the plan ÷ heaviest overall.
+ *   all × (0.5 + 0.5·plan weight), plan weight = heaviest model on the plan ÷ heaviest overall,
+ *   + 300 (NEVER_MEASURED, after the weight factor) when the plan is never measured.
+ *   "ruled" = cells carried from another plan by a plan ratio (P1 / P2 step).
  *   Disagreement plans are always listed.
+ * - "Never measured": no cell rests on a first-hand measurement on this plan (a measured chain with
+ *   no P1 / P2 step: a sibling-plan ratio), and at least one cell is carried by a rule (transfer
+ *   step). A rule is an untested assumption however many sources repeat it, so such a plan ranks
+ *   above every plan with a real measurement, however old or low its grade. Families marked
+ *   notNeeded are left out.
  */
 
 import fs from "node:fs";
@@ -41,6 +48,11 @@ export const NEEDED_PATH = path.join(ROOT, "kits", "NEEDED.md");
 export const OLD_DAYS = 60;
 const MEASURED_STEPS = new Set(["S3", "S4", "S5", "S6", "T", "prelim", "priors", "pooled"]);
 const PRICED_TEXT = new Set(["official credits", "list price"]);
+// Steps that carry a value from another plan (scripts/reliability.mjs STEP_SIGMA).
+const PLAN_STEPS = new Set(["P1", "P2"]);
+// Added after the weight factor to a never-measured plan. The rest of the score is at most
+// (100 × (0.85 + 1) + 40 × 2 + 30) × 1 = 295, so these plans rank above every plan with a measurement.
+export const NEVER_MEASURED = 300;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"];
 
 /** The API plan kit, named with its meter mode (kits/api-plan/scripts/adapters.mjs, meter.default). */
@@ -179,8 +191,36 @@ function basisText(chain) {
   return "";
 }
 
+/** "ChatGPT Plus" seen from "ChatGPT Pro 10x" → "Plus"; a plan sharing no leading word stays whole. */
+function shortFrom(from, plan) {
+  const a = String(from).split(" ");
+  const b = String(plan).split(" ");
+  let i = 0;
+  while (i < a.length - 1 && a[i] === b[i]) i++;
+  return a.slice(i).join(" ");
+}
+
+/**
+ * The plan rule behind a cell carried from another plan (a P1 / P2 step): "the Plus × 2 rule".
+ * Null when the chain has no plan step.
+ */
+function planRuleText(chain, entityName, plan) {
+  const st = chain?.steps || [];
+  if (!st.some((s) => s.k === "P1" || s.k === "P2")) return null;
+  // Our own plan ratio: step text "<plan> × <ratio>".
+  const own = st.map((s) => /^(.+) × ([\d.]+)$/.exec(s.t)).find(Boolean);
+  if (own) return `the ${shortFrom(own[1], plan)} × ${own[2]} rule`;
+  const from = (chain.anchors || []).map((a) => entityName.get(a)?.plan).find((p) => p && p !== plan);
+  const r = (chain.lines || []).map((l) => / × ([\d.]+) \((?:official|ruled|Priors) plan ratio\)$/.exec(l)).find(Boolean)?.[1];
+  if (from && r) return `the ${shortFrom(from, plan)} × ${Number(Number(r).toFixed(3))} rule`;
+  if (from) return `a plan ratio from ${shortFrom(from, plan)}`;
+  return "an official plan ratio";
+}
+
 /** Name of the model (and plan, when it is another plan) a borrowed value comes from. */
 function borrowedFrom(chain, entityName, plan) {
+  const rule = planRuleText(chain, entityName, plan);
+  if (rule && !(chain.anchors || []).length) return rule;
   const proxy = (chain.steps || []).find((s) => s.k === "M3proxy");
   if (proxy) return proxy.t.replace(/^measured on\s+/, "");
   for (const a of chain.anchors || []) {
@@ -188,9 +228,11 @@ function borrowedFrom(chain, entityName, plan) {
     if (src) return src.plan === plan ? src.model : `${src.model} on ${src.plan}`;
   }
   const line = String((chain.lines || [])[0] || "");
-  if (line && !/^\d/.test(line) && !/^derived\b/.test(line)) {
+  // Sentences (our own lines) are never quoted as a source name.
+  if (line && !/^\d/.test(line) && !/^derived\b/.test(line) && !/\.$/.test(line)) {
     let s = line.replace(/^=\s*/, "").split(/ tokens\b| × | ÷ /)[0].trim();
-    s = s.replace(/\s*\((same pool|assumed equal|price ratio|official plan ratio|ruled plan ratio)\)$/, "");
+    s = s.replace(/\s*\((same pool|same pool, rate card|assumed equal|price ratio|official plan ratio|ruled plan ratio|Priors plan ratio|token pool|shared \$ pool)\)$/, "");
+    s = s.replace(/ measurement$/, "");
     if (/^Fable-only reading/.test(s)) return "the Fable-only reading";
     if (s) return s;
   }
@@ -275,6 +317,7 @@ export function rankPlans(dataset, status = loadStatus()) {
         const steps = chain.steps || [];
         const priced = steps.length > 0 && steps.every((s) => s.k === "S1" && PRICED_TEXT.has(s.t));
         const measured = steps.some((s) => MEASURED_STEPS.has(s.k));
+        const fromPlan = steps.some((s) => PLAN_STEPS.has(s.k));
         const end = dataEnd(e.dataDate);
         const ageDays = end == null || refT == null ? null : Math.round((refT - end) / 864e5);
         return {
@@ -284,6 +327,9 @@ export function rankPlans(dataset, status = loadStatus()) {
           priced,
           measured,
           direct: measured && !e.rel?.sd,
+          // A first-hand measurement on this plan, of this model or of the model it is carried from.
+          onPlan: measured && !fromPlan,
+          fromPlan,
           low: e.rel?.level === "low" || e.rel?.level === "speculative",
           borrowed: Boolean(e.rel?.sd),
           old: measured && ageDays != null && ageDays > OLD_DAYS,
@@ -303,9 +349,16 @@ export function rankPlans(dataset, status = loadStatus()) {
     const lowS = share("low");
     const borS = share("borrowed");
     const oldS = share("old");
+    const ruleS = share("fromPlan");
     const noMeasurement = !cells.some((c) => c.direct);
+    // Never measured: no model is measured on this plan and a shown value comes from a rule.
+    const family = familyOf(P.plan);
+    const neverMeasured = !family?.notNeeded && !cells.some((c) => c.onPlan) && cells.some((c) => c.borrowed);
     const planW = cells[0].w / maxPlanW;
-    const score = r4((100 * (0.35 * lowS + 0.3 * borS + 0.2 * oldS) + 40 * Math.min(2, planFails.size) + (noMeasurement ? 30 : 0)) * (0.5 + 0.5 * planW));
+    const score = r4(
+      (100 * (0.35 * lowS + 0.3 * borS + 0.2 * oldS + ruleS) + 40 * Math.min(2, planFails.size) + (noMeasurement ? 30 : 0)) * (0.5 + 0.5 * planW) +
+        (neverMeasured ? NEVER_MEASURED : 0)
+    );
 
     // Model to measure first: a disagreement cell, else the heaviest weak cell, else the heaviest cell.
     const weak = (c) => !c.priced && (c.low || c.borrowed || c.old || !c.direct);
@@ -330,14 +383,19 @@ export function rankPlans(dataset, status = loadStatus()) {
     if (planFails.size) reasons.push(`sources disagree on ${[...planFails.values()].sort().join(", ")}`);
     const bor = cells.filter((c) => c.borrowed);
     const official = cells.some((c) => !c.borrowed && basisText(c.chain) === "official quota table");
-    if (noMeasurement && official) reasons.push("no measurement, official quota table only");
+    if (neverMeasured) {
+      // The heaviest cell carried from another plan names the rule; else the heaviest borrowed cell.
+      const c = cells.find((x) => x.fromPlan) || bor[0];
+      const rule = planRuleText(c.chain, entityName, P.plan);
+      reasons.push(`never measured: values from ${rule || borrowedFrom(c.chain, entityName, P.plan)}`);
+    } else if (noMeasurement && official) reasons.push("no measurement, official quota table only");
     else if (noMeasurement && !bor.length) reasons.push("no measurement");
-    if (bor.length) {
+    if (bor.length && !neverMeasured) {
       const c = first.borrowed ? first : bor[0];
       const from = `${borrowedFrom(c.chain, entityName, P.plan)}${basis(c) ? ` (${basis(c)})` : ""}`;
       reasons.push(bor.length === n ? `borrowed from ${from}` : `${bor.length} of ${n} models borrowed; ${c.name} from ${from}`);
     }
-    if (first.chain && !first.borrowed && first.measured && (first.low || first.old || n === 1)) {
+    if (!neverMeasured && first.chain && !first.borrowed && first.measured && (first.low || first.old || n === 1)) {
       reasons.push(n === 1 ? basis(first) : `${first.name}: ${basis(first)}`);
     }
     count("low", "low confidence");
@@ -351,6 +409,7 @@ export function rankPlans(dataset, status = loadStatus()) {
       first: first.name,
       reasons,
       fails: [...planFails.values()].sort(),
+      neverMeasured,
       kit: kitText(P.plan, status),
     });
   }

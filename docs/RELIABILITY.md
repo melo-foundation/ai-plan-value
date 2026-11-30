@@ -59,7 +59,7 @@ Add-ons: integer % reading over Δ pp `0.41/Δ`; promo period 0.2; attribution i
 | Id | Step | σ |
 |---|---|---|
 | P1 | Sibling plan, official ratio | 0.2 |
-| P2 | Sibling plan, ruled ratio | 0.35 |
+| P2 | Sibling plan, ruled ratio (Fei2411) or a fixed ratio in Priors | 0.35 |
 | X1 | Sibling plan via the model's measured ratio to an anchor model | 0.2 + pooled σ of the cells used |
 | M1 | Other model, same pool, vendor-stated price-proportional draw | 0.2 |
 | M2 | Other model, same pool, rate card (OpenAI) | 0.35 |
@@ -241,11 +241,12 @@ subsidyMultiple = ratio × the measured plan's token subsidy
 agent, turn     = the measured plan's miss step: same u, factor, range and σ_X
 ```
 
+First sources line: "Twice our ChatGPT Plus measurement, from the Plus-to-Pro ratio in `<sources>`. Not measured on this plan." `<sources>`: the upstream names of the Plus and Pro values (Fei2411, Priors).
+
 | Upstream value on the sibling plan | Sources | Chain | σ_S |
 |---|---|---|---|
 | more than ×1.3 from ratio × ours | its own line, `replaced.shown: true`: "`<name>` lists X× for this plan as of `<date>` and did not state the workload; it is not used for this row." | S4 + P1, marked † | √(0.2² + 0.25²) = 0.32 |
-| within ×1.3, graded tighter than 0.32 | not shown, `planRatio.confirmedBy` | the upstream chain | the upstream grade |
-| within ×1.3, otherwise | not shown | S4 + P1, marked † | 0.32 |
+| within ×1.3 | not shown | S4 + P1, marked † | 0.32 |
 
 | Model | Pro subsidy | Upstream on Pro | Shown | Agent and turn range |
 |---|---|---|---|---|
@@ -254,8 +255,22 @@ agent, turn     = the measured plan's miss step: same u, factor, range and σ_X
 | GPT-6.2 Astra | 14.94× | Priors 15.31× | no | 14.94–16.72× |
 
 - σ_W: 0.073, as on the measured cells.
-- Data: `entry.planRatio { from, ratio, confirmedBy }`, `entry.replaced`, `stats.reliability.ownMeasurements.planRatios[] { cell, from, ratio, subsidy, previous, previousId, shown, confirmed }`.
-- Pro rows of other models: unchanged.
+- Data: `entry.planRatio { from, ratio }`, `entry.replaced`, `stats.reliability.ownMeasurements.planRatios[] { cell, from, ratio, subsidy, previous, previousId, shown }`.
+- Pro rows of other models: Priors plan ratios, below.
+
+### Priors plan ratios
+
+A graded Priors row is carried as a sibling plan's row × a fixed ratio when:
+
+| Shared models with the sibling plan | Test on value ÷ sibling value |
+|---|---|
+| ≥ 2 | the same within 0.2% for every shared model |
+| 1 | a whole number ≥ 2, within 0.2% |
+
+- Sibling plan: same family (SuperGrok and X count as one), first-hand rows from a source other than Priors (S3–S6, T, Priors preliminary, pooled); no transfer step first, then the lowest mean σ.
+- Chain: the sibling row's chain + P2 (0.35), marked †; line `<sibling cell> × <ratio> (Priors plan ratio)`. Grade cap: the worse of the two.
+- Rows on 2026-11-30: ChatGPT Pro 10x / 20x × GPT-6 Luna, GPT-6 Sol; ChatGPT Pro 500 × GPT-6 Luna, GPT-6 Sol, GPT-6 Astra, GPT-5.6 Luna, GPT-5.6 Terra (Plus × 2); X Plus (SuperGrok × 0.937); X Ultra (SuperGrok × 1.875); legacy SuperGrok and Kimi rows.
+- Build log: `Priors plan ratios: N row(s)`.
 
 ### Build
 
@@ -309,6 +324,28 @@ Same cell, upstream vs our measurement (`replaced.shown: true`; no range change,
 - Its value, 15.16亿 tokens a month: the midpoint of two readings ($73.17 and $62.71) over one 6-point stretch (65%→71%) of a whole-percent weekly meter.
 - It replaced their 31-point reading (81%→50%): 8.70亿 tokens a month, about 8.6× on the same scale.
 - Source text: `维护者本机 Codex`. The build's `2 accounts` in the chain line is the default label for `confidence: high`.
+
+## Assumptions to test
+
+Every rule below sets a value on a plan × model cell that no one measured. Each is untested on the cells it covers. Rows: default-visible rows (every effort level), 2026-11-30. The first sources line of each row states the rule and "Not measured on this plan." or "Not measured for this model on this plan." (`plainSource` in `public/app.js`). Plans with no measurement of any model rank first in [kits/NEEDED.md](../kits/NEEDED.md).
+
+| Rule (code) | Step, σ | Cells | Rows | Assumes | Evidence | Test |
+|---|---|---|---|---|---|---|
+| Own plan ratio (`planRatios`, `scripts/refresh-data.mjs`) | P1, 0.25 | ChatGPT Pro 10x / 20x / 500 × GPT-6.1 Sol, GPT-6.2 Sol, GPT-6.2 Astra | 45 | Pro = 2 × our ChatGPT Plus value per dollar, every model | Fei2411 and Priors list Pro at exactly 2 × Plus (Priors snapshot 2026-11-29, from realapipricing.com). Fei2411 cites "official 10x / 20x". No OpenAI page in `data/pricing-pages/baseline.json` states a Plus-to-Pro ratio; help article 9793128 says Pro 100 and Pro 500 "now include more work and codex usage". | `node kits/codex/scripts/codex-quota.mjs smoke --plan pro-20x`, then `start`; same for `pro-10x`, `pro-500` |
+| Priors plan ratio (relay, `scripts/refresh-data.mjs`) | P2, 0.35 | ChatGPT Pro 10x / 20x × GPT-6 Luna, GPT-6 Sol; ChatGPT Pro 500 × GPT-6 Luna, GPT-6 Sol, GPT-6 Astra, GPT-5.6 Luna, GPT-5.6 Terra; X Plus, X Ultra × Grok 4.6, Grok 4.7 | 69 | Priors' fixed ratio to the sibling plan (Plus × 2, SuperGrok × 0.937, SuperGrok × 1.875) | Priors snapshot 2026-11-29: same ratio within 0.2% on every shared model | Codex as above; `node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "X Plus"`, then `run` |
+| Official plan ratio (`feiChain`, `scripts/reliability.mjs`) | P1, 0.25 | ChatGPT Pro 10x × GPT-5.6 Luna, GPT-5.6 Terra, GPT-6 Astra; Kimi Plus / Pro / Max / Ultra × Kimi K3, K3.1 Pro; Kimi Moderato × Kimi K3; MiniMax M Plan Build / Explore (CN) × MiniMax-M3.1-Flash; Cursor Pro+ × Grok 4.6 | 77 | Sibling plan value × the quota ratio the vendor states | Fei2411 derived rows citing an official ratio (`官方`), data 2026-09 to 2026-11 | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3 --plan "Kimi Pro"`, then `run`; `node kits/api-plan/scripts/api-plan.mjs smoke --provider minimax --plan "MiniMax M Plan Build (CN)"`, then `start`; `node kits/harness/scripts/harness-quota.mjs smoke --harness cursor --plan "Cursor Pro+" --included-usd <$>`, then `run`; Codex `--plan pro-10x` |
+| Ruled plan ratio (`feiChain`) | P2, 0.35 | ChatGPT Pro 20x × GPT-5.6 Luna; Claude Max × Claude Opus 5, Claude Fable 5.1; SuperGrok Plus / Heavy × Grok 4.6, Grok 4.7 | 33 | Sibling plan value × a ratio Fei2411 sets, no vendor figure | Fei2411 only, data 2026-08 to 2026-09 | `node kits/claude-code/scripts/quota-probe.mjs probe --oauth`, `probe --ping`, then `start --oauth --plan max --model claude-opus-5 --submitter <your GitHub login>`; `node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok Plus"`, then `run` |
+| Ratio transfer (`ratioTransferRules`) | X1, 0.15 + ratio | Claude Max × Claude Fable 5.2 | 5 | Fable ÷ Opus 5.5 on Max = 1 ÷ 2.51, the ratio on Pro and Ultra | Claude Pro and Ultra Fable 5.2 and Opus 5.5 cells (Fei2411 2026-09, Priors 2026-11-11) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --model claude-fable-5-2 --submitter <your GitHub login>` |
+| Price ratio (`feiChain`, `由同套餐 … ×`) | M3 0.25 / M3far 0.45 | Claude Pro / Max / Ultra × Claude Sonnet 5.5, Claude Haiku 5.5; Droid Max × 22 models; ChatGPT Plus, Pro 10x / 20x / 500 × GPT-5.6 Terra; ChatGPT Pro 10x × GPT-6 Astra | 163 | The model draws the same $ quota as the measured model, at API list prices | Fei2411 derived rows. T-pool fail on Claude Pro, Opus 5 vs Opus 5.5 ×1.55 (2026-11-29) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan pro --model claude-sonnet-5-5 --submitter <your GitHub login>`; `node kits/harness/scripts/harness-quota.mjs smoke --harness factory --plan "Droid Max"`, then `run`; Codex `--plan plus` |
+| Ruled model weight (`feiChain`, Fable) | M3far, 0.45 | Claude Max, Droid Max × Claude Fable 5.1 | 10 | Fable 5.1 weight Fei2411 sets | Fei2411 only | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --model claude-fable-5-1 --submitter <your GitHub login>` |
+| K3.1 Pro proxy (`feiChain`) | M3proxy, 0.25 | Kimi Allegretto, Allegro, Moderato, Plus, Pro, Max, Ultra × Kimi K3 | 42 | Kimi K3 draws the pool at API prices like the K3.1 Pro traffic measured | Fei2411 Allegretto 2026-10-27, Allegro 2026-11-02, both K3.1 Pro traffic | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3 --plan "Kimi Allegretto"`, then `run` |
+| Shared $ pool (`feiChain`, `由 … 共享周池`) | M1, 0.15 | Devin Max × GPT-6.1 Sol, Claude Sonnet 5.5, Gemini 4 Neon, Claude Opus 5.5, GPT-6 Astra, Claude Fable 5.2 | 29 | One dollar pool across models at list price | Fei2411 Gemini 4 Carbon, 1 account, 2 pp, 2026-11-21 | `node kits/harness/scripts/harness-quota.mjs smoke --harness devin --plan "Devin Max"`, then `run --harness devin --plan "Devin Max" --acu-usd <$>` |
+| Same pool, price-proportional (`sharedPoolRules`) | M1, 0.15 | Google AI Pro, Ultra 5x, Ultra 20x × Gemini 4 Hydrogen, Gemini 4 Carbon | 21 | Same pool as Gemini 4 Neon, drawn at API prices | Gemini parity controls; T-pool fail on Google AI Pro, Gemini 3.8 Flash vs Gemini 4 Neon ×1.49 (2026-11-29) | `node kits/harness/scripts/harness-quota.mjs smoke --harness antigravity --plan "Google AI Pro"`, then `run` |
+| Assumed equal (Priors `sameAs`) | M4, 0.7 | Droid Max, Command Code GOAT × Gemini 4 Hydrogen, Gemini 4 Argon, Gemini 4 Carbon | 20 | Successor = Gemini 3.8 Flash | Priors assumed rows, 2026-11 | `node kits/harness/scripts/harness-quota.mjs smoke --harness factory --plan "Droid Max"`, then `run` |
+| Token pool (`sharedPoolRules`, Kimi) | token, 0 | Kimi Plus / Pro / Max / Ultra × Kimi K3.1 Pro | 24 | K3.1 Pro shares Kimi K3's token pool, weighted by list-price blend | Kimi K3 rows of the same plans (themselves official plan ratio + K3.1 Pro proxy) | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3.1-pro --plan "Kimi Pro"`, then `run` |
+| Fable cap share (`FABLE_CAP_SHARE`) | none | Claude Max, Claude Ultra × Claude Fable 5.1 | 10 | Fei2411's Fable reading covers Fable alone, half the weekly limit; doubled | [support.claude.com 15424964](https://support.claude.com/en/articles/15424964) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan ultra --model claude-fable-5-1 --submitter <your GitHub login>` |
+
+- No rows on 2026-11-30: same pool, rate card (M2); Priors preliminary plan ratio (P1, "Extrapolated from"); M5.
 
 ## Calibration
 

@@ -2698,15 +2698,25 @@ test("Plan drawer sources: a table with plain-language sources and a date column
   for (const [raw, want] of [
     ["Priors medium, 2026-11-09", "Priors dataset (medium), 2026-11-09"],
     ["1 screenshot, 19 pp, 2026-10-03", "one user's screenshot, 19% of the limit, 2026-10-03"],
-    ["= GPT-6.1 Sol (same pool, rate card)", "estimated from GPT-6.1 Sol (same quota, priced by rate card)"],
-    ["GPT 5.6 Luna Plus × 2 (ruled plan ratio)", "estimated from GPT 5.6 Luna Plus (×2, Fei's plan ratio)"],
+    ["= GPT-6.1 Sol (same pool, rate card)", "Assumed to use the same quota as GPT-6.1 Sol, priced by OpenAI's rate card. Not measured for this model on this plan."],
+    ["= Gemini 4 Neon (same pool)", "Assumed to use the same quota as Gemini 4 Neon at API prices. Not measured for this model on this plan."],
+    ["= Gemini 3.8 Flash (assumed equal)", "Assumed the same as Gemini 3.8 Flash. Not measured for this model on this plan."],
+    ["GPT 5.6 Luna Plus × 2 (ruled plan ratio)", "Assumed to be 2 × GPT 5.6 Luna Plus, by Fei2411's plan ratio. Not measured on this plan."],
+    ["Grok 4.6 Cursor Ultra × 0.889 (official plan ratio)", "Assumed to be 0.889 × Grok 4.6 Cursor Ultra, by the official plan ratio Fei2411 cites. Not measured on this plan."],
+    ["GPT-6 Luna Plus × 2 (Priors plan ratio)", "Assumed to be 2 × GPT-6 Luna Plus, the fixed ratio Priors lists between the two plans. Not measured on this plan."],
+    ["Gemini 4 Carbon Devin Max × 1.675 (shared $ pool)", "Assumed to be 1.675 × Gemini 4 Carbon Devin Max, from one shared dollar pool. Not measured for this model on this plan."],
+    ["Kimi K3 (v2) × 0.667 (token pool)", "Assumed to be 0.667 × Kimi K3 (v2), from one shared token pool. Not measured for this model on this plan."],
+    ["Opus 5.5 Max ÷ 2.51 (Fable/Opus, Pro + Ultra)", "Assumed to be Opus 5.5 Max ÷ 2.51: Fable used the limit 2.51× as fast as Opus on Pro and Ultra, assumed the same here. Not measured for this model on this plan."],
+    ["Kimi K3.1 Pro measurement (price ratio)", "Measured with Kimi K3.1 Pro, assumed to hold for this model at API prices. Not measured for this model."],
+    ["derived (official plan ratio)", "Assumed from a sibling plan by the official plan ratio Fei2411 cites. Not measured on this plan."],
+    ["Twice our ChatGPT Plus measurement, from the Plus-to-Pro ratio in Fei2411 and Priors. Not measured on this plan.", "Twice our ChatGPT Plus measurement, from the Plus-to-Pro ratio in Fei2411 and Priors. Not measured on this plan."],
     ["gateway panel, 2026-10-06", "third-party gateway's usage panel, 2026-10-06"],
     ["Priors, tweet, large sample, 2026-11-11", "Priors dataset, a tweet, large sample, 2026-11-11"],
     ["1 account, 19.633 pp, 2026-09-27", "1 account, 20% of the limit, 2026-09-27"],
     ["Fable-only reading ÷ 0.5 (converted to whole week)", "source assumed Fable alone (half the week); doubled to count the whole week"],
     ["pooled 17.1× Fei + 20.8× Priors", "average of Fei (17.1×) and Priors (20.8×)"],
-    ["Opus 5.5 tokens × 2 (price ratio)", "same quota as Opus 5.5: 2× the tokens, since each costs 1/2 as much"],
-    ["GPT-6 Astra Pro 10x: GPT 5.6 Sol tokens × 0.295 (price ratio)", "GPT-6 Astra Pro 10x: same quota as GPT 5.6 Sol: 0.295× the tokens, since each costs 3.39× as much"],
+    ["Opus 5.5 tokens × 2 (price ratio)", "Assumed to use the same quota as Opus 5.5 at API prices: 2× the tokens, at 1/2 the price each. Not measured for this model on this plan."],
+    ["GPT-6 Astra Pro 10x: GPT 5.6 Sol tokens × 0.295 (price ratio)", "GPT-6 Astra Pro 10x: Assumed to use the same quota as GPT 5.6 Sol at API prices: 0.295× the tokens, at 3.39× the price each. Not measured for this model on this plan."],
   ]) assert.equal(app.plainSource(raw), want);
   // Rendered table for a plan with a chain and bundled credits
   const plan = "ChatGPT Pro 20x";
@@ -3332,24 +3342,22 @@ test("Own measurement: ChatGPT Pro rows of the measured models are the plan rati
         if (e.replaced.shown) assert.ok((e.subsidyByMode[m] / e.cacheMiss[m].f) * e.cacheMiss[m].hi < e.replaced.subsidy, `${e.id} ${m}: range reaches the upstream value on this plan`);
       }
     }
-    // Upstream value on this plan: shown when more than ×1.3 from the ratio × ours; else it confirms the row.
+    // Upstream value on this plan: shown when more than ×1.3 from the ratio × ours. An agreeing upstream
+    // value is the same plan ratio, not a measurement: every row keeps the S4 + P1 chain.
     const far = Math.abs(Math.log(e.replaced.subsidy / e.subsidyMultiple)) > Math.log(1.3);
     assert.equal(Boolean(e.replaced.shown), far, `${e.id} replaced.shown`);
     const ch = chains[e.rel.chain];
     const derived = REL.qsum(REL.STEP_SIGMA.S4, REL.STEP_SIGMA.P1);
-    if (far || !e.planRatio.confirmedBy) {
-      assert.deepEqual(ch.steps.map((x) => x.k), ["S4", "P1"], `${e.id} steps`);
-      assert.ok(near(e.rel.s, REL.r4(derived), 1e-9) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
-    } else {
-      assert.equal(e.planRatio.confirmedBy, e.replaced.id);
-      assert.ok(e.rel.s < derived, `${e.id}: confirming grade ${e.rel.s} is not the tighter one`);
-    }
-    assert.equal(ch.lines[0], `${k === 2 ? "Twice" : `${k} times`} our ChatGPT Plus measurement: every source gives this plan ${k === 2 ? "twice" : `${k} times`} the Plus value per dollar.`);
+    assert.ok(!("confirmedBy" in e.planRatio), `${e.id}: an upstream value confirms a plan ratio`);
+    assert.deepEqual(ch.steps.map((x) => x.k), ["S4", "P1"], `${e.id} steps`);
+    assert.ok(near(e.rel.s, REL.r4(derived), 1e-9) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
+    const from = [...new Set([UPSTREAM_NAME[plus.replaced.origin], UPSTREAM_NAME[e.replaced.origin]])].join(" and ");
+    assert.equal(ch.lines[0], `${k === 2 ? "Twice" : `${k} times`} our ChatGPT Plus measurement, from the Plus-to-Pro ratio in ${from}. Not measured on this plan.`);
     assert.equal(ch.lines[1], `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`);
     assert.equal(ch.lines.length, far ? 3 : 2, ch.lines.join(" | "));
     if (far) assert.equal(ch.lines[2], `${UPSTREAM_NAME[e.replaced.origin]} lists ${fmtX(e.replaced.subsidy)} for this plan as of ${e.replaced.lines[0].slice(-10)} and did not state the workload; it is not used for this row.`);
   }
-  assert.ok(PRO_ROWS.some((e) => e.replaced.shown) && PRO_ROWS.some((e) => e.planRatio.confirmedBy), "expected one shown and one confirming upstream value");
+  assert.ok(PRO_ROWS.some((e) => e.replaced.shown) && PRO_ROWS.some((e) => !e.replaced.shown), "expected one shown and one agreeing upstream value");
   // Page: Pro real cost = Plus real cost × (API cost ratio) ÷ plan ratio, in every metric.
   for (const m of OWN_MODES) {
     const app = appWithData();
@@ -3577,6 +3585,53 @@ test("Most needed: plans with a kit link to it; the rest say No kit yet", () => 
   const idx = fs.readFileSync(path.join(ROOT, "kits", "README.md"), "utf8");
   assert.match(idx, /\[Most needed\]\(NEEDED\.md\)/, "kits/README.md has no Most needed link");
   assert.match(idx, /\(METHODS\.md\)/, "kits/README.md has no METHODS.md link");
+});
+
+test("Most needed: a plan never measured, with a value from a rule, ranks above every measured plan", () => {
+  const { plans } = MN.rankPlans(dataset);
+  const listed = plans.filter((p) => !p.priced);
+  const never = listed.filter((p) => p.neverMeasured);
+  assert.ok(never.length > 0, "no never-measured plan");
+  const lastNever = Math.max(...never.map((p) => listed.indexOf(p)));
+  const firstOther = listed.findIndex((p) => !p.neverMeasured);
+  assert.ok(lastNever < firstOther, "a measured plan ranks above a never-measured one");
+  for (const p of never) assert.match(p.reasons[0], /^never measured: values from /, `${p.plan}: ${p.reasons[0]}`);
+  for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 500"]) {
+    const p = listed.find((x) => x.plan === plan);
+    assert.ok(p?.neverMeasured, `${plan} is not never-measured`);
+    assert.equal(p.reasons[0], "never measured: values from the Plus × 2 rule", plan);
+  }
+  // Pro 20x has one first-hand measurement (GPT-6 Astra); it still ranks right after the never-measured plans.
+  assert.ok(listed.findIndex((p) => p.plan === "ChatGPT Pro 20x") <= firstOther + 2, "ChatGPT Pro 20x is not near the top");
+  const table = neededRows(MN.renderNeeded(dataset)).map((r) => r.why).join("\n");
+  assert.ok(!/every source gives|\.\s|measurement:/.test(table), "a sources sentence is quoted in What's wrong");
+});
+
+test("Rule-derived rows say they are an assumption not measured on this plan", () => {
+  const app = appWithData();
+  for (const e of entries) {
+    if (!MN.isDefaultVisible(e)) continue;
+    const ch = chains[e.rel?.chain];
+    if (!ch || !REL.chainDerived(ch)) continue;
+    const plain = ch.lines.map(app.plainSource);
+    assert.ok(plain.some((l) => /Not measured (on this plan|for this model)/.test(l)), `${e.id}: no "Not measured" line: ${plain.join(" | ")}`);
+    for (const l of plain) assert.ok(!/every source gives|all sources give/i.test(l), `${e.id}: rule stated as a fact: ${l}`);
+  }
+});
+
+test("Priors rows that are a fixed multiple of a sibling plan carry the sibling's chain plus a P2 step", () => {
+  const relayed = entries.filter((e) => chains[e.rel?.chain]?.steps.some((x) => x.t === "Priors plan ratio"));
+  assert.ok(relayed.length > 0, "no relayed Priors row");
+  for (const e of relayed) {
+    const ch = chains[e.rel.chain];
+    assert.equal(e.origin, "priors-repo", e.id);
+    assert.equal(ch.steps.at(-1).k, "P2", `${e.id}: the plan step is not last`);
+    assert.match(ch.lines[0], / × [\d.]+ \(Priors plan ratio\)$/, e.id);
+    assert.ok(ch.anchors.length > 0 && e.rel.sd === true, `${e.id}: no anchor or not marked derived`);
+  }
+  for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 500", "X Plus", "X Ultra"]) assert.ok(relayed.some((e) => e.plan === plan), `${plan}: no relayed row`);
+  // Official quota tables give fixed ratios by design: never treated as a relayed ratio.
+  assert.ok(!relayed.some((e) => /^(MiMo|GLM|Ollama|OpenCode)\b/.test(e.plan)), "an official quota table was treated as a relay");
 });
 
 test("Most needed: plain wording, no personal paths, names or emails", () => {

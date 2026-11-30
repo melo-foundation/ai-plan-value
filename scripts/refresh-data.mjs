@@ -4465,15 +4465,16 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         }));
         e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines, ...(replaced.shown ? { shown: true } : {}) };
         e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...ownLines] });
-        if (tokenCell) ownTokenCells.push({ plan: e.plan, modelId: e.modelId, subsidy: byMode.task, upstream: prev, lines, date, accounts, srcKind, contaminatedModes, ownMeasurement: e.ownMeasurement, sourceNote: e.sourceNote });
+        if (tokenCell) ownTokenCells.push({ plan: e.plan, modelId: e.modelId, subsidy: byMode.task, upstream: prev, upstreamOrigin: replaced.origin, lines, date, accounts, srcKind, contaminatedModes, ownMeasurement: e.ownMeasurement, sourceNote: e.sourceNote });
         ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, previousId: replaced.id, byMode, contaminatedModes, extrapolation: e._own.extrap, ...(tokenCell ? { tokenSubsidy: byMode.task } : {}) });
       }
       log(`Own quota measurement ${k}: ${tokenCell ? `token subsidy ${byMode.task}` : JSON.stringify(byMode)} on ${targets.length} row(s)`);
     }
     // Sibling plans of a measured token cell (same family and model, a direct upstream value that is a
     // whole multiple of the measured plan's upstream value): plan ratio × our token subsidy in every
-    // metric. The upstream value stays in the sources when it is more than ×1.3 away; when it agrees,
-    // the row keeps the upstream grade if that is the tighter one.
+    // metric. The upstream value stays in the sources when it is more than ×1.3 away. An upstream value
+    // that agrees does not confirm the row: it is the same whole multiple of the upstream Plus value,
+    // i.e. the same plan ratio, so the row always carries the S4 + P1 chain.
     ownMeasurementStats.planRatios = [];
     const NAMES = { fei2411: "Fei2411", "priors-repo": "Priors" };
     for (const cell of ownTokenCells) {
@@ -4492,10 +4493,11 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           { k: cell.srcKind, s: REL.STEP_SIGMA[cell.srcKind], t: `${cell.accounts} account${cell.accounts === 1 ? "" : "s"}, own logs, ${cell.plan}` },
           { k: "P1", s: REL.STEP_SIGMA.P1, t: `${cell.plan} × ${ratio}` },
         ];
-        const confirmed = !shown && e._chain.s < REL.qsum(...derived.map((x) => x.s));
-        const times = ratio === 2 ? "twice" : `${ratio} times`;
+        const times = ratio === 2 ? "Twice" : `${ratio} times`;
+        // The ratio is the one in the upstream sources (this plan's value ÷ the measured plan's), not a vendor statement.
+        const ratioFrom = [...new Set([NAMES[cell.upstreamOrigin], NAMES[e.origin]].filter(Boolean))].join(" and ") || "the upstream sources";
         const lines = [
-          `${times[0].toUpperCase()}${times.slice(1)} our ${cell.plan} measurement: every source gives this plan ${times} the ${cell.plan.replace(/^\S+ /, "")} value per dollar.`,
+          `${times} our ${cell.plan} measurement, from the ${cell.plan.replace(/^\S+ /, "")}-to-${e.plan.replace(/^\S+ /, "").split(" ")[0]} ratio in ${ratioFrom}. Not measured on this plan.`,
           ...cell.lines.slice(1),
           ...(shown ? [`${name} lists ${prev.toFixed(prev >= 10 ? 1 : 2)}× for this plan${/\d{4}-\d{2}-\d{2}$/.test(replaced.lines[0] || "") ? ` as of ${replaced.lines[0].slice(-10)}` : ""} and did not state the workload; it is not used for this row.`] : []),
         ];
@@ -4515,10 +4517,10 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         e.decisionNote = null;
         e.preliminary = null;
         e.ownMeasurement = cell.ownMeasurement;
-        e.planRatio = { from: cell.plan, ratio, ...(confirmed ? { confirmedBy: replaced.id } : {}) };
+        e.planRatio = { from: cell.plan, ratio };
         e.replaced = replaced;
-        e._chain = REL.makeChain({ steps: confirmed ? e._chain.steps : derived, lines });
-        ownMeasurementStats.planRatios.push({ cell: `${e.plan}|${e.modelId}`, id: e.id, from: cell.plan, ratio, subsidy: S, previous: prev, previousId: replaced.id, shown, confirmed });
+        e._chain = REL.makeChain({ steps: derived, lines });
+        ownMeasurementStats.planRatios.push({ cell: `${e.plan}|${e.modelId}`, id: e.id, from: cell.plan, ratio, subsidy: S, previous: prev, previousId: replaced.id, shown });
       }
     }
     if (ownTokenWeights) ownMeasurementStats.tokenWeights = { file: ownTokenWeights.file, status: ownTokenWeights.status, sets: ownTokenWeights.sets, sigma: ownTokenWeights.sigma, cells: [...ownTokenWeights.cells.keys()] };
@@ -4569,6 +4571,65 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const liveCell = (plan, model) =>
     entries.find((e) => e.billing === "subscription" && e.plan === plan && e.modelId === model && e.subsidyMultiple > 0 && !e.unmetered);
   const cellName = (e) => `${REL.shortModel(e.modelDisplay)} ${REL.shortPlan(e.plan)}`;
+
+  // ---- Priors rows that relay a plan ratio (P2) ----
+  // Priors republishes realapipricing.com tables in which some plans are a sibling plan's value × a fixed
+  // ratio (2026-11-30: ChatGPT Pro 10x / 20x / 500 = 2 × ChatGPT Plus; X Plus = 15/16 × SuperGrok;
+  // X Ultra = 2 × X Plus). Such a row is no measurement of its plan, so its chain becomes the anchor's
+  // chain plus a P2 step. Test: a graded Priors row on plan p whose value ÷ the value on plan q of the
+  // same family is the same within 0.2% for every model the two plans share (≥ 2 models), or, with one
+  // shared model, a whole number ≥ 2 within 0.2%. Two independent measurements do not agree to 0.2%.
+  // Anchor: first-hand rows from another source only (official quota tables give fixed ratios by
+  // design); a plan whose rows carry no transfer step first, then the lowest mean σ.
+  const RELAY_TOL = Math.log(1.002);
+  const RELAY_FIRST_HAND = new Set(["S3", "S4", "S5", "S6", "T", "prelim", "pooled"]);
+  const relayFamily = (plan) => (/^(SuperGrok|X (Plus|Ultra))\b/.test(plan) ? "Grok" : String(plan).split(" ")[0]);
+  const isPriorsGraded = (e) => e.origin === "priors-repo" && e._chain && e._chain.steps.length > 0 && e._chain.steps.every((x) => x.k === "priors" || x.k === "floor");
+  const relayValue = (e) => e.replaced?.subsidy ?? e.pooled?.priors ?? e.subsidyMultiple;
+  const relayRows = entries.filter((e) => e.billing === "subscription" && !e.unmetered && !e.isOffPeak && e.subsidyMultiple > 0 && e._chain);
+  const relayByPlan = new Map();
+  for (const e of relayRows) {
+    if (!relayByPlan.has(e.plan)) relayByPlan.set(e.plan, new Map());
+    relayByPlan.get(e.plan).set(e.modelId, e);
+  }
+  const priorsRelays = [];
+  for (const [p, rowsP] of relayByPlan) {
+    const targets = [...rowsP.values()].filter(isPriorsGraded);
+    if (!targets.length) continue;
+    const fits = [];
+    for (const [q, rowsQ] of relayByPlan) {
+      if (q === p || relayFamily(q) !== relayFamily(p)) continue;
+      const pairs = targets.filter((e) => rowsQ.has(e.modelId)).map((e) => [e, rowsQ.get(e.modelId)]);
+      const bases = new Set(pairs.map(([e]) => e.baseModelId || e.modelId));
+      if (!pairs.length) continue;
+      const lr = pairs.map(([e, a]) => Math.log(e.subsidyMultiple / relayValue(a)));
+      const spread = Math.max(...lr) - Math.min(...lr);
+      const r = Math.exp(lr.reduce((s, x) => s + x, 0) / lr.length);
+      const fixed = bases.size >= 2 ? spread <= RELAY_TOL : Math.round(r) >= 2 && Math.abs(Math.log(r / Math.round(r))) <= RELAY_TOL;
+      if (!fixed) continue;
+      const anchors = pairs.map(([, a]) => a);
+      // Official quota tables give fixed ratios by design (S1 / S2): only first-hand anchors count, and
+      // never another graded Priors row (that would be Priors against itself).
+      if (!anchors.every((a) => !isPriorsGraded(a) && a._chain.steps.some((x) => RELAY_FIRST_HAND.has(x.k)))) continue;
+      const original = anchors.every((a) => !REL.chainDerived(a._chain)) ? 1 : 0;
+      fits.push({ q, pairs, r, original, s: anchors.reduce((t, a) => t + a._chain.s, 0) / anchors.length });
+    }
+    fits.sort((a, b) => b.original - a.original || a.s - b.s || (a.q < b.q ? -1 : 1));
+    const fit = fits[0];
+    if (!fit) continue;
+    for (const [e, a] of fit.pairs) {
+      const r = Number((e.subsidyMultiple / relayValue(a)).toFixed(3));
+      const grade = e._chain.cap;
+      e._chain = REL.extendChain(
+        structuredClone(a._chain),
+        { k: "P2", s: REL.STEP_SIGMA.P2, t: "Priors plan ratio" },
+        `${cellName(a)} × ${r} (Priors plan ratio)`,
+        { at: cellName(a), anchorId: a.id, cap: grade && a._chain.cap ? REL.worseLevel(grade, a._chain.cap) : grade || a._chain.cap }
+      );
+      priorsRelays.push({ id: e.id, from: a.id, ratio: r });
+    }
+  }
+  if (priorsRelays.length) log(`Priors plan ratios: ${priorsRelays.length} row(s) carried as a sibling plan × a fixed ratio (P2)`);
 
   // ---- Cross-plan consistency (T-quad) and price proportionality (T-pool) ----
   const CONSISTENCY_FAMILIES = [

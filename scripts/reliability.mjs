@@ -269,7 +269,8 @@ export function feiChain(row, ctx, depth = 0, seen = new Set()) {
       steps.push({ k: "M3proxy", s: STEP_SIGMA.M3, t: "measured on K3.1 Pro" });
     }
     const line = [label, pp ? `${pp} pp` : null, date].filter(Boolean).join(", ");
-    chain = makeChain({ steps, lines: [line] });
+    const proxy = steps.some((x) => x.k === "M3proxy");
+    chain = makeChain({ steps, lines: proxy ? ["Kimi K3.1 Pro measurement (price ratio)", line] : [line] });
   } else {
     // derived: resolve the anchor, then classify the step
     let anchor = null;
