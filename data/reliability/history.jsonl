@@ -249,3 +249,9 @@
 {"d":"2026-11-30","id":"Claude Max|claude-opus-5","v":57.803,"s":0.55,"lo":28.56,"hi":117,"k":["S4","promo","raw","T90","P2"],"x":1}
 {"d":"2026-11-30","id":"Claude Max|claude-fable-5-1","v":12.829,"s":0.7106,"lo":5.16,"hi":31.9,"k":["S4","promo","raw","T90","P2","M3far"],"x":1}
 {"t":"deploy","d":"2026-11-30T00:41:35.415Z","counts":{"high":880,"medium":992,"low":610,"speculative":133},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
+{"d":"2026-11-30","id":"MiniMax M Plan Go (CN Annual)|minimax-m3-1-flash","v":5.6505,"s":0.5809,"lo":2.684,"hi":11.9,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-11-30","id":"MiniMax M Plan Explore (CN)|minimax-m3-1-flash","v":5.8168,"s":0.5809,"lo":2.763,"hi":12.25,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-11-30","id":"MiniMax M Plan Explore (CN Annual)|minimax-m3-1-flash","v":6.9802,"s":0.5809,"lo":3.315,"hi":14.7,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-11-30","id":"MiniMax M Plan Build (CN)|minimax-m3-1-flash","v":5.9036,"s":0.5809,"lo":2.804,"hi":12.43,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-11-30","id":"MiniMax M Plan Build (CN Annual)|minimax-m3-1-flash","v":7.0844,"s":0.5809,"lo":3.365,"hi":14.92,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"t":"deploy","d":"2026-11-30T03:03:24.212Z","counts":{"high":880,"medium":992,"low":610,"speculative":133},"quadFails":2,"t3":{"codex":0.6917,"antigravity-cli":0.2902,"claude-code":0.1789,"opencode":0.1771},"t3Sigma":0.15}
