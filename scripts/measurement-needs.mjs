@@ -330,7 +330,9 @@ export function rankPlans(dataset, status = loadStatus()) {
           // A first-hand measurement on this plan, of this model or of the model it is carried from.
           onPlan: measured && !fromPlan,
           fromPlan,
-          low: e.rel?.level === "low" || e.rel?.level === "speculative",
+          // Absolute level (σ > 0.40, score error, upstream cap): the displayed level is a tercile and would
+          // always call a third of the cells low however good the data got.
+          low: ["low", "speculative"].includes(e.rel?.levelAbs ?? e.rel?.level),
           borrowed: Boolean(e.rel?.sd),
           old: measured && ageDays != null && ageDays > OLD_DAYS,
           end,
@@ -398,7 +400,7 @@ export function rankPlans(dataset, status = loadStatus()) {
     if (!neverMeasured && first.chain && !first.borrowed && first.measured && (first.low || first.old || n === 1)) {
       reasons.push(n === 1 ? basis(first) : `${first.name}: ${basis(first)}`);
     }
-    count("low", "low confidence");
+    count("low", "with a range wider than ×1.7");
     count("old", "older than 60 days");
 
     out.push({

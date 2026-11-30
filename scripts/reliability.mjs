@@ -116,6 +116,33 @@ export const levelFromScore = (p) =>
 export const worseLevel = (...ls) => ls.filter(Boolean).reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a), "high");
 export const levelRank = (l) => LEVEL_RANK[l] ?? 3;
 
+/**
+ * Absolute level: worst of the σ level, the score-error level and the upstream cap. Used by every rule
+ * about how sure a number is (caps, upstream floors, derived-vs-source, Most needed, calibration counts).
+ * Speculative is always decided here.
+ */
+export const levelAbsolute = (sigma, scorePts, cap) => worseLevel(levelFromSigma(sigma), levelFromScore(scorePts), cap);
+
+/**
+ * Display cut-offs: terciles of total σ (rounded to 4 places) over the rows that are not Speculative.
+ * high = σ of the ⌈n/3⌉-th row, medium = σ of the ⌈2n/3⌉-th row, ascending. A level is relative: a few
+ * rows that fit an absolute band would make High meaningless, so rows are ranked against each other.
+ */
+export function levelCutoffs(sigmas) {
+  const s = sigmas.filter(Number.isFinite).map(r4).sort((a, b) => a - b);
+  const n = s.length;
+  if (!n) return { high: null, medium: null, population: 0 };
+  return { high: s[Math.ceil(n / 3) - 1], medium: s[Math.ceil((2 * n) / 3) - 1], population: n };
+}
+
+/** Display level from total σ and the cut-offs; ties at a cut-off go to the better level. Speculative stays absolute. */
+export function levelDisplay(sigma, levelAbs, cut) {
+  if (levelAbs === "speculative") return "speculative";
+  if (!cut || cut.high == null) return levelAbs;
+  const s = r4(sigma);
+  return s <= cut.high + 1e-9 ? "high" : s <= cut.medium + 1e-9 ? "medium" : "low";
+}
+
 /** A chain: steps origin-first ({k, s, t}), display lines nearest-first, anchors (entry ids). */
 export function makeChain({ steps = [], lines = [], anchors = [], cap = null, flags = [], drop = 0 } = {}) {
   const c = { steps, lines, anchors, cap, flags, drop };

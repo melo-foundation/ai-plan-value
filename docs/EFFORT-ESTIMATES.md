@@ -33,7 +33,7 @@ Every held-out test point is excluded from both the scaling curves and regressio
 - **Coding Agent Index, same model (same agent, other agent):** Nearest measured effort of the same model in the plan's agent, else in another agent; score shifted 1:1 by the Intelligence Index gap, `$/task` scaled by the AA Intelligence `$/task` ratio.
 - **Coding Agent Index, Terminal-Bench 4.0 (in range, below the measured Terminal-Bench range):** Models with no agent run; score from a linear fit on Terminal-Bench 4.0, `$/task` = AA `$/task` × median agent/AA ratio. Plans on Cursor, Factory Droid and Command Code stay empty.
 - **Stacking:** an agent estimate whose input is an effort estimate adds that effort step's σ and score error once, in quadrature.
-- **Levels:** each σ and score error feeds the row level in [RELIABILITY.md](RELIABILITY.md) (High ≤ ±1.5 pts, Medium ≤ ±3, Low ≤ ±5). Settings: `Min confidence` (URL `conf=`).
+- **Levels:** each σ feeds the row's total σ, which sets the shown level (terciles) in [RELIABILITY.md](RELIABILITY.md). Score error sets the absolute level (High ≤ ±1.5 pts, Medium ≤ ±3, Low ≤ ±5); > ±5 pts makes the row Speculative. Settings: `Min confidence` (URL `conf=`).
 
 ## Reproducing These Numbers
 

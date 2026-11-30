@@ -103,7 +103,9 @@ const COST_MODES = {
   tokens: { unit: "1M", heading: "Best Real Cost per 1M Tokens", maxLabel: "Max $/1M tokens:", vol: "Mtok/mo" },
 };
 
-// Reliability levels (docs/RELIABILITY.md): σ = sd of ln(real cost); level from the 80% band.
+// Reliability levels (docs/RELIABILITY.md): σ = sd of ln(real cost).
+// levelAbs: absolute bands on σ and score error, plus the upstream cap; decides Speculative and the Range point.
+// level (shown, filtered): terciles of σ over the rows that are not Speculative, cut-offs from the build.
 const LEVELS = ["high", "medium", "low", "speculative"];
 const LEVEL_RANK = { high: 0, medium: 1, low: 2, speculative: 3 };
 const LEVEL_LABEL = { high: "High", medium: "Medium", low: "Low", speculative: "Speculative" };
@@ -118,6 +120,14 @@ const levelFromSigma = (s) =>
 const levelFromScore = (p) =>
   !(p > 0) || p <= LEVEL_SCORE_PTS.high ? "high" : p <= LEVEL_SCORE_PTS.medium ? "medium" : p <= LEVEL_SCORE_PTS.low ? "low" : "speculative";
 const worseLevel = (...ls) => ls.filter(Boolean).reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a), "high");
+const r4 = (v) => Number(v.toFixed(4));
+// Same rule as REL.levelDisplay: ties at a cut-off go to the better level; no cut-offs → the absolute level.
+const levelDisplay = (sigma, levelAbs, cut) => {
+  if (levelAbs === "speculative") return "speculative";
+  if (!cut || cut.high == null) return levelAbs;
+  const s = r4(sigma);
+  return s <= cut.high + 1e-9 ? "high" : s <= cut.medium + 1e-9 ? "medium" : "low";
+};
 // "Best" picks in the bar chart never rest on a Low or Speculative row.
 
 function currentCostStops() {
@@ -273,9 +283,9 @@ function fmtUsdShort(n) {
   return fmtUsd(n).replace(/^\$/, "");
 }
 
-// Real cost cell value: point, or the 80% band in Range mode (High rows stay a point).
+// Real cost cell value: point, or the 80% band in Range mode (rows with σ ≤ 0.18 stay a point).
 function realCostText(r, cost = r.effectiveCost, lo = r.relLo, hi = r.relHi) {
-  if (state.costView === "range" && r.level !== "high" && Number.isFinite(lo) && Number.isFinite(hi) && cost > 0) {
+  if (state.costView === "range" && r.levelAbs !== "high" && Number.isFinite(lo) && Number.isFinite(hi) && cost > 0) {
     return `${fmtUsd(lo)}–${fmtUsdShort(hi)}`;
   }
   // Costs carry no "~": every real cost is approximate and the trust mark says how much.
@@ -418,6 +428,8 @@ function getAllEntriesResolved() {
     if (e.isPreliminary && e.replacesId) replaced.add(e.replacesId);
   }
   const mode = state.costMode;
+  const cutsAll = state.dataset.stats?.reliability?.levelCutoffs;
+  const cuts = cutsAll?.byMode?.[mode] || cutsAll;
   const benchAgent = state.benchKey === "codingAgentIndex";
   const agentInvolved = benchAgent || mode === "agent";
 
@@ -462,7 +474,8 @@ function getAllEntriesResolved() {
       const rl = e.rel || {};
       const sigma = qsum(rl.s, rl.w?.[mode], rl.c?.[mode], rl.x?.[mode], bill.yearly ? rl.y : 0);
       const scorePts = benchAgent ? rl.score?.agent ?? 0 : NO_SCORE_ERR.has(state.benchKey) ? 0 : rl.score?.ii ?? 0;
-      const level = e.rel ? worseLevel(levelFromSigma(sigma), levelFromScore(scorePts), rl.cap) : "speculative";
+      const levelAbs = e.rel ? worseLevel(levelFromSigma(sigma), levelFromScore(scorePts), rl.cap) : "speculative";
+      const level = levelDisplay(sigma, levelAbs, cuts);
       const costDerived = Boolean(rl.ce?.includes(mode));
       const subDerived = Boolean(rl.sd);
       // rl.d: the range's centre sits off the point on a one-sided step (re-sent input the limit skips).
@@ -491,6 +504,7 @@ function getAllEntriesResolved() {
         ...e,
         ...accessMeta,
         level,
+        levelAbs,
         sigma,
         scorePts,
         relLo,
@@ -1496,6 +1510,11 @@ function renderMeta() {
   for (const l of LEVELS) {
     const el = $(`relCount-${l}`);
     if (el) el.textContent = counts[l] != null ? counts[l].toLocaleString() : "—";
+  }
+  const cut = ds.stats?.reliability?.levelCutoffs;
+  for (const [id, v] of [["relCutHigh", cut?.high], ["relCutMedium", cut?.medium], ["relCutRows", cut?.population?.toLocaleString()]]) {
+    const el = $(id);
+    if (el) el.textContent = v != null ? String(v) : "—";
   }
 }
 

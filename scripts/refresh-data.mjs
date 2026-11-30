@@ -5182,6 +5182,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const historyDate = nowIso.slice(0, 10);
   let sdkClientRows = 0;
   const levelCountsByMode = {};
+  const levelCountsAbs = { high: 0, medium: 0, low: 0, speculative: 0 };
+  const modeSigmas = {};
   for (const e of expandedEntries) {
     const baseId = e.id.split("@")[0];
     const base = baseById.get(baseId) || e;
@@ -5377,23 +5379,40 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
     // Default view: AA Intelligence task cost, Intelligence Index score, Shared reading.
     const sigma = REL.qsum(rel.s, w.task, c.task, x?.task);
-    const level = REL.worseLevel(REL.levelFromSigma(sigma), REL.levelFromScore(rel.score.ii), rel.cap);
+    // Absolute level (σ bands, score error, upstream cap); the displayed level is set after the loop from σ terciles.
+    const levelAbs = REL.levelAbsolute(sigma, rel.score.ii, rel.cap);
     const S = e.billing === "metered" ? 1 : (e.subsidyByMode?.task ?? e.subsidyMultiple ?? 0) * (quotaMix?.task?.f ?? 1);
     const real = e.unmetered ? 0 : S > 0 ? e.aaCostPerTaskUsd / S : null;
-    rel.level = level;
+    rel.levelAbs = levelAbs;
     rel.sigma = REL.r4(sigma);
     if (real != null) {
       rel.lo = Number((real * Math.exp((d?.task ?? 0) - REL.Z80 * sigma)).toPrecision(4));
       rel.hi = Number((real * Math.exp((d?.task ?? 0) + REL.Z80 * sigma)).toPrecision(4));
     }
     e.rel = rel;
-    levelCounts[level]++;
+    levelCountsAbs[levelAbs]++;
     for (const m of modes) {
       // Same rule as the page with the default benchmark (Intelligence Index score error).
       if (!(c[m] > 0)) continue;
-      const lv = REL.worseLevel(REL.levelFromSigma(REL.qsum(rel.s, w[m], c[m], x?.[m])), REL.levelFromScore(rel.score.ii), rel.cap);
-      (levelCountsByMode[m] ||= { high: 0, medium: 0, low: 0, speculative: 0 })[lv]++;
+      const sm = REL.qsum(rel.s, w[m], c[m], x?.[m]);
+      (modeSigmas[m] ||= []).push({ s: sm, abs: REL.levelAbsolute(sm, rel.score.ii, rel.cap) });
     }
+  }
+  // Display levels: terciles of total σ over the rows that are not Speculative, per cost metric (the page
+  // applies byMode[metric]); stats.reliability.levelCutoffs is the default metric (AA task).
+  const levelCutoffsByMode = {};
+  for (const m of modes) {
+    const rows = modeSigmas[m] || [];
+    const cut = REL.levelCutoffs(rows.filter((r) => r.abs !== "speculative").map((r) => r.s));
+    levelCutoffsByMode[m] = cut;
+    const counts = { high: 0, medium: 0, low: 0, speculative: 0 };
+    for (const r of rows) counts[REL.levelDisplay(r.s, r.abs, cut)]++;
+    levelCountsByMode[m] = counts;
+  }
+  const levelCutoffs = { ...levelCutoffsByMode.task, date: historyDate, byMode: levelCutoffsByMode };
+  for (const e of expandedEntries) {
+    e.rel.level = REL.levelDisplay(e.rel.sigma, e.rel.levelAbs, levelCutoffs);
+    levelCounts[e.rel.level]++;
   }
 
   if (chatgptMiss) {
@@ -5423,7 +5442,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const deployLine = {
     t: "deploy",
     d: nowIso,
-    counts: levelCounts,
+    // Absolute levels: the ledger tracks how sure the numbers are, which relative terciles cannot show.
+    counts: levelCountsAbs,
     quadFails,
     t3: Object.fromEntries(Object.entries(t3Harness).filter(([, v]) => v.n >= 3).map(([k, v]) => [k, v.ratio])),
     t3Sigma: REL.r4(CS.t3Harness),
@@ -5438,7 +5458,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     `History: ${historyLines.length} lines read, ${newCells.length} cells + 1 deploy ${RECORD_HISTORY ? "appended" : "not recorded (local run)"}; calibration cases ${calibration.cases}${calibration.refitDue.length ? `, refit due: ${calibration.refitDue.join(", ")}` : ""}`
   );
 
-  log(`Reliability levels (AA task, Intelligence Index): ${JSON.stringify(levelCounts)}; T3 turn: ${JSON.stringify(levelCountsByMode.turn)}; SDK client ÷${REL.SDK_CLIENT.central} ${APPLY_SDK_CLIENT_MULTIPLIER ? `on (${sdkClientRows} rows)` : "off"}; T3 cross-harness σ ${CS.t3Harness} (raw ${t3HarnessFit.raw})`);
+  log(`Reliability levels (AA task, Intelligence Index): ${JSON.stringify(levelCounts)} (σ cut-offs ${levelCutoffs.high} / ${levelCutoffs.medium}, ${levelCutoffs.population} rows; absolute ${JSON.stringify(levelCountsAbs)}); T3 turn: ${JSON.stringify(levelCountsByMode.turn)}; SDK client ÷${REL.SDK_CLIENT.central} ${APPLY_SDK_CLIENT_MULTIPLIER ? `on (${sdkClientRows} rows)` : "off"}; T3 cross-harness σ ${CS.t3Harness} (raw ${t3HarnessFit.raw})`);
   const quotaCellStatus = Object.fromEntries([...quotaFit.cells.values()].filter((c) => c.vendor === "anthropic" || /^anthropic\//.test(c.key)).map((c) => [c.key, c.status]));
   const quotaCellCounts = { validated: 0, provisional: 0, unmeasured: 0 };
   for (const st of Object.values(quotaCellStatus)) quotaCellCounts[st] = (quotaCellCounts[st] || 0) + 1;
@@ -5478,7 +5498,9 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     },
     mixScenarios: REL.MIX_SCENARIOS,
     counts: levelCounts,
+    countsAbs: levelCountsAbs,
     countsByMode: levelCountsByMode,
+    levelCutoffs,
     calibration,
     lastDeploy,
     history: { path: "data/reliability/history.jsonl", lines: ledger.length, deploys: ledger.filter((l) => l.t === "deploy").length, recorded: RECORD_HISTORY },
