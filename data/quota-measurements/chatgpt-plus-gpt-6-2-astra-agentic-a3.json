@@ -1,0 +1,144 @@
+{
+  "schema": "ai-plan-value.quota-measurement/1",
+  "tag": "plus-A3",
+  "tagNote": "tag from the Codex kit start default; the run is GPT-6.2 Astra, arm A",
+  "workload": "agentic coding",
+  "plan": "ChatGPT Plus",
+  "planPriceUsd": 20,
+  "model": "gpt-6.2-astra",
+  "siteModelId": "gpt-6-2-astra",
+  "effort": "medium",
+  "harness": "Codex CLI",
+  "harnessVersion": "0.172.0",
+  "webSearch": {
+    "tool": "default",
+    "calls": 0
+  },
+  "accounts": 1,
+  "date": "2026-11-30",
+  "calls": 211,
+  "turns": 55,
+  "followUpCalls": {
+    "calls": 156,
+    "zeroCached": 0,
+    "resentTokens": 2796892,
+    "missTokens": 46053,
+    "missShareOfResent": 0.016466
+  },
+  "window": "weekly",
+  "meter": {
+    "from": 63,
+    "to": 79,
+    "ppConsumed": 16
+  },
+  "prices": {
+    "unit": "USD per 1M tokens",
+    "input": 8,
+    "cachedInput": 0.4,
+    "output": 40,
+    "asOf": "2026-11-29"
+  },
+  "tokens": {
+    "input": 3837361,
+    "cachedInput": 3551360,
+    "uncachedInput": 286001,
+    "output": 65267,
+    "reasoning": 1084
+  },
+  "apiUsd": {
+    "uncachedInput": 2.288008,
+    "cachedInput": 1.420544,
+    "output": 2.61068,
+    "total": 6.319232
+  },
+  "usdPerPp": {
+    "est": 0.394629,
+    "ci95": [
+      0.372588,
+      0.416669
+    ],
+    "relSe": 0.02604
+  },
+  "monthlyApiUsd": {
+    "est": 157.851423,
+    "ci95": [
+      149.035353,
+      166.667494
+    ]
+  },
+  "subsidy": {
+    "est": 7.892571,
+    "ci95": [
+      7.451768,
+      8.333375
+    ],
+    "sigmaLn": 0.02604,
+    "definition": "monthly API value = 100 × weekly $/pp × 4 weeks; multiple = monthly ÷ $20",
+    "monthFactor": 4,
+    "monthFactorSource": "site convention: Fei2411 \"×4周\", monthly value = 4 weekly pools (scripts/refresh-data.mjs)",
+    "ci95Label": "fit precision for this workload (excludes the workload effect)"
+  },
+  "cycles": {
+    "window": "weekly",
+    "count": 2,
+    "cycleLength": 20,
+    "pp": 13,
+    "usdPerPp": {
+      "est": 0.395555,
+      "ci95": [
+        0.276765,
+        0.514345
+      ]
+    },
+    "halfWidth": 0.300313,
+    "perCycleUsdPerPp": [
+      0.404988,
+      0.386612
+    ]
+  },
+  "cacheHealth": {
+    "available": true,
+    "followUpCalls": 156,
+    "zeroCachedFollowUpCalls": 0,
+    "zeroCachedShare": 0,
+    "resentTokens": 2796892,
+    "missTokens": 46053,
+    "rewriteTokens": 0,
+    "missPerResent": 0.016466,
+    "definition": "follow-up call: a call after its turn's first resending 1024+ tokens (resent = min(its input, the previous call's input in the turn)); zero-cached: a follow-up call with no cached tokens; missPerResent = (miss + re-write tokens) ÷ resent tokens (kits/lib/misses/core.mjs); cache_loss when zero-cached > 2% of 30+ follow-up calls",
+    "source": "recomputed from the run rollouts by codex-quota analyse (kit 1.5.3); the run manifest (kit 1.5.2) has none"
+  },
+  "appliesTo": {
+    "modes": [
+      "agent",
+      "cursor",
+      "turn"
+    ],
+    "default": true
+  },
+  "flags": [
+    {
+      "code": "window_reset",
+      "severity": "info",
+      "detail": "5h window reset 1× during the run; one intercept per window"
+    },
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "5h: no single line through every step; the meter does not follow API $ exactly"
+    },
+    {
+      "code": "not_exactly_linear",
+      "severity": "info",
+      "detail": "weekly: no single line through every step; the meter does not follow API $ exactly"
+    },
+    {
+      "code": "low_precision",
+      "severity": "warning",
+      "detail": "95% interval ±30% of the estimate on the weekly meter at the stop; target ±10%"
+    }
+  ],
+  "verdict": "check",
+  "kitVersion": "1.5.2",
+  "analysisKitVersion": "1.5.3"
+}

@@ -66,7 +66,7 @@ Add-ons: integer % reading over Δ pp `0.41/Δ`; promo period 0.2; attribution i
 | M3 | Other model, price ratio assumed (≤ 5× / > 5× or ruled weight) | 0.2 / 0.5 |
 | M4 | Successor assumed equal | 0.7 |
 | M5 | Model with its own weight or cap valued by another model's multiple | > 0.7 |
-| token | Token-denominated pool, list-price blend ratio | 0 |
+| token | Other model, same token pool, list-price blend ratio | 0.2 |
 | inconsistent | Fei and Priors disagree on the same plan × model | + \|D\| / 2 |
 
 ### W. Token mix
@@ -187,14 +187,16 @@ Miss tokens of a follow-up call in a turn = min(its input, the previous call's i
 | plus-A2 | GPT-6.2 Sol | 2026-11-29 | 1.5.0 | 446 | 0 of 361 | 91% | 0.106 | 0.278 | 11.05× (10.93–11.16) | 9.87× |
 | plus-sol61-A2 | GPT-6.1 Sol | 2026-11-29 | 1.5.0 | 379 | 0 of 302 | 92% | 0.079 | 0.252 | 10.20× (10.05–10.36) | 9.39× |
 | plus-astra62-A2 | GPT-6.2 Astra | 2026-11-30 | 1.5.1 | 140 | 0 of 104 | 92% | 0.094 | 0.242 | 8.01× (7.80–8.22) | 7.25× |
+| plus-A3 | GPT-6.2 Astra | 2026-11-30 | 1.5.2 | 211 | 0 of 156 | 93% | 0.058 | 0.161 | 7.89× (7.45–8.33) | 7.43× |
 | plus-B1 (single prompts) | GPT-6.2 Sol | 2026-11-27 | 1.4.0 | 32 | — | 23% | 0 | 0 | 9.65× (9.32–9.98) | 9.65× |
 | plus-A1 (superseded) | GPT-6.2 Sol | 2026-11-27 | 1.4.0 | 643 | 40 of 529 | 80% | 0.270 | 0.476 | 13.22× (12.33–14.11) | 9.65× |
 | plus-sol61-A1 (superseded) | GPT-6.1 Sol | 2026-11-28 | 1.4.0 | 610 | 16 of 485 | 86% | 0.117 | 0.289 | 10.69× (10.43–10.96) | 9.45× |
 | plus-astra62-A1 (superseded) | GPT-6.2 Astra | 2026-11-28 | 1.4.0 | 132 | 1 of 97 | 85% | 0.067 | 0.129 | 8.14× (7.93–8.36) | 7.60× |
 
-- The agentic runs use the same 20 tasks. Kit 1.5.0 and 1.5.1 leave Codex web search at its default.
+- The agentic runs use the same 20 tasks. Kit 1.5.0–1.5.2 leave Codex web search at its default.
 - Superseded runs: kits before 1.5.0 disabled Codex web search, which causes zero-cached follow-up calls; [CODEX-CACHE-MISSES.md](CODEX-CACHE-MISSES.md). Kept under `superseded` in `chatgpt-plus-cache-misses.json`; not in `shares[]` or `runs[]`.
 - plus-astra62-A2: `low_precision`, 1 whole cycle at the +10 pp weekly cap; a precision stop needs 2.
+- plus-A3: GPT-6.2 Astra, arm A; tag `plus-A3` from the kit's `start` default. `check`: `window_reset`, `not_exactly_linear`, `low_precision` (2 whole cycles, between-cycle spread ±30% against a ±10% target). Weekly fit 63 → 79%, 16 pp. Cache health recomputed by `codex-quota.mjs analyse` (kit 1.5.3): 156 follow-up calls, 0 zero-cached, miss ÷ resent 1.6%.
 - API billing of these tokens: unconfirmed (`apiBilling: "unconfirmed"`). The run logs report them as uncached.
 
 Agent and turn metrics on the three cells (`REL.cacheMissFactor`):
@@ -205,7 +207,7 @@ u       = uncached-input share of the cost's API $
           T3 turn: fresh, cached, output tokens per turn at AA prices
           no token counts (estimated agent cost): median u over ChatGPT rows, agent 0.287, turn 0.206
 top     = 1 ÷ (1 − largest m in shares[])
-share   = u × 0.278            (0.278 = largest miss ÷ uncached-input $ of the three runs in runs[])
+share   = u × 0.278            (0.278 = largest miss ÷ uncached-input $ of the agentic runs in runs[])
 factor  = 1 ÷ √(1 − share);  √top when that is not inside 1…top
 subsidyByMode[metric] = token subsidy × factor
 range   = token subsidy × 1 … token subsidy × top
@@ -313,6 +315,18 @@ As of 2026-11-29:
 | Claude Opus 5 vs Opus 5.5, same pool on Pro | ×1.55 | Claude Pro, Opus 5 |
 | Google Gemini 3.8 Flash vs Gemini 4 Neon, same pool on Pro | ×1.49 | Google AI Pro, Gemini 3.8 Flash |
 
+Kimi pool accounting (no check; two rules, one value):
+
+| Rule | Reading | Kimi K3 ÷ measured K3.1 Pro value | Kimi K3.1 Pro ÷ Kimi K3 |
+|---|---|---|---|
+| K3.1 Pro proxy (M3proxy), site values | token pool: one K3 token = one K3.1 Pro token | × 1.5 | × 0.667 |
+| $ pool | K3 draws the pool at API prices | × 1 | × 1 |
+
+- Gap: × 1.5 (ln 0.405) on the 42 Kimi K3 rows. M3proxy σ 0.25: 80% range × 1.38 either side.
+- Kimi K3.1 Pro rows: measured K3.1 Pro value × official plan ratio under both readings.
+- kimi.com help (membership credit rules, Kimi Code membership): credits by token usage, "usage varies with the model", no per-model rate.
+- Test: `node kits/api-plan/scripts/api-plan.mjs run --provider kimi --model kimi-k3 --plan "Kimi Pro"` and `--model kimi-k3.1-pro` on the same plan; K3 ÷ K3.1 Pro $ per % of the pool: × 1 = $ pool, × 1.5 = token pool.
+
 Same cell, upstream vs our measurement (`replaced.shown: true`; no range change, nothing on the site):
 
 | Cell | Upstream | Ours | Gap | Measure next |
@@ -338,14 +352,19 @@ Every rule below sets a value on a plan × model cell that no one measured. Each
 | Ratio transfer (`ratioTransferRules`) | X1, 0.15 + ratio | Claude Max × Claude Fable 5.2 | 5 | Fable ÷ Opus 5.5 on Max = 1 ÷ 2.51, the ratio on Pro and Ultra | Claude Pro and Ultra Fable 5.2 and Opus 5.5 cells (Fei2411 2026-09, Priors 2026-11-11) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --model claude-fable-5-2 --submitter <your GitHub login>` |
 | Price ratio (`feiChain`, `由同套餐 … ×`) | M3 0.25 / M3far 0.45 | Claude Pro / Max / Ultra × Claude Sonnet 5.5, Claude Haiku 5.5; Droid Max × 22 models; ChatGPT Plus, Pro 10x / 20x / 500 × GPT-5.6 Terra; ChatGPT Pro 10x × GPT-6 Astra | 163 | The model draws the same $ quota as the measured model, at API list prices | Fei2411 derived rows. T-pool fail on Claude Pro, Opus 5 vs Opus 5.5 ×1.55 (2026-11-29) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan pro --model claude-sonnet-5-5 --submitter <your GitHub login>`; `node kits/harness/scripts/harness-quota.mjs smoke --harness factory --plan "Droid Max"`, then `run`; Codex `--plan plus` |
 | Ruled model weight (`feiChain`, Fable) | M3far, 0.45 | Claude Max, Droid Max × Claude Fable 5.1 | 10 | Fable 5.1 weight Fei2411 sets | Fei2411 only | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --model claude-fable-5-1 --submitter <your GitHub login>` |
-| K3.1 Pro proxy (`feiChain`) | M3proxy, 0.25 | Kimi Allegretto, Allegro, Moderato, Plus, Pro, Max, Ultra × Kimi K3 | 42 | Kimi K3 draws the pool at API prices like the K3.1 Pro traffic measured | Fei2411 Allegretto 2026-10-27, Allegro 2026-11-02, both K3.1 Pro traffic | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3 --plan "Kimi Allegretto"`, then `run` |
+| K3.1 Pro proxy (`feiChain`) | M3proxy, 0.25 | Kimi Allegretto, Allegro, Moderato, Plus, Pro, Max, Ultra × Kimi K3 | 42 | K3 tokens count one-for-one with the K3.1 Pro tokens measured (token pool): K3 = K3.1 Pro tokens × K3 list price = measured K3.1 Pro value × 1.5. A $ pool gives × 1; [Disagreements worth measuring](#disagreements-worth-measuring) | Fei2411 Allegretto 2026-10-27 (raw K3.1 Pro tokens), Allegro 2026-11-02 (K3.1 Pro $ ÷ K3.1 Pro standard-mix price $0.294), both valued at K3's $0.441. kimi.com help: "Credits are deducted based on actual token usage", "Usage varies with the model"; no per-model rate | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3 --plan "Kimi Allegretto"`, then `run` |
 | Shared $ pool (`feiChain`, `由 … 共享周池`) | M1, 0.15 | Devin Max × GPT-6.1 Sol, Claude Sonnet 5.5, Gemini 4 Neon, Claude Opus 5.5, GPT-6 Astra, Claude Fable 5.2 | 29 | One dollar pool across models at list price | Fei2411 Gemini 4 Carbon, 1 account, 2 pp, 2026-11-21 | `node kits/harness/scripts/harness-quota.mjs smoke --harness devin --plan "Devin Max"`, then `run --harness devin --plan "Devin Max" --acu-usd <$>` |
 | Same pool, price-proportional (`sharedPoolRules`) | M1, 0.15 | Google AI Pro, Ultra 5x, Ultra 20x × Gemini 4 Hydrogen, Gemini 4 Carbon | 21 | Same pool as Gemini 4 Neon, drawn at API prices | Gemini parity controls; T-pool fail on Google AI Pro, Gemini 3.8 Flash vs Gemini 4 Neon ×1.49 (2026-11-29) | `node kits/harness/scripts/harness-quota.mjs smoke --harness antigravity --plan "Google AI Pro"`, then `run` |
 | Assumed equal (Priors `sameAs`) | M4, 0.7 | Droid Max, Command Code GOAT × Gemini 4 Hydrogen, Gemini 4 Argon, Gemini 4 Carbon | 20 | Successor = Gemini 3.8 Flash | Priors assumed rows, 2026-11 | `node kits/harness/scripts/harness-quota.mjs smoke --harness factory --plan "Droid Max"`, then `run` |
-| Token pool (`sharedPoolRules`, Kimi) | token, 0 | Kimi Plus / Pro / Max / Ultra × Kimi K3.1 Pro | 24 | K3.1 Pro shares Kimi K3's token pool, weighted by list-price blend | Kimi K3 rows of the same plans (themselves official plan ratio + K3.1 Pro proxy) | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3.1-pro --plan "Kimi Pro"`, then `run` |
-| Fable cap share (`FABLE_CAP_SHARE`) | none | Claude Max, Claude Ultra × Claude Fable 5.1 | 10 | Fei2411's Fable reading covers Fable alone, half the weekly limit; doubled | [support.claude.com 15424964](https://support.claude.com/en/articles/15424964) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan ultra --model claude-fable-5-1 --submitter <your GitHub login>` |
+| Token pool (`sharedPoolRules`, Kimi) | token, 0.15 | Kimi Plus / Pro / Max / Ultra × Kimi K3.1 Pro | 24 | K3.1 Pro shares Kimi K3's token pool, weighted by list-price blend (× 0.667); drops K3's M3proxy step. Value = measured K3.1 Pro value × official plan ratio under a token pool and a $ pool | Kimi K3 rows of the same plans (themselves official plan ratio + K3.1 Pro proxy) | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3.1-pro --plan "Kimi Pro"`, then `run` |
 
 - No rows on 2026-11-30: same pool, rate card (M2); Priors preliminary plan ratio (P1, "Extrapolated from"); M5.
+
+Vendor-stated plan rules: no σ step, nothing for a kit to test.
+
+| Rule (code) | Cells | Rows | Rule | Evidence |
+|---|---|---|---|---|
+| Fable cap share (`FABLE_CAP_SHARE`) | Claude Max, Claude Ultra × Claude Fable 5.1 | 10 | Fable 5.1 uses at most 50% of the weekly limit; Fei2411's Fable-only reading × 2 = whole-week reading | [support.claude.com 15424964](https://support.claude.com/en/articles/15424964) |
 
 ## Calibration
 

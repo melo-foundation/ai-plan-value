@@ -71,6 +71,7 @@ const MODEL_RETIREMENTS = [
   { model: "gemini-3-8-flash", after: "2026-11-30" },
 ];
 // Fable on Claude plans may use at most half the weekly limit (support.claude.com/en/articles/15424964).
+// A vendor-stated plan rule, not an assumption: the conversion adds no σ step.
 const FABLE_CAP_SHARE = 0.5;
 const isClaudeFirstParty = (plan) => /^Claude (Pro|Max|Ultra|Team)\b/.test(String(plan || ""));
 const isFableOnClaude = (plan, model) => /^Claude (Pro|Max|Ultra)$/.test(String(plan || "")) && /^claude-fable-/.test(String(model || ""));
@@ -3935,7 +3936,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 
   // Carryover rules for sibling models in one quota pool. Each names its mechanism (docs/RELIABILITY.md):
   //   "same-pool": price-proportional draw stated by the vendor (M1): S(m, p) = S(anchor, p)
-  //   "token":     token-denominated pool: S(m, p) = S(anchor, p) × blend(m) / blend(anchor), no model step
+  //   "token":     token-denominated pool: S(m, p) = S(anchor, p) × blend(m) / blend(anchor), step "token"
   // Rows are skipped whenever a direct measurement of the cell exists.
   const sharedPoolRules = [
     {
@@ -4808,7 +4809,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           const bt = blendedForMix(tp, mix);
           const ba = blendedForMix(ap, mix);
           factor = bt > 0 && ba > 0 ? bt / ba : 2 / 3;
-          step = { k: "token", s: 0, t: "token pool" };
+          step = { k: "token", s: REL.STEP_SIGMA.token, t: "token pool" };
           line = `${REL.shortModel(anchor.modelDisplay)} × ${factor.toFixed(3)} (token pool)`;
         } else {
           step = { k: "M1", s: REL.STEP_SIGMA.M1, t: "same pool, price-proportional" };

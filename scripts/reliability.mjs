@@ -39,6 +39,10 @@ export const STEP_SIGMA = {
   M3far: 0.45, // price ratio assumed (> 5×), or a ruled model weight
   M4: 0.7, // successor assumed equal to predecessor
   M5: 1.0, // model with its own weight / cap valued by another model's multiple
+  // Kimi: K3.1 Pro from K3's pool by list-price blend. The arithmetic undoes Fei2411's K3 conversion of
+  // K3.1 Pro traffic (K3 row = measured tokens × K3 price), so a raw-token and a $ pool give the same
+  // K3.1 Pro value; the step covers the untested pool share between the two models on the v2 plans.
+  token: 0.15,
   T45: 0.15, // data older than 45 days
   T90: 0.3, // data older than 90 days
 };

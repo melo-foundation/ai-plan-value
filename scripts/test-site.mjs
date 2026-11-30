@@ -1054,6 +1054,50 @@ test("Kimi K3.1 Pro carries K3's token pool × list-price blend ratio (≈0.667)
     const r = k31.subsidyMultiple / k3.subsidyMultiple;
     assert.ok(Math.abs(r - 2 / 3) < 0.01, `${plan}: K3.1 Pro / K3 = ${r.toFixed(3)}`);
   }
+  const rows = entries.filter((e) => /^Kimi (Plus|Pro|Max|Ultra)$/.test(e.plan) && e.baseModelId === "kimi-k3-1-pro" && e.origin === "shared-pool-assumed");
+  assert.ok(rows.length >= 4, `Kimi K3.1 Pro token-pool rows: ${rows.length}`);
+  assert.ok(REL.STEP_SIGMA.token > 0, "token step has no σ");
+  for (const e of rows) {
+    const steps = chains[e.rel.chain].steps;
+    const tok = steps.filter((x) => x.k === "token");
+    assert.equal(tok.length, 1, `${e.id}: token steps ${tok.length}`);
+    assert.equal(tok[0].s, REL.STEP_SIGMA.token, `${e.id}: token step σ ${tok[0].s}`);
+    assert.ok(!steps.some((x) => x.k === "M3proxy"), `${e.id} keeps K3's M3proxy step`);
+    assert.ok(e.rel.s >= REL.STEP_SIGMA.token && Math.abs(e.rel.s - REL.qsum(...steps.map((x) => x.s))) < 1e-3, `${e.id}: σ_S ${e.rel.s}`);
+  }
+});
+
+test("Assumptions to test: every rule adds a σ step; vendor-stated plan rules are listed apart with none", () => {
+  const doc = fs.readFileSync(path.join(ROOT, "docs", "RELIABILITY.md"), "utf8");
+  const sec = doc.slice(doc.indexOf("\n## Assumptions to test\n")).split(/\n## /)[1];
+  assert.ok(sec, "RELIABILITY.md: no Assumptions to test section");
+  const [assumptions, vendor] = sec.split("Vendor-stated plan rules");
+  assert.ok(vendor, "Assumptions to test: no vendor-stated plan rules table");
+  const rows = assumptions.split("\n").map((l) => /^\| ([^|\n]+) \| ([^|\n]+) \| [^|\n]+ \| (\d+) \|/.exec(l)).filter(Boolean);
+  assert.ok(rows.length >= 12, `assumption rows: ${rows.length}`);
+  const kinds = new Set();
+  for (const [, rule, step] of rows) {
+    const ks = [...step.matchAll(/\b(P\d|X1|M\d|M3far|M3proxy|token)\b/g)].map((m) => m[1]);
+    assert.ok(ks.length, `${rule.trim()}: no step kind in "${step.trim()}"`);
+    for (const k of ks) {
+      assert.ok(REL.STEP_SIGMA[k === "M3proxy" ? "M3" : k] > 0, `${rule.trim()}: step ${k} has no σ`);
+      kinds.add(k);
+    }
+    for (const num of step.match(/\d+\.\d+|\b0\b/g) || []) assert.ok(Number(num) > 0, `${rule.trim()}: σ ${num}`);
+  }
+  assert.ok(kinds.has("token") && kinds.has("M3proxy"), "Kimi rules missing from the assumptions table");
+  // Every row built from a rule carries its step with σ > 0.
+  for (const e of entries) {
+    for (const x of chains[e.rel?.chain]?.steps || []) {
+      if (REL.TRANSFER_KINDS.has(x.k)) assert.ok(x.s > 0, `${e.id}: ${x.k} step with σ ${x.s}`);
+    }
+  }
+  // Vendor-stated plan rules: the Fable cap share is one, and it adds no step.
+  assert.match(vendor, /^\| Fable cap share \(`FABLE_CAP_SHARE`\) \|.*15424964/m);
+  assert.ok(!/FABLE_CAP_SHARE/.test(assumptions), "Fable cap share listed as an assumption");
+  const fable = entries.filter((e) => /^Claude (Max|Ultra)$/.test(e.plan) && e.baseModelId === "claude-fable-5-1" && e.capShare === 0.5);
+  assert.ok(fable.length > 0, "no Fable 5.1 rows with the cap share");
+  for (const e of fable) assert.ok(!(chains[e.rel.chain]?.steps || []).some((x) => /cap/i.test(`${x.k} ${x.t}`)), `${e.id}: cap share added a step`);
 });
 
 test("Fable on Claude plans: capShare 0.5, both readings, own = shared × capShare", () => {
@@ -3115,9 +3159,14 @@ test("Own measurement files: token weights, miss shares and one result file per 
   }
   assert.ok(near(OWN_CELLS.find((c) => c.siteModelId === "gpt-6-2-sol").usdPerPp.est, OWN_TOKEN.usdPerPp.est, 1e-9), "GPT-6.2 Sol cell is not the fitted scale");
   const agentic = OWN_MISS.runs.filter((r) => r.workload === "agentic coding");
-  assert.equal(agentic.length, 3);
+  // Every agentic result file with web search at the Codex default (kit 1.5.0+) is one run in runs[] and shares[].
+  const defaultSearch = OWN_RESULTS.filter((m) => m.workload === "agentic coding" && m.webSearch?.tool === "default");
+  assert.deepEqual(agentic.map((r) => r.tag).sort(), defaultSearch.map((m) => m.tag).sort());
+  assert.deepEqual(OWN_MISS.shares.map((x) => x.tag).sort(), defaultSearch.map((m) => m.tag).sort());
+  assert.ok(agentic.length >= 4 && agentic.some((r) => r.tag === "plus-A3" && r.siteModelId === "gpt-6-2-astra"), "plus-A3 (GPT-6.2 Astra) not counted");
   assert.equal(MISS_SUM.runs, agentic.length);
-  // shares[]: the list new measured shares are appended to; today the three agentic runs.
+  assert.ok(near(MISS_SUM.phiHi, Math.max(...agentic.map((r) => r.missUsd / r.uncachedInputUsd)), 1e-9), "phiHi is not the largest miss ÷ uncached-input $");
+  // shares[]: the list new measured shares are appended to; today the agentic runs.
   assert.deepEqual(OWN_MISS.shares.map((x) => x.missShare).sort(), agentic.map((r) => r.missShare).sort());
   for (const x of OWN_MISS.shares) for (const k of ["tag", "source", "model", "date", "missShare"]) assert.ok(x[k] != null, `shares[] entry lacks ${k}`);
   assert.deepEqual(MISS_SUM.shares, OWN_MISS.shares.map((x) => x.missShare).sort((a, b) => a - b));
@@ -3131,6 +3180,12 @@ test("Own measurement files: token weights, miss shares and one result file per 
     assert.ok(f, `${r.tag}: no public result file`);
     assert.equal(f.siteModelId, r.siteModelId);
     assert.equal(f.date, r.date);
+    if (f.followUpCalls) {
+      assert.equal(f.followUpCalls?.calls, r.followUpCalls, `${r.tag}: follow-up calls`);
+      assert.equal(f.followUpCalls?.zeroCached, r.zeroCachedCalls, `${r.tag}: zero-cached calls`);
+      assert.ok(near(f.followUpCalls?.missShareOfResent, r.missShareOfResent, 1e-6), `${r.tag}: miss ÷ resent`);
+    }
+    if (f.cacheHealth) assert.equal(f.cacheHealth.followUpCalls, f.followUpCalls.calls, `${r.tag}: cacheHealth and followUpCalls disagree`);
     assert.ok(near(f.subsidy.est, r.subsidy.measured, 1e-6) && near(f.apiUsd.total, r.apiUsd, 1e-6), `${r.tag}: result file and miss file disagree`);
     // Without the misses every run lands on its model's token subsidy.
     const cell = OWN_CELLS.find((c) => c.siteModelId === r.siteModelId);

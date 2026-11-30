@@ -50,6 +50,13 @@
       "model": "gpt-6.2-astra",
       "date": "2026-11-30",
       "missShare": 0.094459
+    },
+    {
+      "tag": "plus-A3",
+      "source": "own run",
+      "model": "gpt-6.2-astra",
+      "date": "2026-11-30",
+      "missShare": 0.058302
     }
   ],
   "followUpDefinition": "follow-up call: a call after a turn's first; zeroCachedCalls: follow-up calls with no cached tokens; missShareOfResent: miss tokens ÷ min(input, previous call's input) over follow-up calls; missShareCi95: bootstrap over turns",
@@ -148,6 +155,38 @@
           8.220099
         ],
         "withoutMisses": 7.254249
+      }
+    },
+    {
+      "tag": "plus-A3",
+      "workload": "agentic coding",
+      "model": "gpt-6.2-astra",
+      "siteModelId": "gpt-6-2-astra",
+      "date": "2026-11-30",
+      "kitVersion": "1.5.2",
+      "webSearch": "default",
+      "calls": 211,
+      "turns": 55,
+      "followUpCalls": 156,
+      "zeroCachedCalls": 0,
+      "missShareOfResent": 0.016466,
+      "cachedShareOfInputTokens": 0.925469,
+      "apiUsd": 6.319232,
+      "uncachedInputUsd": 2.288008,
+      "missUsd": 0.368424,
+      "missShare": 0.058302,
+      "missShareOfUncachedInput": 0.161024,
+      "missShareCi95": [
+        0.030052,
+        0.088724
+      ],
+      "subsidy": {
+        "measured": 7.892571,
+        "measuredCi95": [
+          7.451768,
+          8.333375
+        ],
+        "withoutMisses": 7.432418
       }
     },
     {
