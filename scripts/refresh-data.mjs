@@ -26,6 +26,9 @@ const DISCONTINUED = (() => {
     return [];
   }
 })();
+/** True when the row's model has left its plan (data/discontinued.json, on or after the date). */
+const goneFromPlan = (e, today = new Date().toISOString().slice(0, 10)) =>
+  DISCONTINUED.some((d) => today >= d.date && new RegExp(d.plans).test(e.plan) && d.models.includes(e.baseModelId ?? e.modelId));
 import { applyBillingPeriods } from "./billing-periods.mjs";
 import { applyIncludedCredits } from "./included-credits.mjs";
 import { writeNeeded, NEEDED_PATH } from "./measurement-needs.mjs";
@@ -4585,7 +4588,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     [...cells].sort((a, b) => b._chain.s - a._chain.s || String(REL.lastDate(a.dataDate)).localeCompare(String(REL.lastDate(b.dataDate))))[0].id;
   for (const fam of CONSISTENCY_FAMILIES) {
     const cells = new Map();
-    for (const e of entries) if (fam.plans.includes(e.plan) && e.subsidyMultiple > 0 && !e.unmetered && !e.isOffPeak) cells.set(`${e.plan}|${e.modelId}`, e);
+    for (const e of entries) if (fam.plans.includes(e.plan) && e.subsidyMultiple > 0 && !e.unmetered && !e.isOffPeak && !goneFromPlan(e)) cells.set(`${e.plan}|${e.modelId}`, e);
     const models = [...new Set([...cells.values()].map((e) => e.modelId))].sort();
     for (let i = 0; i < models.length; i++) for (let j = i + 1; j < models.length; j++) {
       for (let pi = 0; pi < fam.plans.length; pi++) for (let qi = pi + 1; qi < fam.plans.length; qi++) {
@@ -4939,11 +4942,10 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 
   // Models that have left a plan (data/discontinued.json, date passed) are removed from it.
   {
-    const today = new Date().toISOString().slice(0, 10);
     let removed = 0;
     for (let i = expandedEntries.length - 1; i >= 0; i--) {
       const e = expandedEntries[i];
-      if (DISCONTINUED.some((d) => today >= d.date && new RegExp(d.plans).test(e.plan) && d.models.includes(e.baseModelId))) {
+      if (goneFromPlan(e)) {
         expandedEntries.splice(i, 1);
         removed++;
       }

@@ -839,7 +839,7 @@ test("Shareable URL params, effort bounds, stale-while-revalidate cache, and CI 
 test("Pricing fallbacks recover Fei2411 and Priors rows with omitted listPrice", () => {
   const has = (planRe, baseModel) =>
     entries.some((e) => e.billing === "subscription" && planRe.test(e.plan) && e.baseModelId === baseModel);
-  assert.ok(has(/^Google AI Ultra 20x$/i, "gemini-3-8-flash"), "Missing gemini-3-8-flash on Google AI Ultra 20x");
+  assert.ok(has(/^Google AI Ultra 20x$/i, "gemini-4-neon"), "Missing gemini-4-neon on Google AI Ultra 20x");
   assert.ok(has(/^Google AI Ultra 20x$/i, "gemini-4-carbon"), "Missing gemini-4-carbon on Google AI Ultra 20x");
   assert.ok(has(/^Google AI Ultra 20x$/i, "gemini-4-hydrogen"), "Missing gemini-4-hydrogen on Google AI Ultra 20x");
   assert.ok(has(/^GitHub Copilot Pro\+$/i, "claude-sonnet-5-5"), "GitHub Copilot Pro+ must inherit Pro models (claude-sonnet-5-5)");
@@ -3533,8 +3533,15 @@ test("Most needed: every plan with a disagreement fail is listed with its model"
 test("Models leaving a plan (data/discontinued.json) say so, keep their confidence, and are left out of Most needed", () => {
   const disc = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "discontinued.json"), "utf8")).items;
   const md = fs.readFileSync(NEEDED_FILE, "utf8");
+  const builtOn = String(dataset.generatedAt).slice(0, 10);
   for (const d of disc) {
     const rows = entries.filter((e) => new RegExp(d.plans).test(e.plan) && d.models.includes(e.baseModelId));
+    // From the date the rows are gone, and no cross-plan check names them.
+    if (builtOn >= d.date) {
+      assert.equal(rows.length, 0, `${d.models.join(", ")} still on ${d.family} after ${d.date}`);
+      assert.ok(!(relStats.consistency || []).some((q) => [q.a, q.b].some((m) => d.models.some((x) => String(m).startsWith(x)))), `a cross-plan check still names ${d.models.join(", ")}`);
+      continue;
+    }
     assert.ok(rows.length > 0, `no rows for ${d.models.join(", ")}`);
     for (const e of rows) {
       assert.ok(e.discontinued, `${e.id} not marked`);
