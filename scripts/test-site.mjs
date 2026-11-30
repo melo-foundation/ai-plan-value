@@ -925,7 +925,7 @@ test("Chain arithmetic: rel.s² = Σ step σ²; default level and range follow �
     const sigma = REL.qsum(e.rel.s, e.rel.w.task, e.rel.c.task, e.rel.x?.task);
     assert.ok(Math.abs(sigma - e.rel.sigma) < 2e-3, `${e.id}: rel.sigma mismatch`);
     assert.equal(e.rel.kind, REL.chainKind(c), `${e.id}: kind ${e.rel.kind}`);
-    assert.equal(e.rel.gate, REL.highGate(c)?.level ?? null, `${e.id}: gate ${e.rel.gate}`);
+    assert.equal(e.rel.gate, REL.highGate(c, { dataDate: e.dataDate, today: genDate })?.level ?? null, `${e.id}: gate ${e.rel.gate}`);
     const lvl = REL.worseLevel(REL.levelFromSigma(sigma, e.rel.kind), REL.levelFromScore(e.rel.score.ii), e.rel.cap, e.rel.gate);
     assert.equal(e.rel.level, lvl, `${e.id}: level ${e.rel.level} != ${lvl}`);
     if (c.steps.some((x) => x.k === "M4" || x.k === "M5")) assert.equal(e.rel.level, "speculative", `${e.id}: M4/M5 step must be Speculative`);
@@ -995,7 +995,8 @@ test("Expired promotions and stale quota rows are absent", () => {
     const d = REL.lastDate(e.dataDate);
     const sampled = chains[e.rel.chain].steps.some((x) => ["S3", "S4", "S5", "S6", "T", "prelim"].includes(x.k));
     if (sampled && d && REL.daysBetween(d, genDate) > 90) assert.notEqual(e.rel.level, "high", `${e.id}: data older than 90 days is High`);
-    if (sampled && d && e.rel.kind === "measured" && REL.daysBetween(d, genDate) > 45) assert.notEqual(e.rel.level, "high", `${e.id}: measured data older than 45 days is High`);
+    // Every measured-kind row, by its data date, whatever its steps.
+    if (d && e.rel.kind === "measured" && REL.daysBetween(d, genDate) > REL.HIGH_MAX_AGE) assert.notEqual(e.rel.level, "high", `${e.id}: measured data older than 45 days is High`);
   }
 });
 
@@ -1016,6 +1017,8 @@ test("High gates: a High measured row has no †, no single-source step and no a
     assert.deepEqual(single, [], `${e.id}: High measured row with a single-source step`);
     const age = c.steps.filter((x) => x.k === "T45" || x.k === "T90").map((x) => x.k);
     assert.deepEqual(age, [], `${e.id}: High measured row with data older than 45 days`);
+    const dd = REL.lastDate(e.dataDate);
+    assert.ok(!dd || REL.daysBetween(dd, genDate) <= REL.HIGH_MAX_AGE, `${e.id}: High measured row with data date ${dd}`);
     assert.ok(e.rel.sigma <= REL.LEVEL_SIGMA_HIGH.measured + 1e-9, `${e.id}: High measured σ ${e.rel.sigma}`);
   }
   for (const k of ["S4", "S5", "S6", "S7", "T", "prelim", "unresolved"]) assert.ok(REL.SINGLE_SOURCE_KINDS.has(k), `${k} not single-source`);
@@ -1026,6 +1029,9 @@ test("High gates: a High measured row has no †, no single-source step and no a
   assert.equal(REL.highGate(steps("pooled")), null);
   assert.deepEqual(REL.highGate(steps("S3", "T45")).why, ["older than 45 days"]);
   assert.deepEqual(REL.highGate(steps("S4")).why, ["single source"]);
+  assert.deepEqual(REL.highGate(steps("priors"), { dataDate: "2026-09-01~2026-10-01", today: "2026-11-30" }).why, ["older than 45 days"], "data date gates without a T45 step");
+  assert.equal(REL.highGate(steps("priors"), { dataDate: "2026-10-16", today: "2026-11-30" }), null, "45 days is inside");
+  assert.equal(REL.highGate(steps("S1"), { dataDate: "2026-01-01", today: "2026-11-30" }), null, "published rows have no age gate");
   console.log(`     High measured rows: ${measured}`);
 });
 

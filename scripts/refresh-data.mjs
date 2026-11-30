@@ -5377,7 +5377,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 
     const capped = REL.chainCapped(ch);
     const kind = REL.chainKind(ch);
-    const gate = REL.highGate(ch);
+    const gate = REL.highGate(ch, { dataDate: e.dataDate, today: historyDate });
     const rel = {
       s: REL.r4(ch.s),
       w,

@@ -167,15 +167,17 @@ export const chainKind = (c) => {
   return (first === "S1" || first === "S2") && !chainDerived(c) ? "published" : "measured";
 };
 /**
- * High gates of a measured-kind chain: a transfer step (†), a single-source step, or an age step
- * (T45 / T90). Returns { level: "medium", why: [...] } when any holds, else null. Published chains: null.
+ * High gates of a measured-kind chain: a transfer step (†), a single-source step, an age step
+ * (T45 / T90), or a data date more than HIGH_MAX_AGE days before the build (`dataDate`, `today`). Returns { level: "medium", why: [...] } when any holds, else null. Published chains: null.
  */
-export function highGate(c) {
+export const HIGH_MAX_AGE = 45; // days, data date (latest date in dataDate) to build date
+export function highGate(c, { dataDate = null, today = null } = {}) {
   if (chainKind(c) !== "measured") return null;
   const why = [];
   if (chainDerived(c)) why.push("transfer");
   if (c.steps.some((x) => SINGLE_SOURCE_KINDS.has(x.k))) why.push("single source");
-  if (c.steps.some((x) => AGE_KINDS.has(x.k))) why.push("older than 45 days");
+  const d = lastDate(dataDate);
+  if (c.steps.some((x) => AGE_KINDS.has(x.k)) || (d && today && daysBetween(d, today) > HIGH_MAX_AGE)) why.push("older than 45 days");
   return why.length ? { level: "medium", why } : null;
 }
 
