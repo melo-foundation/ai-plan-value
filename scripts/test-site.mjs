@@ -2791,7 +2791,7 @@ test("Plan drawer sources: a table with plain-language sources and a date column
     ["Opus 5.5 Max ÷ 2.51 (Fable/Opus, Pro + Ultra)", "Assumed to be Opus 5.5 Max ÷ 2.51: Fable used the limit 2.51× as fast as Opus on Pro and Ultra, assumed the same here. Not measured for this model on this plan."],
     ["Kimi K3.1 Pro measurement (price ratio)", "Measured with Kimi K3.1 Pro, assumed to hold for this model at API prices. Not measured for this model."],
     ["derived (official plan ratio)", "Assumed from a sibling plan by the official plan ratio Fei2411 cites. Not measured on this plan."],
-    ["Twice our ChatGPT Plus measurement, from the Plus-to-Pro ratio in Fei2411 and Priors. Not measured on this plan.", "Twice our ChatGPT Plus measurement, from the Plus-to-Pro ratio in Fei2411 and Priors. Not measured on this plan."],
+    ["Twice the ChatGPT Plus measurement, from the Plus-to-Pro ratio in Fei2411 and Priors. Not measured on this plan.", "Twice the ChatGPT Plus measurement, from the Plus-to-Pro ratio in Fei2411 and Priors. Not measured on this plan."],
     ["gateway panel, 2026-10-06", "third-party gateway's usage panel, 2026-10-06"],
     ["Priors, tweet, large sample, 2026-11-11", "Priors dataset, a tweet, large sample, 2026-11-11"],
     ["1 account, 19.633 pp, 2026-09-27", "1 account, 20% of the limit, 2026-09-27"],
@@ -3337,7 +3337,7 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
     assert.equal(e.rel.cap, null, `${e.id} cap ${e.rel.cap}`);
     assert.equal(e.dataDate, [...cell.files.map((m) => m.date), cell.date].sort().at(-1));
     assert.deepEqual(ch.lines, [
-      `Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit, ${e.dataDate}`,
+      `Measured with Codex: 1 account, ${cell.pp}% of the weekly limit, ${e.dataDate}`,
       `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`,
       ...(e.replaced.shown ? [upstreamLine(e)] : []),
     ]);
@@ -3358,7 +3358,7 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
         const tip = app.relTooltip(r);
         const S = ownSubsidyOf(r, mode);
         const cf = missFactorOf(r, mode);
-        assert.equal(src[0], `Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit, ${r.dataDate}`);
+        assert.equal(src[0], `Measured with Codex: 1 account, ${cell.pp}% of the weekly limit, ${r.dataDate}`);
         assert.equal(src[1], token);
         const n = r.replaced.shown ? 3 : 2;
         if (r.replaced.shown) assert.equal(src[2], app.plainSource(upstreamLine(r)));
@@ -3366,8 +3366,8 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
           const base = S / cf.f;
           const shares = MISS_SUM.shares.map(pct);
           assert.equal(src.slice(n).join("\n"), [
-            `Coding-agent work gets ${fmtX(S)} here, in a range from ${fmtX(base)} with no uncounted input to ${fmtX(base * cf.hi)} at the largest share we measured.`,
-            `The limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${shares.slice(0, -1).join(", ")} and ${shares.at(-1)} of the API cost in our ${MISS_SUM.runs} coding runs.`,
+            `Coding-agent work gets ${fmtX(S)} here, in a range from ${fmtX(base)} with no uncounted input to ${fmtX(base * cf.hi)} at the largest share measured.`,
+            `The limit does not count input that Codex re-sends within a turn after a cache miss. That input was ${shares.slice(0, -1).join(", ")} and ${shares.at(-1)} of the API cost in ${MISS_SUM.runs} measured coding runs.`,
             `The typical share in real use is unknown, and contributors' Codex logs will measure it.`,
             `Whether OpenAI's API bills that input is not confirmed.`,
           ].join("\n"));
@@ -3385,7 +3385,7 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
     const prov = app.renderProvenance(plus, []);
     for (const cell of OWN_CELLS) {
       const r = plus.find((x) => ownCellOf(x) === cell);
-      assert.ok(prov.includes(`Our measurement: 1 account, Codex, ${cell.pp}% of the weekly limit`) && prov.includes(r.dataDate), "drawer lacks the measurement source");
+      assert.ok(prov.includes(`Measured with Codex: 1 account, ${cell.pp}% of the weekly limit`) && prov.includes(r.dataDate), "drawer lacks the measurement source");
       assert.ok(prov.includes(`which gives ${fmtX(cell.subsidy.est)}.`), `${mode}: drawer lacks the ${cell.siteModelId} token subsidy`);
       assert.ok(prov.includes(`<td class="prov-num">${fmtX(ownSubsidyOf(r, mode))}</td>`), `${mode}: drawer subsidy of ${cell.siteModelId} not the ${mode} value`);
     }
@@ -3445,7 +3445,14 @@ test("Own measurement: ChatGPT Pro rows of the measured models are the plan rati
     assert.deepEqual(ch.steps.map((x) => x.k), ["S4", "P1"], `${e.id} steps`);
     assert.ok(near(e.rel.s, REL.r4(derived), 1e-9) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
     const from = [...new Set([UPSTREAM_NAME[plus.replaced.origin], UPSTREAM_NAME[e.replaced.origin]])].join(" and ");
-    assert.equal(ch.lines[0], `${k === 2 ? "Twice" : `${k} times`} our ChatGPT Plus measurement, from the Plus-to-Pro ratio in ${from}. Not measured on this plan.`);
+    // Pro 10x / 20x: the plan name states the usage multiple (10× / 20× Plus at 5× / 10× the price = 2× per dollar).
+    const usageX = Number(/\b(\d+)x\b/i.exec(e.plan)?.[1]);
+    const feeX = usageX ? e.priceUsd / plus.priceUsd : null;
+    const stated = usageX > 0 && Math.abs(usageX / feeX - k) < 0.01;
+    assert.equal(e.planRatio.statedBy === "OpenAI", stated, `${e.id}: plan-name ratio`);
+    assert.equal(ch.lines[0], stated
+      ? `${k === 2 ? "Twice" : `${k} times`} the ChatGPT Plus measurement: OpenAI's plan name gives ${usageX}× the Plus usage at ${Number.isInteger(feeX) ? feeX : feeX.toFixed(1)}× the price, and ${from} ${from.includes(" and ") ? "list" : "lists"} the same ratio. Not measured on this plan.`
+      : `${k === 2 ? "Twice" : `${k} times`} the ChatGPT Plus measurement, from the Plus-to-Pro ratio in ${from}. Not measured on this plan.`);
     assert.equal(ch.lines[1], `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`);
     assert.equal(ch.lines.length, far ? 3 : 2, ch.lines.join(" | "));
     if (far) assert.equal(ch.lines[2], `${UPSTREAM_NAME[e.replaced.origin]} lists ${fmtX(e.replaced.subsidy)} for this plan as of ${e.replaced.lines[0].slice(-10)} and did not state the workload; it is not used for this row.`);
@@ -3475,7 +3482,7 @@ test("Own measurement: other models' Pro rows and every non-ChatGPT plan keep th
   );
   for (const e of entries.filter((x) => !/^ChatGPT\b/.test(x.plan))) {
     assert.ok(!e.cacheMiss && !e.subsidyByMode && !e.ownMeasurement && !e.planRatio, `${e.id}: a ChatGPT measurement on another plan`);
-    assert.ok(!chains[e.rel.chain].lines.some((l) => /Our measurement|every kind of token/.test(l)), `${e.id} cites our measurement`);
+    assert.ok(!chains[e.rel.chain].lines.some((l) => /Measured with Codex|every kind of token/.test(l)), `${e.id} cites our measurement`);
   }
   // Their token-mix σ is the vendor's own, not the ChatGPT terms.
   const ws = REL.tokenWeightSigma(OWN_TOKEN);

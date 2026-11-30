@@ -4407,7 +4407,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       const date = [...ms.map((m) => m.date), ...(tokenCell ? [tokenCell.date] : [])].sort().at(-1);
       const harness = String(def.harness || "").replace(/\s+CLI$/, "");
       const srcKind = accounts > 1 ? "S3" : "S4";
-      const lines = [`Our measurement: ${accounts} account${accounts === 1 ? "" : "s"}, ${harness}, ${pp}% of the weekly limit, ${date}`];
+      const lines = [`Measured with ${harness}: ${accounts} account${accounts === 1 ? "" : "s"}, ${pp}% of the weekly limit, ${date}`];
       if (tokenCell) {
         lines.push(`The limit counts every kind of token at its API price, which gives ${tokenCell.subsidy.est.toFixed(tokenCell.subsidy.est >= 10 ? 1 : 2)}×.`);
       } else if (ms.length > 1) {
@@ -4497,8 +4497,18 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         const times = ratio === 2 ? "Twice" : `${ratio} times`;
         // The ratio is the one in the upstream sources (this plan's value ÷ the measured plan's), not a vendor statement.
         const ratioFrom = [...new Set([NAMES[cell.upstreamOrigin], NAMES[e.origin]].filter(Boolean))].join(" and ") || "the upstream sources";
+        // A plan name that states its usage multiple of the measured plan ("Pro 20x" = 20× Plus usage) states
+        // the ratio when usage multiple ÷ fee ratio equals it; otherwise the ratio is only the upstream sources'.
+        const usageX = Number(/\b(\d+)x\b/i.exec(e.plan)?.[1]);
+        const measuredFee = entries.find((x) => x.plan === cell.plan && x.priceUsd > 0)?.priceUsd;
+        const feeX = e.priceUsd > 0 && measuredFee > 0 ? e.priceUsd / measuredFee : null;
+        const stated = usageX > 0 && feeX > 0 && Math.abs(usageX / feeX - ratio) < 0.01;
+        const vendor = { ChatGPT: "OpenAI" }[family] || family;
+        const fmtN = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
         const lines = [
-          `${times} our ${cell.plan} measurement, from the ${cell.plan.replace(/^\S+ /, "")}-to-${e.plan.replace(/^\S+ /, "").split(" ")[0]} ratio in ${ratioFrom}. Not measured on this plan.`,
+          stated
+            ? `${times} the ${cell.plan} measurement: ${vendor}'s plan name gives ${usageX}× the ${cell.plan.replace(/^\S+ /, "")} usage at ${fmtN(feeX)}× the price, and ${ratioFrom} ${ratioFrom.includes(" and ") ? "list" : "lists"} the same ratio. Not measured on this plan.`
+            : `${times} the ${cell.plan} measurement, from the ${cell.plan.replace(/^\S+ /, "")}-to-${e.plan.replace(/^\S+ /, "").split(" ")[0]} ratio in ${ratioFrom}. Not measured on this plan.`,
           ...cell.lines.slice(1),
           ...(shown ? [`${name} lists ${prev.toFixed(prev >= 10 ? 1 : 2)}× for this plan${/\d{4}-\d{2}-\d{2}$/.test(replaced.lines[0] || "") ? ` as of ${replaced.lines[0].slice(-10)}` : ""} and did not state the workload; it is not used for this row.`] : []),
         ];
@@ -4518,7 +4528,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         e.decisionNote = null;
         e.preliminary = null;
         e.ownMeasurement = cell.ownMeasurement;
-        e.planRatio = { from: cell.plan, ratio };
+        e.planRatio = { from: cell.plan, ratio, ...(stated ? { statedBy: vendor } : {}) };
         e.replaced = replaced;
         e._chain = REL.makeChain({ steps: derived, lines });
         ownMeasurementStats.planRatios.push({ cell: `${e.plan}|${e.modelId}`, id: e.id, from: cell.plan, ratio, subsidy: S, previous: prev, previousId: replaced.id, shown });
