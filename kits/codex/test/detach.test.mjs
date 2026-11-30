@@ -306,3 +306,11 @@ test("codex: the launching Codex session is set aside (launched from Codex); a n
     other.kill("SIGKILL"); // own child
   }
 });
+
+test("pause time keeps AM/PM from a run's local clock line", async () => {
+  const { pauseOf } = await import("../../lib/detach.mjs");
+  assert.equal(pauseOf("5h at 96% (largest task +4 pp): paused until 05:59 PM"), "05:59 PM");
+  assert.equal(pauseOf("5h at 96%: paused until 17:59"), "17:59");
+  assert.equal(pauseOf("weekly at 90%: waiting for its reset at 07:46 AM"), "07:46 AM");
+  assert.equal(pauseOf("no pause here"), null);
+});

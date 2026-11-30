@@ -414,7 +414,8 @@ function launchTmux(record, dir, childEnv, env) {
 
 /** A step's output line that announces a pause until a reset: the resume time, or null. */
 export function pauseOf(line) {
-  const m = /paused until (\S+)|waiting for its reset at (\S+)/.exec(line);
+  // the kits print an ISO time or a local clock time with AM/PM ("05:59 PM"): keep the AM/PM
+  const m = /paused until (\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?|\S+)|waiting for its reset at (\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?|\S+)/.exec(line);
   if (!m) return null;
   const t = m[1] || m[2];
   const ms = Date.parse(t);
