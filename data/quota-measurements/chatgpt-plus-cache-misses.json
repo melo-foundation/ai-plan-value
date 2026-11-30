@@ -172,7 +172,7 @@
     }
   ],
   "superseded": {
-    "reason": "kit 1.4.0 disabled Codex web search, which causes zero-cached follow-up calls; docs/CODEX-CACHE-MISSES.md",
+    "reason": "kits before 1.5.0 disabled Codex web search, which causes zero-cached follow-up calls; docs/CODEX-CACHE-MISSES.md",
     "shares": [
       {
         "tag": "plus-A1",

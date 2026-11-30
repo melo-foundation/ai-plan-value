@@ -170,8 +170,8 @@ subsidy = 100 × $ per point × 4 weeks ÷ $20
 | Cell | $ per weekly point (95% CI) | Token subsidy (95% CI) | From |
 |---|---|---|---|
 | ChatGPT Plus × GPT-6.2 Sol, all levels | 0.4795 (0.4278–0.5375) | 9.59× (8.56–10.75) | the four single-kind runs |
-| ChatGPT Plus × GPT-6.1 Sol, all levels | 0.4765 (0.4650–0.4905) | 9.53× (9.30–9.81) | its agentic run plus-sol61-A1 (kit 1.4.0), re-sent input fitted as its own kind |
-| ChatGPT Plus × GPT-6.2 Astra, all levels | 0.3735 (0.3708–0.3802) | 7.47× (7.42–7.60) | its agentic run plus-astra62-A1 (kit 1.4.0), re-sent input fitted as its own kind |
+| ChatGPT Plus × GPT-6.1 Sol, all levels | 0.4765 (0.4650–0.4905) | 9.53× (9.30–9.81) | its agentic run plus-sol61-A1 (kit 1.3.0), re-sent input fitted as its own kind |
+| ChatGPT Plus × GPT-6.2 Astra, all levels | 0.3735 (0.3708–0.3802) | 7.47× (7.42–7.60) | its agentic run plus-astra62-A1 (kit 1.3.0), re-sent input fitted as its own kind |
 
 - The token subsidy sets `subsidyMultiple` and `subsidyByMode` for AA Intelligence task, CursorBench and per 1M tokens.
 - σ_W on these rows, every metric: widest 95% interval of an identified weight as a ln half-width ÷ 1.96, min 0.05. ln(1.145 ÷ 0.866) ÷ 2 ÷ 1.96 = 0.073 (`REL.tokenWeightSigma`, `stats.reliability.ownMeasurements.tokenWeights`).
@@ -193,7 +193,7 @@ Miss tokens of a follow-up call in a turn = min(its input, the previous call's i
 | plus-astra62-A1 (superseded) | GPT-6.2 Astra | 2026-11-28 | 1.4.0 | 132 | 1 of 97 | 85% | 0.067 | 0.129 | 8.14× (7.93–8.36) | 7.60× |
 
 - The agentic runs use the same 20 tasks. Kit 1.5.0 and 1.5.1 leave Codex web search at its default.
-- Superseded runs: kit 1.4.0 disabled Codex web search, which causes zero-cached follow-up calls; [CODEX-CACHE-MISSES.md](CODEX-CACHE-MISSES.md). Kept under `superseded` in `chatgpt-plus-cache-misses.json`; not in `shares[]` or `runs[]`.
+- Superseded runs: kits before 1.5.0 disabled Codex web search, which causes zero-cached follow-up calls; [CODEX-CACHE-MISSES.md](CODEX-CACHE-MISSES.md). Kept under `superseded` in `chatgpt-plus-cache-misses.json`; not in `shares[]` or `runs[]`.
 - plus-astra62-A2: `low_precision`, 1 whole cycle at the +10 pp weekly cap; a precision stop needs 2.
 - API billing of these tokens: unconfirmed (`apiBilling: "unconfirmed"`). The run logs report them as uncached.
 

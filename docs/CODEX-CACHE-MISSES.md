@@ -4,7 +4,7 @@ Status: Complete. Last updated 2026-11-30.
 
 ## Summary
 
-- The Codex kit's agentic runs on kit 1.4.0 lost 7–27% of their API cost to cache misses within a turn. Most of it came from one kit setting: `-c web_search="disabled"`.
+- The Codex kit's agentic runs on kits before 1.5.0 lost 7–27% of their API cost to cache misses within a turn. Most of it came from one kit setting: `-c web_search="disabled"`.
 - With web search disabled, 12 of 328 follow-up calls in the controlled test had no cached tokens at all. With Codex's default tool list, 0 of 441 did.
 - Partial misses, where a call reuses only an older part of the context, happen with any setting: 3–5% of resent tokens at medium effort.
 - Kit 1.5.0 leaves web search at the Codex default. No task in the test called web search.
@@ -26,7 +26,7 @@ Source: Codex rollout logs in `~/.codex/sessions`, `token_usage_record` per call
 
 ## 1. The original kit runs
 
-Kit 1.4.0, 20 tasks (`kits/codex/workload/tasks.mjs`, `TASKS_A`), Codex CLI 0.172.0, `codex exec`, medium effort, web search disabled.
+Kit 1.3.0, 20 tasks (`kits/codex/workload/tasks.mjs`, `TASKS_A`), Codex CLI 0.172.0, `codex exec`, medium effort, web search disabled.
 
 | Run | Model | Date | Follow-up calls | Hit | Stale hit | Zero-cached | Miss ÷ resent | m (95% CI) |
 |---|---|---|---|---|---|---|---|---|
