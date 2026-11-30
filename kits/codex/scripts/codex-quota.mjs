@@ -13,7 +13,7 @@
  *   node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json> | --latest [--plan <plan>] [--model <slug>]
  *   node kits/codex/scripts/codex-quota.mjs prices [--site <combined.json>] [--models a,b]
  *   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> --to <date>]   (no calls)
- *   node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N]   (OPENAI_API_KEY, temporary CODEX_HOME)
+ *   node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N] [--rounds N]   (OPENAI_API_KEY, OPENAI_ADMIN_KEY, temporary CODEX_HOME)
  *   node kits/codex/scripts/codex-quota.mjs start [--full] [--no-notify]   (run A, or A + B + compare, as one detached job)
  *   node kits/codex/scripts/codex-quota.mjs status [<tag> | --latest]   (the job's log and DONE marker; no calls)
  *
@@ -47,7 +47,7 @@ import * as DT from "../../lib/detach.mjs";
 import { launcherSplit, launcherLine } from "../../lib/detach.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-const KIT_VERSION = "1.5.0";
+const KIT_VERSION = "1.5.1";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
 const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
@@ -500,8 +500,10 @@ function cmdPrices(a) {
 // Web search stays at Codex's default. With web_search="disabled" the tool list differs from every
 // default Codex session, and follow-up calls lost their whole cached prefix (12 of 328 calls against
 // 0 of 441 with the default tool list, docs/CODEX-CACHE-MISSES.md). The sandbox keeps the network off.
-function codexArgs({ dir, sandbox, model, effort, lastFile }) {
+// disableWebSearch: api-check only, which needs those zero-cached calls to see how they are billed.
+export function codexArgs({ dir, sandbox, model, effort, lastFile, disableWebSearch = false }) {
   const args = ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", sandbox, "-C", dir, "-m", model, "-c", `model_reasoning_effort="${effort}"`];
+  if (disableWebSearch) args.push("-c", `web_search="disabled"`);
   if (sandbox === "workspace-write") {
     args.push("-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true");
   }
@@ -1312,16 +1314,20 @@ function cmdMisses(a) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * API billing check (api-check.mjs): five arm-A tasks on the contributor's OPENAI_API_KEY in a
- * temporary Codex home under the work folder (CODEX_HOME=<temp>, `codex login --with-api-key`
- * with the key on stdin); the user's Codex home is never touched. Refuses a ChatGPT login and
- * other Codex processes; stops past --max-usd of reported usage at list prices. Keys never reach
- * the agent's environment, the console or the report. Writes kits/codex/results/api-check-<date>.json.
+ * API billing check (api-check.mjs): --rounds rounds of five arm-A tasks, web search disabled, on
+ * the contributor's OPENAI_API_KEY in a temporary Codex home under the work folder
+ * (CODEX_HOME=<temp>, `codex login --with-api-key` with the key on stdin); the user's Codex home
+ * is never touched. Refuses a ChatGPT login, other Codex processes and a missing OPENAI_ADMIN_KEY
+ * (without --no-org); stops past --max-usd of reported usage at list prices. Keys never reach the
+ * agent's environment, the console or the report. Writes kits/codex/results/api-check-<date>.json.
  */
 async function cmdApiCheck(a) {
   const key = process.env.OPENAI_API_KEY || "";
   const adminKey = process.env.OPENAI_ADMIN_KEY || "";
-  if (!key) fail("set OPENAI_API_KEY to an OpenAI API key with credit (about $0.30 is spent)");
+  if (!key) fail("set OPENAI_API_KEY to an OpenAI API key with credit (about $1 is spent)");
+  if (!adminKey && !a["no-org"]) fail("set OPENAI_ADMIN_KEY to an admin key of the same organization (platform.openai.com/settings/organization/admin-keys), or pass --no-org (billing verdict undetermined)");
+  const rounds = a.rounds == null ? AC.API_ROUNDS : Number(a.rounds);
+  if (!(Number.isInteger(rounds) && rounds >= 1 && rounds <= 20)) fail("--rounds: whole number, 1–20");
   const bin = a.codex || "codex";
   const model = typeof a.model === "string" ? a.model : DEFAULT_MODEL;
   if (!MODEL_SLUG.test(model)) fail("--model <slug>, e.g. gpt-6.2-sol");
@@ -1368,26 +1374,29 @@ async function cmdApiCheck(a) {
   const status = spawnSync(bin, ["login", "status"], { env, encoding: "utf8", timeout: 60000 });
   if (!AC.isApiKeyLogin(`${status.stdout}\n${status.stderr}`)) refuse("the temporary Codex home is not logged in with an API key (codex login status names no API key, or ChatGPT): nothing run");
 
-  log(`api-check · codex-cli ${v} · ${model} · effort ${effort} · ${AC.API_TASKS.length} arm-A tasks · stop past $${maxUsd}`);
+  const order = AC.apiRunOrder(rounds);
+  log(`api-check · codex-cli ${v} · ${model} · effort ${effort} · web search disabled · ${order.length} arm-A tasks (${rounds} × ${AC.API_TASKS.length}) · stop past ${maxUsd}`);
   const sessionsDir = path.join(home, "sessions");
   const startMs = Date.now();
   const readAll = () => RF.listRolloutFiles(sessionsDir).map((f) => RF.parseRolloutFile(f));
   let summary = AC.summarizeApiRun([], prices, model);
   let stopReason = "done";
   const tasks = [];
-  for (const t of AC.API_TASKS) {
+  for (const { task: t, round, name } of order) {
     if (summary.apiUsd > maxUsd) {
       stopReason = "max_usd";
       break;
     }
-    const dir = path.join(base, t.id);
+    const dir = path.join(base, name);
     fs.mkdirSync(dir);
     writeFiles(dir, t.files);
     const watch = () => AC.summarizeApiRun(readAll(), prices, model).apiUsd > maxUsd;
-    const r = await runCodex(bin, codexArgs({ dir, sandbox: ARMS.A.sandbox, model, effort, lastFile: null }), t.prompt, { timeoutMs: 25 * 60000, logFile: path.join(base, `${t.id}.jsonl`), env, watch });
+    // web search disabled on purpose: that tool list gives the zero-cached follow-up calls whose
+    // billing this check reads (docs/CODEX-CACHE-MISSES.md); measurement runs keep the default
+    const r = await runCodex(bin, codexArgs({ dir, sandbox: ARMS.A.sandbox, model, effort, lastFile: null, disableWebSearch: true }), t.prompt, { timeoutMs: 25 * 60000, logFile: path.join(base, `${name}.jsonl`), env, watch });
     summary = AC.summarizeApiRun(readAll(), prices, model);
-    tasks.push({ id: t.id, exit: r.code ?? null, stopped: !!r.stopped });
-    log(`  ${t.id.padEnd(10)} exit ${String(r.code ?? r.signal).padEnd(7)} calls ${String(summary.calls).padStart(3)}  $${summary.apiUsd.toFixed(3)}  misses ${summary.misses.tokens}`);
+    tasks.push({ id: t.id, round, exit: r.code ?? null, stopped: !!r.stopped });
+    log(`  ${name.padEnd(12)} exit ${String(r.code ?? r.signal).padEnd(7)} calls ${String(summary.calls).padStart(3)}  ${summary.apiUsd.toFixed(3)}  misses ${summary.misses.tokens}  zero-cached ${summary.zeroCached.calls}`);
     if (summary.chatgptPlanTypes.length) {
       stopReason = "chatgpt_login";
       break;
@@ -1409,6 +1418,7 @@ async function cmdApiCheck(a) {
     org = await AC.orgUsage({ adminKey, startS: Math.floor(startMs / 1000) - 60, endS: Math.ceil(endMs / 1000) + 60, model, price, reported: summary, base: process.env.CODEX_QUOTA_OPENAI_BASE || AC.OPENAI_BASE });
   }
   cleanup();
+  const billing = AC.billingVerdict(summary, org, price, { chatgptLogin: stopReason === "chatgpt_login" });
   const report = MS.roundAll(MS.scrubReport(
     {
       schema: AC.API_CHECK_SCHEMA,
@@ -1421,9 +1431,12 @@ async function cmdApiCheck(a) {
       model,
       effort,
       maxUsd,
+      rounds,
+      webSearch: "disabled",
       stopReason,
       minutes: Math.round((endMs - startMs) / 6000) / 10,
-      tasks: tasks.map((x) => ({ id: x.id, exit: x.exit, stopped: x.stopped })),
+      tasks: tasks.map((x) => ({ id: x.id, round: x.round, exit: x.exit, stopped: x.stopped })),
+      billing,
       missesReportedUncached: stopReason === "chatgpt_login" ? null : summary.missesReportedUncached,
       missShare: summary.missShare,
       calls: summary.calls,
@@ -1434,9 +1447,10 @@ async function cmdApiCheck(a) {
       tokens: summary.tokens,
       apiUsd: summary.apiUsd,
       misses: summary.misses,
+      zeroCached: summary.zeroCached,
       prices: { source: "kits/codex/prices.json", asOf: price.asOf ?? prices.asOf ?? null, input: price.input, cachedInput: price.cachedInput, output: price.output },
       org,
-      definition: "missesReportedUncached: true when a follow-up call of a turn reports 1024+ of its resent prefix tokens uncached; false when 5+ follow-up calls report none; within-turn miss as in misses",
+      definition: "billing.verdict: how the organization usage billed the zero-cached calls (follow-up calls reporting 0 cached and 1024+ resent tokens): uncached when the billed uncached input matches the reported one within 25% of their resent tokens, cached when it is lower by their resent tokens; missesReportedUncached: true when a follow-up call of a turn reports 1024+ of its resent prefix tokens uncached; false when 5+ follow-up calls report none; within-turn miss as in misses",
     },
     { secrets },
   ));
@@ -1446,6 +1460,7 @@ async function cmdApiCheck(a) {
   const sh = report.missShare == null ? "—" : `${(100 * report.missShare).toFixed(1)}%`;
   log(scrub(`\napi-check · ${stopReason} · ${report.calls} calls · ${report.turns} turns · API $${report.apiUsd.toFixed(3)} · miss share ${sh} · missesReportedUncached ${report.missesReportedUncached}`));
   if (org?.usage) log(scrub(`organization usage: uncached input ${org.usage.uncached} · requests ${org.usage.requests} · at list prices $${org.billedUsdAtList?.toFixed(3) ?? "—"}${org.costsUsd != null ? ` · costs (whole days) $${org.costsUsd.toFixed(3)}` : ""}`));
+  log(scrub(AC.billingLine(billing)));
   if (org?.usageError || org?.costsError) log(scrub(`organization usage: ${org.usageError ?? ""} ${org.costsError ?? ""}`.trim()));
   log(`\nwrote ${file}`);
   if (stopReason === "chatgpt_login") {
@@ -1868,7 +1883,7 @@ const HELP = `codex-quota ${KIT_VERSION}
   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
   node kits/codex/scripts/codex-quota.mjs prices [--site public/data/combined.json] [--models ${PRICED_MODELS.join(",")}]
   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> [--to <date>]] [--sessions-dir <folder>] [--out <file>]
-  node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N] [--model <slug>] [--codex <path>] [--out <file>]   (OPENAI_API_KEY; OPENAI_ADMIN_KEY optional)
+  node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N] [--rounds N] [--no-org] [--model <slug>] [--codex <path>] [--out <file>]   (OPENAI_API_KEY, OPENAI_ADMIN_KEY)
   node kits/codex/scripts/codex-quota.mjs start [--full] [--plan <plan>] [--model <slug>] [--no-notify] [--wait-s N] [--dry-run] [run options]   (detached: run A; --full: run A, run B, compare)
   node kits/codex/scripts/codex-quota.mjs status [<tag> | --latest]   (no calls)
 
@@ -1923,8 +1938,10 @@ misses options (no calls)
   --sessions-dir      default ~/.codex/sessions
   --out <file>        default kits/codex/results/misses-<date>.json
 
-api-check options (spends API credit, about $0.30)
+api-check options (spends API credit, about $1; OPENAI_ADMIN_KEY for the billing verdict)
   --max-usd N         stop past N dollars of reported usage at list prices (default ${AC.DEFAULT_MAX_USD})
+  --rounds N          rounds of the five tasks (default ${AC.API_ROUNDS}, about $0.25–0.33 each)
+  --no-org            run without OPENAI_ADMIN_KEY (verdict undetermined)
   --model / --effort  default ${DEFAULT_MODEL}, medium
   --codex <path>      default codex
   --out <file>        default kits/codex/results/api-check-<date>.json

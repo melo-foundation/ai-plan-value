@@ -37,6 +37,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Standard instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
+7. If my plan uses Codex, ask whether I have an OpenAI API key and admin key and will spend about $1 of API credit on the Codex kit page's `api-check`; if yes, run it and show me its link.
 Never print, log or store my keys.
 ```
 
@@ -54,6 +55,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Full instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Full, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
+7. If my plan uses Codex, ask whether I have an OpenAI API key and admin key and will spend about $1 of API credit on the Codex kit page's `api-check`; if yes, run it and show me its link.
 Never print, log or store my keys.
 ```
 
@@ -97,7 +99,7 @@ Codex users: run `node kits/codex/scripts/codex-quota.mjs misses` (no quota) and
 
 Any tool: `node kits/misses.mjs --tool all` (no quota). See [Cache misses](#cache-misses).
 
-Wanted: an OpenAI API key holder to run the [API billing check](codex/README.md#api-billing-check-needs-api-credit-about-030) (about $0.30 of API credit).
+Wanted: an OpenAI API key and admin key holder to run the [API billing check](codex/README.md#api-billing-check-needs-api-credit-about-1): `node kits/codex/scripts/codex-quota.mjs api-check` (about $1 of API credit, cap `--max-usd`). It prints whether the zero-cached calls were billed as uncached or cached.
 
 Usage reading: automatic means the kit reads the meter itself; typed in means you read the plan's usage page when the kit asks and type the number.
 

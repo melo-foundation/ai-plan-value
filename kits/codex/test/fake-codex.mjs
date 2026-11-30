@@ -28,7 +28,8 @@
  *      token_count), FAKE_CODEX_IDLE_PP (JSON {"5h", weekly}: pp of outside use added to the meter
  *      when a ping starts, as another client on the account would), FAKE_CODEX_LOGIN=chatgpt
  *      (`login status` reports ChatGPT; exec ignores an API key), FAKE_CODEX_API_MISS (API-key
- *      mode: cached | uncached follow-ups), FAKE_CODEX_TURNS=1 (token_usage_record lines in
+ *      mode: cached | uncached | zero follow-ups), FAKE_CODEX_ARGS_LOG (file: one JSON argv line
+ *      per invocation), FAKE_CODEX_TURNS=1 (token_usage_record lines in
  *      ChatGPT mode too), FAKE_TOOL (smoke tool task, a prompt naming t.js: "ok" default writes
  *      t.js in the -C folder and answers 42; "no42" writes it and answers Done.; "nofile" writes
  *      nothing; "outside" also writes ../t.js). `-o <file>` gets the last message.
@@ -41,6 +42,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 const argv = process.argv.slice(2);
+if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(argv) + "\n");
 if (argv[0] === "--version") {
   console.log("codex-cli 0.172.0");
   process.exit(0);
@@ -102,7 +104,8 @@ if (!isPing && process.env.FAKE_CODEX_SLEEP_MS) pause(Number(process.env.FAKE_CO
 const home = process.env.CODEX_HOME;
 // API-key mode ($CODEX_HOME/auth.json auth_mode apikey): no rate_limits, one turn per exec with
 // token_usage_record lines; a follow-up call resends the previous call's input, reported cached
-// (FAKE_CODEX_API_MISS=cached, default) or 60% uncached (=uncached). A key in the environment
+// (FAKE_CODEX_API_MISS=cached, default), 60% uncached (=uncached), or cached except the third
+// call, which reports 0 cached (=zero: one zero-cached call per task). A key in the environment
 // exits 7: the agent must not see it.
 const authFile = path.join(home, "auth.json");
 const apiMode = process.env.FAKE_CODEX_LOGIN !== "chatgpt" && fs.existsSync(authFile) && JSON.parse(fs.readFileSync(authFile, "utf8")).auth_mode === "apikey";
@@ -207,7 +210,8 @@ for (let c = 0; c < calls; c++) {
     // the turn's context grows 3000 tokens a call; follow-ups resend the previous input
     const input = 20000 + 3000 * c;
     const prev = c > 0 ? 20000 + 3000 * (c - 1) : 0;
-    cached = c === 0 ? 0 : process.env.FAKE_CODEX_API_MISS === "uncached" ? Math.floor(prev * 0.4) : prev;
+    const mode = process.env.FAKE_CODEX_API_MISS;
+    cached = c === 0 ? 0 : mode === "uncached" ? Math.floor(prev * 0.4) : mode === "zero" && c === 2 ? 0 : prev;
     uncached = input - cached;
   }
   if (turnRecords) push("token_usage_record", { thread_id: sid, turn_id: turnId, session_id: sid, usage: {} });

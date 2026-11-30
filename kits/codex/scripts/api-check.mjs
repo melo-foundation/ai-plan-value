@@ -1,11 +1,14 @@
 /**
- * API billing check (codex-quota api-check): does Codex on an OpenAI API key report within-turn
- * cache misses as uncached input, as it does on a ChatGPT login? Five arm-A tasks run through
- * `codex exec` in a temporary Codex home logged in with the API key only (CODEX_HOME=<temp>,
- * `codex login --with-api-key` reading the key on stdin; verified on codex-cli 0.172.0: auth.json
- * { auth_mode: "apikey", OPENAI_API_KEY }, `codex login status` prints "API key configured").
- * The user's own Codex home is never read or written. This module holds the parts without side
- * effects: the run summary, the decision, the organization usage lookup and the issue link.
+ * API billing check (codex-quota api-check): does the OpenAI API bill Codex's zero-cached
+ * follow-up calls as uncached input? The ChatGPT meter charges them at weight 0
+ * (docs/CODEX-CACHE-MISSES.md), so the reported usage may misstate their cached tokens. Arm-A
+ * tasks run through `codex exec` with web search disabled, in a temporary Codex home logged in
+ * with the API key only (CODEX_HOME=<temp>, `codex login --with-api-key` reading the key on
+ * stdin; verified on codex-cli 0.172.0: auth.json { auth_mode: "apikey", OPENAI_API_KEY },
+ * `codex login status` prints "API key configured"). The organization usage endpoint then says
+ * how those calls were billed. The user's own Codex home is never read or written. This module
+ * holds the parts without side effects: the run order, the run summary, the decisions, the
+ * organization usage lookup and the issue link.
  *
  * Organization usage (OPENAI_ADMIN_KEY): GET https://api.openai.com/v1/organization/usage/completions
  * (bucket_width 1m, group_by model; results: input_tokens incl. cached, input_cached_tokens,
@@ -21,15 +24,34 @@ import { dedupe } from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
 import { TASKS_A } from "../workload/tasks.mjs";
 
-export const API_CHECK_SCHEMA = "codex-quota.api-check/1";
-/** Arm-A tasks run: the cheapest five with misses in plus-A1 (≈ $0.33 at list prices on GPT-6.2 Sol). */
+export const API_CHECK_SCHEMA = "codex-quota.api-check/2";
+/** Arm-A tasks run: the cheapest five with misses in plus-A1 (≈ $0.33 a round at list prices on GPT-6.2 Sol). */
 export const API_TASK_IDS = ["bucket", "calc", "dates", "intervals", "lru"];
 export const API_TASKS = API_TASK_IDS.map((id) => TASKS_A.find((t) => t.id === id));
+/**
+ * Rounds over the five tasks. With web search disabled, 52 of 857 follow-up calls on GPT-6.2 Sol
+ * had no cached tokens (plus-A1 40 of 529, controlled test 12 of 328: 3.7–7.6%), at about 4.7
+ * follow-up calls and $0.05–0.066 per task (plus-A2 $3.94 over 85 sessions, plus-A1 $7.43 over
+ * 114 turns). 4 rounds = 20 tasks ≈ 94 follow-up calls ≈ 3.5–7 zero-cached calls (P(none)
+ * 0.1–3%) for $1.00–1.32 at list prices, held to DEFAULT_MAX_USD (a stop near 15 tasks at the
+ * dearer rate). The usage endpoint counts tokens exactly, so one zero-cached call of 20k+ resent
+ * tokens already separates the two answers. 8 expected calls would take about 9 rounds (≈ $2.30).
+ */
+export const API_ROUNDS = 4;
 export const DEFAULT_MAX_USD = 1;
 /** A follow-up call misses when ≥ this many of its resent prefix tokens are reported uncached (one cache block). */
 export const MISS_MIN_TOKENS = 1024;
 /** Fewest follow-up calls for a "false": none of them missing. */
 export const MIN_FOLLOW_UPS = 5;
+/** Billing decision: billed tokens must sit within this share of the zero-cached calls' resent tokens of one answer. */
+export const BILLING_TOLERANCE = 0.25;
+
+/** Task runs, round by round, so a --max-usd stop still covers every task: [{ task, round, name }]. */
+export function apiRunOrder(rounds = API_ROUNDS, tasks = API_TASKS) {
+  const out = [];
+  for (let r = 1; r <= rounds; r++) for (const task of tasks) out.push({ task, round: r, name: rounds > 1 ? `${task.id}-${r}` : task.id });
+  return out;
+}
 export const OPENAI_BASE = "https://api.openai.com/v1";
 export const ENDPOINTS_VERIFIED = { verified: true, source: "developers.openai.com API reference: organization usage (completions) and costs", checked: "2026-11-29" };
 
@@ -37,13 +59,16 @@ export const ENDPOINTS_VERIFIED = { verified: true, source: "developers.openai.c
  * Summary of the check's rollouts: calls, turns, tokens, API $ at list prices from reported
  * usage, within-turn misses and the decision. missesReportedUncached: true when some follow-up
  * call reports MISS_MIN_TOKENS+ of its resent prefix uncached; false when MIN_FOLLOW_UPS+
- * follow-up calls report none; null otherwise.
+ * follow-up calls report none; null otherwise. zeroCached: follow-up calls reporting 0 cached
+ * tokens with MISS_MIN_TOKENS+ resent; usdAsUncached / usdAsCached price their resent tokens at
+ * the input / cached input rate.
  */
 export function summarizeApiRun(sessions, prices, model) {
   const calls = dedupe(sessions.flatMap((s) => s.events.filter((e) => e.kind === "call").map((e) => ({ ...e, file: s.file }))));
   const tokens = { input: 0, cached: 0, uncached: 0, output: 0, reasoning: 0 };
   let apiUsd = 0;
   const misses = { tokens: 0, usd: 0, share: null };
+  const zeroCached = { calls: 0, resentTokens: 0, usdAsUncached: 0, usdAsCached: 0 };
   const turns = new Map();
   let followUps = 0;
   let missing = 0;
@@ -72,6 +97,12 @@ export function summarizeApiRun(sessions, prices, model) {
     if (e.turnCall > 0) {
       followUps++;
       if (e.miss >= MISS_MIN_TOKENS) missing++;
+      if (e.miss >= MISS_MIN_TOKENS && p.tokens.cached === 0) {
+        zeroCached.calls++;
+        zeroCached.resentTokens += e.miss;
+        zeroCached.usdAsUncached += (e.miss * price.input) / 1e6;
+        zeroCached.usdAsCached += (e.miss * price.cachedInput) / 1e6;
+      }
     }
   }
   misses.share = apiUsd > 0 ? misses.usd / apiUsd : null;
@@ -88,8 +119,43 @@ export function summarizeApiRun(sessions, prices, model) {
     tokens,
     apiUsd,
     misses,
+    zeroCached,
     chatgptPlanTypes: [...planTypes].filter((t) => /^[a-z0-9_.-]{1,40}$/.test(t)).sort(),
   };
+}
+
+/**
+ * How the organization was billed for the zero-cached calls: { verdict: "uncached" | "cached" |
+ * "undetermined", reason, zeroCachedCalls, zeroCachedResentTokens, billedUncachedTokens,
+ * billedUsd }. Z = the zero-cached calls' resent tokens, tol = BILLING_TOLERANCE × Z,
+ * D = reported uncached input − billed uncached input. The billed input total must match the
+ * reported one within tol (else other usage shared the window). |D| ≤ tol → "uncached";
+ * Z − tol ≤ D ≤ all miss tokens + tol → "cached"; otherwise undetermined. billedUsd prices Z as
+ * billed: min(Z, max(0, Z − D)) at the input rate, the rest at the cached input rate.
+ */
+export function billingVerdict(summary, org, price, { chatgptLogin = false } = {}) {
+  const z = summary.zeroCached || { calls: 0, resentTokens: 0 };
+  const out = { verdict: "undetermined", reason: null, zeroCachedCalls: z.calls, zeroCachedResentTokens: z.resentTokens, billedUncachedTokens: null, billedUsd: null };
+  if (chatgptLogin) return { ...out, reason: "chatgpt_login" };
+  if (!org) return { ...out, reason: "no_admin_key" };
+  if (!org.usage) return { ...out, reason: "usage_error" };
+  if (!(z.calls > 0 && z.resentTokens > 0)) return { ...out, reason: "no_zero_cached_calls" };
+  const Z = z.resentTokens;
+  const tol = BILLING_TOLERANCE * Z;
+  if (Math.abs(org.usage.input - summary.tokens.input) > tol) return { ...out, reason: "other_usage_in_window" };
+  const d = summary.tokens.uncached - org.usage.uncached;
+  const billedUncachedTokens = Math.max(0, Math.min(Z, Z - d));
+  const billed = { billedUncachedTokens, billedUsd: price ? (billedUncachedTokens * price.input + (Z - billedUncachedTokens) * price.cachedInput) / 1e6 : null };
+  if (Math.abs(d) <= tol) return { ...out, ...billed, verdict: "uncached", reason: "billed_as_reported" };
+  if (d >= Z - tol && d <= (summary.misses?.tokens ?? Z) + tol) return { ...out, ...billed, verdict: "cached", reason: "billed_below_reported" };
+  return { ...out, ...billed, reason: "mismatch" };
+}
+
+/** One line for the console and the issue: the verdict, the zero-cached calls and their billed $. */
+export function billingLine(b) {
+  const usd = b.billedUsd == null ? "—" : `$${b.billedUsd.toFixed(3)}`;
+  const v = b.verdict === "undetermined" ? `undetermined (${b.reason})` : `billed as ${b.verdict}`;
+  return `zero-cached calls ${v} · ${b.zeroCachedCalls} calls · ${b.zeroCachedResentTokens} resent tokens · billed ${usd}`;
 }
 
 /** Whether `codex login status` output names an API key login (never a ChatGPT one). */
@@ -164,8 +230,17 @@ export async function orgUsage({ adminKey, startS, endS, model, price, reported,
 export function apiCheckIssueUrl(r, { limit = Smoke.URL_LIMIT } = {}) {
   const q = (k, v) => `${encodeURIComponent(k)}=${encodeURIComponent(v ?? "")}`;
   const share = r.missShare == null ? "—" : `${(100 * r.missShare).toFixed(1)}%`;
-  const verdict = r.missesReportedUncached == null ? "undecided" : r.missesReportedUncached ? "misses reported uncached" : "misses reported cached";
-  const base = [q("template", "cache-miss-share.yml"), q("title", `[cache-miss-share] codex · api-key · ${verdict} · ${share}`), q("tool", "codex"), q("plan", "API key"), q("share", share)];
+  const b = r.billing || { verdict: "undetermined", reason: "no_billing", zeroCachedCalls: 0, zeroCachedResentTokens: 0, billedUsd: null };
+  const verdict = b.verdict === "undetermined" ? "undetermined" : `billed ${b.verdict}`;
+  const usd = b.billedUsd == null ? "—" : `$${b.billedUsd.toFixed(3)}`;
+  const base = [
+    q("template", "cache-miss-share.yml"),
+    q("title", `[cache-miss-share] codex · api-key · zero-cached ${verdict} · ${b.zeroCachedCalls} calls · ${usd}`),
+    q("tool", "codex"),
+    q("plan", "API key"),
+    q("share", share),
+    q("billing", billingLine(b)),
+  ];
   const full = `${Smoke.REPO_URL}/issues/new?${[...base, q("report", JSON.stringify(r))].join("&")}`;
   if (full.length <= limit) return { url: full, attach: false };
   return { url: `${Smoke.REPO_URL}/issues/new?${base.join("&")}`, attach: true };

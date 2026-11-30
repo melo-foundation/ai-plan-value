@@ -2528,7 +2528,7 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
   }
   assert.match(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), new RegExp(`${PROMPT_INTRO.replace(".", "\\.")}\n\nStandard: one run, at most 5% of a month's usage\\. Full: two runs, at most 10%\\. Your plan's own limit is in the table below\\.`), "kits/README.md: no one-line choice above the blocks");
   const steps = ref.split("\n").filter((l) => /^\d+\. /.test(l));
-  assert.deepEqual(steps.map((l) => l.split(".")[0]), ["1", "2", "3", "4", "5", "6"], "steps 1–6, numbered in order");
+  assert.deepEqual(steps.map((l) => l.split(".")[0]), ["1", "2", "3", "4", "5", "6", "7"], "steps 1–7, numbered in order");
   for (const want of [
     "kits/README.md, pick the kit for my plan from its table",
     "also read kits/harness/README.md",
@@ -2556,6 +2556,7 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
     "\"Standard:\" line",
     "reset-time check",
     "If the kit page has a `misses` command, also run it; if it prints a link, show it to me.",
+    "7. If my plan uses Codex, ask whether I have an OpenAI API key and admin key and will spend about $1 of API credit on the Codex kit page's `api-check`; if yes, run it and show me its link.",
     "Run the kit page's required setup check, then the smoke check",
     "Never print, log or store my keys.",
   ]) assert.ok(ref.includes(want), `prompt block lacks: ${want}`);

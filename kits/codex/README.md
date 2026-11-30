@@ -111,6 +111,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Standard instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
+7. If my plan uses Codex, ask whether I have an OpenAI API key and admin key and will spend about $1 of API credit on the Codex kit page's `api-check`; if yes, run it and show me its link.
 Never print, log or store my keys.
 ```
 
@@ -128,6 +129,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Full instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Full, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
+7. If my plan uses Codex, ask whether I have an OpenAI API key and admin key and will spend about $1 of API credit on the Codex kit page's `api-check`; if yes, run it and show me its link.
 Never print, log or store my keys.
 ```
 
@@ -300,21 +302,25 @@ The report is `kits/codex/results/misses-<date>.json`. It holds counts, API $, s
 | `low sample: N turns with follow-up calls, 100 needed; …` | use Codex for more agentic work, or pass a larger `--days`, and run `misses` again |
 | `Open this link and attach …` | open the link and attach `misses-<date>.json` |
 
-## API billing check (needs API credit, about $0.30)
+## API billing check (needs API credit, about $1)
 
-Needs an OpenAI API key with credit. Close every other Codex session, then run:
+Optional; uses no ChatGPT quota. Needs an OpenAI API key with credit (OpenAI's minimum top-up is $10) and an admin key of the same organization (platform.openai.com/settings/organization/admin-keys, organization owners only). Close every other Codex session, then run:
 
-    OPENAI_API_KEY=sk-... node kits/codex/scripts/codex-quota.mjs api-check
+    OPENAI_API_KEY=sk-... OPENAI_ADMIN_KEY=sk-admin-... node kits/codex/scripts/codex-quota.mjs api-check
 
-PowerShell: `$env:OPENAI_API_KEY="sk-..."; node kits/codex/scripts/codex-quota.mjs api-check`.
+PowerShell: `$env:OPENAI_API_KEY="sk-..."; $env:OPENAI_ADMIN_KEY="sk-admin-..."; node kits/codex/scripts/codex-quota.mjs api-check`.
 
-It runs 5 arm-A tasks in a temporary Codex home logged in with the key (`CODEX_HOME=<temp>`, `codex login --with-api-key`); your own `~/.codex` login and sessions are not touched, and every other command keeps your ChatGPT login. It stops past `--max-usd` (default 1) and writes `kits/codex/results/api-check-<date>.json` (counts only). Open the link it prints and press Create.
+It runs 4 rounds of 5 arm-A tasks (`--rounds N`, 1–20, about $0.25–0.33 a round) with web search disabled, in a temporary Codex home logged in with the key (`CODEX_HOME=<temp>`, `codex login --with-api-key`); your own `~/.codex` login and sessions are not touched, and every other command keeps your ChatGPT login. It stops past `--max-usd` (default 1) of usage at list prices and writes `kits/codex/results/api-check-<date>.json` (counts only).
 
-With `OPENAI_ADMIN_KEY` set to an organization admin key, it also reads the organization's usage and costs for the run.
+It prints one line: `zero-cached calls billed as uncached`, `billed as cached` or `undetermined (<reason>)`, then the number of zero-cached calls, their resent tokens and their billed $. Open the link it prints and press Create.
 
 | Message | Do |
 |---|---|
 | `set OPENAI_API_KEY` | set it to an API key with credit |
+| `set OPENAI_ADMIN_KEY` | set it to an admin key of the key's organization; `--no-org` runs without it (verdict `undetermined (no_admin_key)`) |
+| `undetermined (no_zero_cached_calls)` | run `api-check --rounds 8` |
+| `undetermined (other_usage_in_window)` | stop other use of the organization's API keys and run `api-check` again |
+| `undetermined (usage_error)` | check the admin key and send the report as is |
 | `not logged in with an API key` | update the Codex CLI and run `api-check` again |
 | `close these first` | close the listed Codex or pi processes |
 | `stopReason` `max_usd` | send the report as is |

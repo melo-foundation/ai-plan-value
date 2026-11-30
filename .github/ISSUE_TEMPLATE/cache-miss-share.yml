@@ -24,6 +24,13 @@ body:
       placeholder: 12.3%
     validations:
       required: true
+  - type: input
+    id: billing
+    attributes:
+      label: API billing of zero-cached calls (api-check)
+      placeholder: zero-cached calls billed as uncached · 5 calls · 115000 resent tokens · billed $0.230
+    validations:
+      required: false
   - type: textarea
     id: report
     attributes:

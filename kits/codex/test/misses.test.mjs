@@ -7,7 +7,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawnSync } from "node:child_process";
+import http from "node:http";
+import { spawn, spawnSync } from "node:child_process";
+import { codexArgs } from "../scripts/codex-quota.mjs";
 import { fileURLToPath } from "node:url";
 import * as RF from "../scripts/rollout-fit.mjs";
 import * as WT from "../scripts/weights.mjs";
@@ -278,14 +280,25 @@ test("api-check, misses reported uncached: true, share and counts; temp home rem
   try {
     const before = s.snap();
     const authBefore = { mtime: fs.statSync(path.join(s.home, "auth.json")).mtimeMs, hash: hashOf(path.join(s.home, "auth.json")) };
-    const r = apiCheck(s, ["--max-usd", "5"], { FAKE_CODEX_API_MISS: "uncached" });
+    const argsLog = path.join(s.dir, "codex-args.jsonl");
+    const r = apiCheck(s, ["--max-usd", "5", "--no-org"], { FAKE_CODEX_API_MISS: "uncached", FAKE_CODEX_ARGS_LOG: argsLog });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const { json, text } = reportOf(s);
     assert.equal(json.missesReportedUncached, true);
     assert.equal(json.stopReason, "done");
-    assert.equal(json.calls, 20);
-    assert.equal(json.turns, 5);
+    assert.equal(json.rounds, AC.API_ROUNDS);
+    assert.equal(json.calls, 4 * 5 * AC.API_ROUNDS);
+    assert.equal(json.turns, 5 * AC.API_ROUNDS);
+    assert.deepEqual(json.tasks.slice(0, 6).map((t) => `${t.id}-${t.round}`), ["bucket-1", "calc-1", "dates-1", "intervals-1", "lru-1", "bucket-2"]);
     assert.ok(json.tasks.every((t) => t.exit === 0), "a key reached the agent's environment (fake exits 7)");
+    // every task exec of api-check disables web search
+    const execs = fs.readFileSync(argsLog, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((a) => a[0] === "exec");
+    assert.equal(execs.length, 5 * AC.API_ROUNDS);
+    assert.ok(execs.every((a) => a.some((x, i) => x === `web_search="disabled"` && a[i - 1] === "-c")), JSON.stringify(execs[0]));
+    assert.equal(json.webSearch, "disabled");
+    assert.equal(json.billing.verdict, "undetermined");
+    assert.equal(json.billing.reason, "no_admin_key");
+    assert.match(r.stdout, /zero-cached calls undetermined \(no_admin_key\)/);
     assert.ok(json.missShare > 0.3 && json.missShare < 0.6, `${json.missShare}`);
     assert.ok(json.apiUsd > 0);
     noSecrets(s, r, text);
@@ -301,12 +314,13 @@ test("api-check, misses reported uncached: true, share and counts; temp home rem
 test("api-check, misses reported cached: false, share 0", () => {
   const s = setup();
   try {
-    const r = apiCheck(s, ["--max-usd", "5"], { FAKE_CODEX_API_MISS: "cached" });
+    const r = apiCheck(s, ["--max-usd", "5", "--rounds", "1", "--no-org"], { FAKE_CODEX_API_MISS: "cached" });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     const { json, text } = reportOf(s);
     assert.equal(json.missesReportedUncached, false);
     assert.equal(json.missShare, 0);
     assert.equal(json.followUpCalls, 15);
+    assert.equal(json.zeroCached.calls, 0);
     noSecrets(s, r, text);
   } finally {
     fs.rmSync(s.dir, { recursive: true, force: true });
@@ -317,7 +331,7 @@ test("api-check refuses a ChatGPT login and a missing key: no task runs, nothing
   const s = setup();
   try {
     const before = s.snap();
-    const r = apiCheck(s, [], { FAKE_CODEX_LOGIN: "chatgpt" });
+    const r = apiCheck(s, [], { FAKE_CODEX_LOGIN: "chatgpt", OPENAI_ADMIN_KEY: ADMIN });
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /not logged in with an API key/);
     assert.ok(!fs.existsSync(path.join(s.scratch, "results")));
@@ -326,6 +340,12 @@ test("api-check refuses a ChatGPT login and a missing key: no task runs, nothing
     const k = apiCheck(s, [], { OPENAI_API_KEY: "" });
     assert.notEqual(k.status, 0);
     assert.match(k.stderr, /set OPENAI_API_KEY/);
+    const argsLog = path.join(s.dir, "codex-args.jsonl");
+    const n = apiCheck(s, [], { FAKE_CODEX_ARGS_LOG: argsLog });
+    assert.notEqual(n.status, 0);
+    assert.match(n.stderr, /set OPENAI_ADMIN_KEY/);
+    assert.ok(!fs.existsSync(argsLog), "codex ran without an admin key");
+    assert.ok(!fs.existsSync(path.join(s.scratch, "results")));
     assert.deepEqual(s.snap(), before);
   } finally {
     fs.rmSync(s.dir, { recursive: true, force: true });
@@ -342,6 +362,8 @@ test("api-check stops past --max-usd", () => {
     assert.ok(json.tasks.length < 5, `${json.tasks.length} tasks`);
     assert.ok(json.apiUsd > 0.3);
     assert.ok(json.org && (json.org.usageError || json.org.costsError), "organization lookup tried and failed on a closed port");
+    assert.equal(json.billing.verdict, "undetermined");
+    assert.equal(json.billing.reason, "usage_error");
     noSecrets(s, r, text);
   } finally {
     fs.rmSync(s.dir, { recursive: true, force: true });
@@ -371,3 +393,114 @@ test("orgUsage: completions usage (1m, by model) and costs (1d), pages followed,
   assert.equal(AC.isApiKeyLogin("Logged in using ChatGPT"), false);
   assert.equal(AC.isApiKeyLogin("Not logged in"), false);
 });
+
+test("codexArgs: web search stays at the default unless disableWebSearch (api-check only)", () => {
+  const base = { dir: "/w", sandbox: "workspace-write", model: "gpt-6.2-sol", effort: "medium", lastFile: null };
+  assert.ok(!codexArgs(base).some((x) => /web_search/.test(x)));
+  const off = codexArgs({ ...base, disableWebSearch: true });
+  const i = off.indexOf(`web_search="disabled"`);
+  assert.ok(i > 0 && off[i - 1] === "-c", JSON.stringify(off));
+  assert.equal(off.at(-1), "-");
+});
+
+test("apiRunOrder: rounds over the five tasks, every task once per round", () => {
+  const o = AC.apiRunOrder(2);
+  assert.equal(o.length, 10);
+  assert.deepEqual(o.map((x) => x.name), ["bucket-1", "calc-1", "dates-1", "intervals-1", "lru-1", "bucket-2", "calc-2", "dates-2", "intervals-2", "lru-2"]);
+  assert.deepEqual(AC.apiRunOrder(1).map((x) => x.name), AC.API_TASK_IDS);
+  assert.equal(AC.apiRunOrder().length, 5 * AC.API_ROUNDS);
+});
+
+// billingVerdict on a summary with 2 zero-cached calls of 23000 resent tokens each
+const SUMMARY = { tokens: { input: 490000, cached: 230000, uncached: 260000 }, misses: { tokens: 46000 }, zeroCached: { calls: 2, resentTokens: 46000 } };
+const PRICE = { input: 2, cachedInput: 0.1, output: 10 };
+const orgOf = (uncached, input = 490000) => ({ usage: { input, cached: input - uncached, uncached, output: 0, requests: 20 } });
+
+test("billingVerdict: billed as uncached, as cached, and each undetermined case", () => {
+  const unc = AC.billingVerdict(SUMMARY, orgOf(260000), PRICE);
+  assert.equal(unc.verdict, "uncached");
+  assert.equal(unc.zeroCachedCalls, 2);
+  assert.equal(unc.billedUncachedTokens, 46000);
+  assert.ok(Math.abs(unc.billedUsd - 0.092) < 1e-9, String(unc.billedUsd));
+  const cac = AC.billingVerdict(SUMMARY, orgOf(260000 - 46000), PRICE);
+  assert.equal(cac.verdict, "cached");
+  assert.equal(cac.billedUncachedTokens, 0);
+  assert.ok(Math.abs(cac.billedUsd - 0.0046) < 1e-9, String(cac.billedUsd));
+  // small noise within the tolerance (25% of 46000)
+  assert.equal(AC.billingVerdict(SUMMARY, orgOf(260000 - 5000), PRICE).verdict, "uncached");
+  assert.equal(AC.billingVerdict(SUMMARY, orgOf(260000 - 40000), PRICE).verdict, "cached");
+  const und = (org, summary = SUMMARY, opts) => AC.billingVerdict(summary, org, PRICE, opts);
+  assert.equal(und(orgOf(260000 - 23000)).reason, "mismatch");
+  assert.equal(und(orgOf(260000 - 23000)).verdict, "undetermined");
+  assert.equal(und(orgOf(260000 + 30000)).reason, "mismatch");
+  assert.equal(und(orgOf(260000, 600000)).reason, "other_usage_in_window");
+  assert.equal(und(null).reason, "no_admin_key");
+  assert.equal(und({ usageError: "HTTP 401" }).reason, "usage_error");
+  assert.equal(und(orgOf(260000), { ...SUMMARY, zeroCached: { calls: 0, resentTokens: 0 } }).reason, "no_zero_cached_calls");
+  assert.equal(und(orgOf(260000), SUMMARY, { chatgptLogin: true }).reason, "chatgpt_login");
+  for (const b of [und(null), und(orgOf(260000 - 23000))]) assert.equal(b.verdict, "undetermined");
+  assert.match(AC.billingLine(cac), /^zero-cached calls billed as cached · 2 calls · 46000 resent tokens · billed \$0\.005$/);
+  assert.match(AC.billingLine(und(null)), /undetermined \(no_admin_key\) · 2 calls · .* · billed —$/);
+});
+
+test("apiCheckIssueUrl: the title and the billing field state the verdict, the zero-cached calls and their billed $", () => {
+  const billing = AC.billingVerdict(SUMMARY, orgOf(260000), PRICE);
+  const { url, attach } = AC.apiCheckIssueUrl({ schema: AC.API_CHECK_SCHEMA, missShare: 0.05, billing, tokens: {}, tasks: [] });
+  assert.ok(!attach);
+  const u = new URL(url);
+  assert.equal(u.searchParams.get("title"), "[cache-miss-share] codex · api-key · zero-cached billed uncached · 2 calls · $0.092");
+  assert.equal(u.searchParams.get("billing"), AC.billingLine(billing));
+  const issueForm = fs.readFileSync(path.join(here, "..", "..", "..", ".github", "ISSUE_TEMPLATE", "cache-miss-share.yml"), "utf8");
+  assert.match(issueForm, /id: billing/);
+});
+
+/** api-check on the fake codex (FAKE_CODEX_API_MISS=zero, one round) with a fake organization usage API on a free port. */
+async function apiCheckWithOrg(s, billedAs) {
+  // per fake task: inputs 20000, 23000, 26000, 29000; cached 0, 20000, 0, 26000; the third call is zero-cached (23000 resent)
+  const perTask = { input: 98000, cached: billedAs === "cached" ? 46000 + 23000 : 46000 };
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://x");
+    res.setHeader("Content-Type", "application/json");
+    if (req.headers.authorization !== `Bearer ${ADMIN}`) {
+      res.statusCode = 401;
+      return res.end("{}");
+    }
+    if (u.pathname.endsWith("/organization/usage/completions"))
+      return res.end(JSON.stringify({ data: [{ results: [{ model: "gpt-6.2-sol", input_tokens: 5 * perTask.input, input_cached_tokens: 5 * perTask.cached, output_tokens: 1000, num_model_requests: 20 }] }], has_more: false }));
+    return res.end(JSON.stringify({ data: [{ results: [{ amount: { value: 0.5, currency: "usd" } }] }], has_more: false }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const env = { ...process.env, CODEX_HOME: s.home, CODEX_QUOTA_SCRATCH: s.scratch, OPENAI_API_KEY: KEY, OPENAI_ADMIN_KEY: ADMIN, FAKE_CODEX_API_MISS: "zero", CODEX_QUOTA_OPENAI_BASE: `http://127.0.0.1:${server.address().port}/v1` };
+  const child = spawn(process.execPath, [SCRIPT, "api-check", "--codex", FAKE, "--force", "--rounds", "1", "--max-usd", "5"], { env });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (d) => (stdout += d));
+  child.stderr.on("data", (d) => (stderr += d));
+  const status = await new Promise((r) => child.on("close", r));
+  server.close();
+  return { status, stdout, stderr };
+}
+
+for (const billedAs of ["uncached", "cached"]) {
+  test(`api-check end to end, zero-cached calls billed as ${billedAs}: verdict, counts and billed $ in the report, the console and the issue link`, async () => {
+    const s = setup();
+    try {
+      const r = await apiCheckWithOrg(s, billedAs);
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      const { json, text } = reportOf(s);
+      assert.equal(json.schema, AC.API_CHECK_SCHEMA);
+      assert.equal(json.zeroCached.calls, 5);
+      assert.equal(json.zeroCached.resentTokens, 5 * 23000);
+      assert.equal(json.billing.verdict, billedAs);
+      assert.equal(json.billing.zeroCachedCalls, 5);
+      const usd = billedAs === "uncached" ? (5 * 23000 * 2) / 1e6 : (5 * 23000 * 0.1) / 1e6;
+      assert.ok(Math.abs(json.billing.billedUsd - usd) < 1e-4, `${json.billing.billedUsd}`);
+      assert.match(r.stdout, new RegExp(`zero-cached calls billed as ${billedAs} · 5 calls · 115000 resent tokens · billed \\$${usd.toFixed(3)}`));
+      const link = r.stdout.split("\n").find((l) => l.includes("/issues/new?"));
+      assert.equal(new URL(link).searchParams.get("title"), `[cache-miss-share] codex · api-key · zero-cached billed ${billedAs} · 5 calls · $${usd.toFixed(3)}`);
+      noSecrets(s, { stdout: r.stdout, stderr: r.stderr }, text);
+    } finally {
+      fs.rmSync(s.dir, { recursive: true, force: true });
+    }
+  });
+}

@@ -107,3 +107,4 @@ pi has no sessions on GPT-6.2 Sol or GPT-6.1 Sol, and builds its context differe
 
 - Run results: `data/quota-measurements/chatgpt-plus-cache-misses.json` and the run files beside it.
 - Report your own miss share: `node kits/misses.mjs --tool codex` (no quota).
+- API billing of zero-cached calls: `node kits/codex/scripts/codex-quota.mjs api-check` (about $1 of API credit).

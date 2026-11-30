@@ -139,10 +139,13 @@ function fakeRun({ model, tag, args = [], env = {} }) {
   const r = cli(["run", "--arm", "A", "--model", model, "--tag", tag, "--codex", FAKE, "--idle-min", "0", "--settle-min", "0", "--force", ...args], {
     CODEX_HOME: home,
     CODEX_QUOTA_SCRATCH: path.join(tmp, "scratch"),
+    FAKE_CODEX_ARGS_LOG: path.join(tmp, "codex-args.jsonl"),
     ...env,
   });
   const read = (p) => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : null);
-  const out = { r, tmp, manifest: read(path.join(tmp, "scratch", "runs", tag, "manifest.json")), result: read(path.join(tmp, "scratch", "results", `${tag}.json`)) };
+  const argsLog = path.join(tmp, "codex-args.jsonl");
+  const argvs = fs.existsSync(argsLog) ? fs.readFileSync(argsLog, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  const out = { r, tmp, argvs, manifest: read(path.join(tmp, "scratch", "runs", tag, "manifest.json")), result: read(path.join(tmp, "scratch", "results", `${tag}.json`)) };
   return out;
 }
 
@@ -186,13 +189,17 @@ test("run with --model gpt-6.2-astra stops on the meter (the rule on Astra's own
 });
 
 test("run flags model_mismatch when the rollouts are not on the manifest's model", () => {
-  const { r, tmp, manifest, result } = fakeRun({ model: "gpt-6.2-astra", tag: "mismatch-e2e", args: ["--max-pct", "3"], env: { FAKE_CODEX_MODEL: "gpt-6.1-sol", FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.03, weekly: 0.15 }) } });
+  const { r, tmp, manifest, result, argvs } = fakeRun({ model: "gpt-6.2-astra", tag: "mismatch-e2e", args: ["--max-pct", "3"], env: { FAKE_CODEX_MODEL: "gpt-6.1-sol", FAKE_CODEX_BETA: JSON.stringify({ "5h": 0.03, weekly: 0.15 }) } });
   try {
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.equal(manifest.model, "gpt-6.2-astra");
     assert.ok(codes(result).includes("model_mismatch"), JSON.stringify(result.flags));
     assert.equal(result.verdict, "contaminated");
     assert.deepEqual(Object.keys(result.models), ["gpt-6.1-sol"]);
+    // run keeps Codex's default web search; only api-check disables it
+    const execs = argvs.filter((a) => a[0] === "exec");
+    assert.ok(execs.length > 1, `${execs.length} exec calls`);
+    assert.ok(execs.every((a) => !a.some((x) => /web_search/.test(x))), "run passed a web_search setting");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
