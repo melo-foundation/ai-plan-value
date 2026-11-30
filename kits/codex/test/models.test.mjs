@@ -200,6 +200,10 @@ test("run flags model_mismatch when the rollouts are not on the manifest's model
     const execs = argvs.filter((a) => a[0] === "exec");
     assert.ok(execs.length > 1, `${execs.length} exec calls`);
     assert.ok(execs.every((a) => !a.some((x) => /web_search/.test(x))), "run passed a web_search setting");
+    // the run's own cache health, in the manifest and the result
+    assert.equal(manifest.cacheHealth.available, true, JSON.stringify(manifest.cacheHealth));
+    assert.equal(typeof result.cacheHealth.followUpCalls, "number");
+    assert.equal(result.cacheHealth.zeroCachedFollowUpCalls, manifest.cacheHealth.zeroCachedFollowUpCalls);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -54,3 +54,86 @@ Codex and API plans: sets are pooled on ln weight with a between-set variance po
 | [Codex](codex/README.md#token-weights) | uncached input, cached input, visible output, reasoning | 5h, weekly | `run --arm cache\|input\|output\|reasoning`, then `weights` |
 | [API plans](api-plan/README.md#token-weights) | uncached input, cached input, cache write (Anthropic API), visible output, reasoning (OpenAI-style API) | every window the meter reports | `run --arm cache\|input\|output\|reasoning\|write`, then `weights`; automatic meters only |
 | [Harness](harness/README.md) | none | none | none |
+
+## Tool settings
+
+Agentic arms run the tool with its default tool list and system prompt; only sandbox, approval and update flags are set.
+
+- Token-weight arms may change the context: each arm isolates one token kind and the fit reads per-call cache counts.
+- Audited 2026-11-30 against each adapter's sources (file headers). "Unverified": no source checked.
+- Task folders are outside git (Codex controlled test, arm h: no effect on caching).
+
+| Kit | Setting | Arms | Tool list, system prompt, context | Purpose | Verdict |
+|---|---|---|---|---|---|
+| Codex | `-c web_search="disabled"` | `api-check` only (runs: none since kit 1.5.0) | removes the web search tool, about 2,600 tokens | zero-cached calls for the billing check | keep, `api-check` only |
+| Codex | `--ignore-user-config` | all | none (controlled test, arm f) | user config | keep |
+| Codex | `--ignore-rules` | all | none (arm e) | user rules | keep |
+| Codex | `-s workspace-write`, `sandbox_workspace_write.network_access=false` | all | sandbox lines of the system prompt | sandbox | keep |
+| Codex | `sandbox_workspace_write.exclude_slash_tmp`, `exclude_tmpdir_env_var` | all | one writable-roots line (arm g: no effect) | sandbox | keep |
+| Codex | `--skip-git-repo-check` | all | none (arm h) | non-git folder | keep |
+| Codex | `-c model_reasoning_effort` | all | none | effort | keep |
+| Codex | `resume`: `sandbox_mode="read-only"` | `cache` | sandbox lines | sandbox | keep |
+| Claude Code | `--tools ""` | sdk weight arms | no tools: another prefix | token-weight arm | keep |
+| Claude Code | `--strict-mcp-config` | sdk and TUI weight arms | user MCP servers off; a default install has none | token-weight arm | keep |
+| Claude Code | `--safe-mode` | sdk and TUI weight arms | CLAUDE.md, skills, plugins, hooks, MCP servers, output styles off; built-in tools unchanged | token-weight arm | keep |
+| Claude Code | `DISABLE_PROMPT_CACHING=1` | `input`, `output` | none; caching off | token-weight arm | keep |
+| Claude Code | `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, `FORCE_PROMPT_CACHING_5M=1` | `write1h`, `write5m` | none | token-weight arm | keep |
+| Claude Code | `--settings` (status line only) | TUI arms, `record-holdout` | none | meter | keep |
+| Claude Code | `DISABLE_AUTOUPDATER=1` | `start` | none | update | keep |
+| Claude Code | `record-holdout`: `--model` and `--settings` only | holdout (your own work) | default | meter | keep |
+| Antigravity | `--mode accept-edits` | A, B | approval level; prompt change unverified | approval | keep |
+| Antigravity | `--sandbox`; `--settings` `toolPermission: proceed-in-sandbox`, `enableTerminalSandbox`, `allowNonWorkspaceAccess: false` | A, B | tools unchanged (unverified) | sandbox, approval | keep |
+| Antigravity | `--output-format stream-json`, `--model`, `--effort` | A, B | none | per-call usage, model, effort | keep |
+| Gemini CLI | `--approval-mode yolo` | A, B | tool list unchanged; headless drops `ask_user` in every mode | approval | keep |
+| Gemini CLI | `--sandbox`, `GEMINI_SANDBOX` | A, B | sandbox section of the system prompt (unverified) | sandbox | keep |
+| Gemini CLI | `--skip-trust` | A, B | none; an untrusted folder forces approval mode `default` | approval | keep |
+| Gemini CLI | `GEMINI_TELEMETRY_*`, `--output-format json`, `-m` | A, B | none | per-call usage, model | keep |
+| Qwen Code | `--approval-mode yolo` | A, B | tool list unchanged (Gemini CLI fork; unverified) | approval | keep |
+| Qwen Code | `--sandbox`, `QWEN_SANDBOX` | A, B | sandbox section of the system prompt (unverified) | sandbox | keep |
+| Qwen Code | `QWEN_TELEMETRY_*`, `--output-format json`, `-m` | A, B | none | per-call usage, model | keep |
+| Grok Build | `--sandbox strict` | A, B | tools unchanged (unverified) | sandbox | keep |
+| Grok Build | `--permission-mode bypassPermissions` | A, B | tools unchanged (unverified) | approval | keep |
+| Grok Build | `--no-auto-update` | A, B | none | update | keep |
+| Grok Build | `--cwd`, `-m`, `--reasoning-effort`, `--output-format json` | A, B | none | folder, model, effort, usage | keep |
+| Factory Droid | `--auto medium` | A, B | approval level; tools unchanged (unverified) | approval | keep |
+| Factory Droid | `--settings` `sandbox: { enabled, mode: "whole-process" }` | A, B | none | sandbox | keep |
+| Factory Droid | `--settings` `hooksDisabled: true` | A, B | user hooks off; a default install has none | safety | keep |
+| Factory Droid | `--cwd`, `-m`, `-r`, `-o json` | A, B | none | folder, model, effort, usage | keep |
+| Kimi Code | `-p`, `--output-format stream-json`, `-m` | A, B | none; `-p` runs at `auto` permission; Kimi Code has no sandbox | headless, model | keep |
+| Mistral Vibe | `--approval-policy accept-edits` | A, B | tool list unchanged; bash calls denied in `-p` | approval | keep |
+| Mistral Vibe | `--workdir`, `--output-dir`, `--model`, `--thinking` | A, B | none | folder, usage, model, effort | keep |
+| Muse Code | `--disable-approval` | A, B | none; the sandbox stays on | approval | keep |
+| Muse Code | `--trust-workspace` | A, B | unverified | trust | keep |
+| Muse Code | `--contributor-mode on\|off` | A, B | unverified | plan input (`--contributor`) | keep |
+| Muse Code | `--json`, `--model`, `--reasoning-effort` | A, B | none | usage, model, effort | keep |
+| Cursor CLI | `--force` | A, B | none (unverified) | approval | keep |
+| Cursor CLI | `--sandbox enabled` | A, B | unverified | sandbox | keep |
+| Cursor CLI | `--trust`, `--workspace` | A, B | none | trust, folder | keep |
+| Cursor CLI | `--output-format json`, `--model` | A, B | none | usage, model | keep |
+| Devin | starter files inlined in the prompt | A, B | prompt only | cloud session | keep |
+| API plans | system and user message, no `tools` field | all | no tools: an API workload, no harness | workload | keep |
+| API plans | OpenCode Go `x-opencode-session`, `user-agent` headers | all | none | required by OpenCode Go | keep |
+
+Dropped: `web_search="disabled"` on Codex runs (kit 1.5.0). No other setting.
+
+### Cache health
+
+| Value | Rule |
+|---|---|
+| follow-up call | a call after its turn's first resending 1024+ tokens |
+| zero-cached | a follow-up call with no cached tokens |
+| miss ÷ resent | (miss + re-write tokens) ÷ resent tokens (`kits/lib/misses/core.mjs`) |
+| `cache_loss` | warning, verdict `check`: zero-cached > 2% of follow-up calls, with 30+ follow-up calls |
+| recorded | `cacheHealth` in the run manifest and the result |
+
+| Kit | Per-call cache counts |
+|---|---|
+| Codex | rollouts |
+| Harness: Gemini CLI, Qwen Code | telemetry file |
+| Harness: Kimi Code | `wire.jsonl`, one thread per agent |
+| Harness: Antigravity | `stream-json` step usage, when it adds up to the task total |
+| Harness: Muse Code | `model_completed` events, when the stream has them (field names unverified) |
+| Harness: Grok Build, Factory Droid, Mistral Vibe, Cursor CLI, per-task fallbacks | not available: per-task totals |
+| Harness: Devin | not available: ACUs only |
+| API plans | none: one request per call, no turns |
+| Claude Code | none: token-weight arms only |

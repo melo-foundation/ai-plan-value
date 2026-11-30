@@ -27,6 +27,9 @@
  *                                                  output (incl. reasoning), reasoning, calls }],
  *                                                  tokenSource: "per-call" | "per-task" | "none",
  *                                                  incomplete?: bool }
+ *                                                  per-call records in call order; thread?: a
+ *                                                  subagent's own context. The run's cache health
+ *                                                  (kits/lib/misses/health.mjs) reads them.
  *
  *   meter: {
  *     unit        "% of daily requests for the model"

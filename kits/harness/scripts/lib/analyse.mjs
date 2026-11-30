@@ -11,6 +11,7 @@ import { bindingWindow, longestWindow, monthFactor } from "../../../lib/windows.
 import { roundDeep, SECRET_RES } from "./util.mjs";
 import { reconcileBailian } from "../../../api-plan/scripts/adapters.mjs";
 import { cycleResult } from "../../../lib/cycles.mjs";
+import { cacheLossFlag, tasksCacheHealth } from "../../../lib/misses/health.mjs";
 
 export const RESULT_SCHEMA = "harness-quota.result/1";
 export const RUN_SCHEMA = "harness-quota.run/1";
@@ -96,6 +97,10 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   if (wrong.length) flag("model_mismatch", "error", `${wrong.reduce((s, [, v]) => s + v.calls, 0)} of ${priced.calls} calls not on ${m.model}: ${wrong.map(([k]) => k).join(", ")}`);
   if (priced.perTaskOnly && !acuMode) flag("tokens_per_task", "info", `${priced.perTaskOnly} of ${(m.tasks || []).length} tasks have token totals per task, not per call`);
   if (priced.incomplete) flag("usage_incomplete", "warning", `${priced.incomplete} tasks report incomplete token usage`);
+  // the run's own follow-up calls with no cached tokens (docs/CODEX-CACHE-MISSES.md); per-call usage only
+  const cacheHealth = harnessCacheHealth(m);
+  const lossFlag = cacheLossFlag(cacheHealth);
+  if (lossFlag) flags.push(lossFlag);
   const failed = (m.tasks || []).filter((t) => t.exit !== 0).length;
   if (failed) flag("task_failures", "warning", `${failed} of ${(m.tasks || []).length} tasks did not exit 0`);
 
@@ -229,6 +234,7 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
     tokens: priced.tokens,
     usd: priced.usd,
     usdShare: priced.usd.total > 0 ? { uncachedInput: priced.usd.uncachedInput / priced.usd.total, cachedInput: priced.usd.cachedInput / priced.usd.total, cacheWrite: priced.usd.cacheWrite / priced.usd.total, output: priced.usd.output / priced.usd.total } : null,
+    cacheHealth,
     models: Object.fromEntries(Object.entries(priced.byModel).map(([k, v]) => [k, { calls: v.calls, usd: v.usd }])),
     precision: rule ? { target: rule.precision, maxPct: rule.maxPct, reached: !!rule.reached, halfWidthAtStop: rule.halfWidth, stopWindow: rule.stopWindow ?? rule.window, usedPp: rule.usedPp, fine: rule.fine ?? [], halfWidth: relHalfWidth(win) } : null,
     readings: all.map((r) => ({ ts: new Date(r.ts).toISOString(), pct: r.pct, usd: r.usd, mode: r.mode, ...(r.stale ? { stale: true } : {}) })),
@@ -243,6 +249,11 @@ export function analyse({ manifest: m, price, fee, site = null, sameModel }) {
   return scrub(roundDeep(result, 6));
 }
 
+
+/** Cache health of a run manifest's tasks (kits/lib/misses/health.mjs); "not available" without per-call usage. */
+export function harnessCacheHealth(m) {
+  return tasksCacheHealth(m.tasks || [], { reason: m.costUnit === "acu" ? "no token counts (ACUs per session)" : "the harness logs token counts per task, not per call" });
+}
 
 /** The run's whole-cycle estimate (kits/lib/cycles.mjs) on the plan-window readings. */
 function wholeCycles(m, readings, perMonth, fee) {

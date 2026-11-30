@@ -403,6 +403,39 @@ test("codexArgs: web search stays at the default unless disableWebSearch (api-ch
   assert.equal(off.at(-1), "-");
 });
 
+/** Turns of `perTurn` calls, each follow-up cached up to the previous call's input; the first `zero` follow-ups report 0 cached. */
+function healthCalls({ turns, perTurn = 5, zero = 0 }) {
+  const calls = [];
+  let z = zero;
+  for (let t = 0; t < turns; t++) {
+    let input = 20000;
+    calls.push({ turn: `turn-${t}`, input, cached: 0 });
+    for (let k = 1; k < perTurn; k++) {
+      const prev = input;
+      input += 2500;
+      calls.push({ turn: `turn-${t}`, input, cached: z-- > 0 ? 0 : prev });
+    }
+  }
+  return calls;
+}
+
+test("analyse: cache health of the run's own follow-up calls; cache_loss on zero-cached follow-ups only", () => {
+  const an = (calls) => RF.analyse({ sessions: [RF.parseRolloutText(rollout({ calls }))], prices: REAL_PRICES, expected: { model: "gpt-6.2-sol" } });
+  const bad = an(healthCalls({ turns: 10, zero: 3 }));
+  assert.equal(bad.cacheHealth.followUpCalls, 40);
+  assert.equal(bad.cacheHealth.zeroCachedFollowUpCalls, 3);
+  assert.ok(bad.cacheHealth.missPerResent > 0);
+  const f = bad.flags.find((x) => x.code === "cache_loss");
+  assert.deepEqual(f, { code: "cache_loss", severity: "warning", detail: "3 of 40 follow-up calls had no cached tokens; see docs/CODEX-CACHE-MISSES.md" });
+  const ok = an(healthCalls({ turns: 10 }));
+  assert.equal(ok.cacheHealth.zeroCachedFollowUpCalls, 0);
+  assert.equal(ok.cacheHealth.missPerResent, 0);
+  assert.ok(!ok.flags.some((x) => x.code === "cache_loss"));
+  const few = an(healthCalls({ turns: 5, zero: 3 }));
+  assert.equal(few.cacheHealth.followUpCalls, 20);
+  assert.ok(!few.flags.some((x) => x.code === "cache_loss"), "under 30 follow-up calls");
+});
+
 test("apiRunOrder: rounds over the five tasks, every task once per round", () => {
   const o = AC.apiRunOrder(2);
   assert.equal(o.length, 10);

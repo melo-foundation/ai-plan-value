@@ -143,6 +143,10 @@ test("gemini: no telemetry file → tokens from --output-format json stats, flag
   const res = s.result("mj");
   assert.ok(codes(res).includes("tokens_per_task"));
   assert.ok(res.run.calls > 0);
+  assert.equal(res.cacheHealth.available, false);
+  assert.match(res.cacheHealth.reason, /^not available: /);
+  const m = JSON.parse(fs.readFileSync(path.join(s.scratch, "results", "runs", "mj", "manifest.json"), "utf8"));
+  assert.equal(m.cacheHealth.available, false);
 });
 
 test("gemini, --auto-meter through the installed CLI's core package (quota probe)", async () => {
@@ -156,6 +160,11 @@ test("gemini, --auto-meter through the installed CLI's core package (quota probe
   // the daily meter on the site's weekly basis is an upper bound: the only warning besides
   // concurrent_process (a fake harness from another test file running in parallel)
   assert.deepEqual(res.flags.filter((f) => f.severity !== "info" && f.code !== "concurrent_process").map((f) => f.code), ["window_converted"], JSON.stringify(res.flags));
+  // per-call telemetry: the run's cache health in the manifest and the result
+  const m = JSON.parse(fs.readFileSync(path.join(s.scratch, "results", "runs", "ma", "manifest.json"), "utf8"));
+  assert.equal(m.cacheHealth.available, true, JSON.stringify(m.cacheHealth));
+  assert.equal(res.cacheHealth.available, true);
+  assert.equal(res.cacheHealth.followUpCalls, m.cacheHealth.followUpCalls);
 });
 
 test("gemini, --auto-meter with no usable login falls back to manual; the error's token never reaches the result", async () => {

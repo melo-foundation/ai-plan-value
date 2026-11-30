@@ -358,6 +358,7 @@ It prints one line: `zero-cached calls billed as uncached`, `billed as cached` o
 | `plan_mismatch`, `plan_unknown`, `plan_ambiguous` | analyse again with the right `--plan` |
 | `credits` | rerun after the weekly reset |
 | `model_mismatch`, `effort_mismatch`, `effort_unrecorded` | send the result as is |
+| `cache_loss` | send the result as is |
 
 ## Options
 

@@ -178,9 +178,10 @@ export default {
     const sid = sessionIdFrom(stdout);
     const usage = [];
     let perCall = true;
-    for (const f of wireFiles(sid)) {
+    for (const [i, f] of wireFiles(sid).entries()) {
       const r = usageFromWire(fs.readFileSync(f, "utf8"), model);
-      usage.push(...r.usage);
+      // thread: one wire.jsonl per agent, each its own context (cache health groups turns by it)
+      usage.push(...r.usage.map((u) => ({ ...u, thread: i })));
       if (!r.perCall) perCall = false;
     }
     return { usage, tokenSource: usage.length ? (perCall ? "per-call" : "per-task") : "none" };

@@ -228,6 +228,7 @@ Failures for one tool: that tool's page.
 | `low_precision` | send the result as is; for a tighter result rerun with `--auto-meter`, or `--every 1` if you passed a larger `--every` |
 | `--target-pp is gone` | drop `--target-pp`; use `--max-pct` or `--precision` |
 | `model_mismatch` | send the result as is |
+| `cache_loss` | send the result as is |
 | `plan_mismatch` | rerun with the `--plan` the meter reports |
 | `on_demand` | turn off on-demand credits; rerun after the reset |
 

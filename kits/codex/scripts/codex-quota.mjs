@@ -47,7 +47,7 @@ import * as DT from "../../lib/detach.mjs";
 import { launcherSplit, launcherLine } from "../../lib/detach.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-const KIT_VERSION = "1.5.2";
+const KIT_VERSION = "1.5.3";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
 const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
@@ -992,6 +992,9 @@ async function cmdRun(a) {
   const own = all.filter((s) => RF.isUnder(s.cwd, workRoot));
   m.webSearch = { tool: "default", calls: own.reduce((n, s) => n + (s.webCalls || 0), 0), sessions: own.filter((s) => s.webCalls > 0).length };
   if (m.webSearch.calls) log(`web search used: ${m.webSearch.calls} calls in ${m.webSearch.sessions} sessions`);
+  // follow-up calls with no cached tokens (kits/lib/misses/health.mjs); analyse flags cache_loss
+  m.cacheHealth = RF.cacheHealthOfCalls(tl.events);
+  if (m.cacheHealth.followUpCalls) log(`follow-up calls ${m.cacheHealth.followUpCalls} · zero-cached ${m.cacheHealth.zeroCachedFollowUpCalls} · miss ÷ resent ${pct(m.cacheHealth.missPerResent)}`);
   saveManifest(runDir, m);
   // copy the run's rollouts
   const dest = path.join(runDir, "rollouts");
@@ -1591,6 +1594,7 @@ function printSummary(r) {
     }
   }
   if (r.fiveHourWindowsPerWeek) log(`5h windows per weekly pool ${f2(r.fiveHourWindowsPerWeek.est)}`);
+  if (r.cacheHealth?.followUpCalls) log(`follow-up calls ${r.cacheHealth.followUpCalls} · zero-cached ${r.cacheHealth.zeroCachedFollowUpCalls} · miss ÷ resent ${pct(r.cacheHealth.missPerResent)}`);
   for (const fl of r.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
 }
 

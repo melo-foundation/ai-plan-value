@@ -29,6 +29,8 @@ import { PLANS, DEFAULT_PLAN_ID, planById, planFee, plansForType } from "./plans
 import { CI_LABEL, lowPrecisionDetail, relHalfWidth } from "../../lib/stop.mjs";
 import { splitEpochs, RESET_TOLERANCE_S as LIB_RESET_TOLERANCE_S } from "../../lib/epochs.mjs";
 import { monthFactor } from "../../lib/windows.mjs";
+import { callOf, markTurns } from "../../lib/misses/core.mjs";
+import { cacheHealth, cacheLossFlag } from "../../lib/misses/health.mjs";
 
 export const RESULT_SCHEMA = "codex-quota.result/1";
 export const COMPARE_SCHEMA = "codex-quota.compare/1";
@@ -896,6 +898,21 @@ function roundDeep(o, d = 6) {
 }
 
 /**
+ * Cache health (kits/lib/misses/health.mjs) of call events (parseRolloutText, buildTimeline): one
+ * turn per session and turn id, calls in the events' order. OpenAI convention as in
+ * kits/lib/misses/sources/codex.mjs: input includes cached.
+ */
+export function cacheHealthOfCalls(events) {
+  const calls = events
+    .filter((e) => e.kind === "call" && e.turnId)
+    .map((e, ord) => {
+      const u = e.usage;
+      return callOf({ turnId: `${e.sessionId ?? e.file}|${e.turnId}`, inputTotal: u.input, uncached: u.cached > u.input ? u.input : u.input - u.cached, cachedRead: u.cached, cacheWrite: 0, output: u.output, reasoning: 0, ord });
+    });
+  return cacheHealth([{ calls: markTurns(calls) }]);
+}
+
+/**
  * analyse({ sessions, prices, manifest?, expected: { model, effort }, root?, fromMs?, toMs?, site? })
  *   sessions: parsed rollouts (parseRolloutFile). prices: { asOf, source, models: { id: {input, cachedInput, output} } }.
  *   site: { subsidy, source } for comparison (optional).
@@ -957,6 +974,10 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
   misses.turns = turnCalls.size;
   misses.turnsWithFollowUps = [...turnCalls.values()].filter((n) => n > 1).length;
   misses.definition = "within-turn miss = max(0, min(input, previous call's input in the same turn) − cached) on every call after a turn's first, at the uncached input price; share = miss $ ÷ API $";
+  // the run's own follow-up calls with no cached tokens (docs/CODEX-CACHE-MISSES.md)
+  const cacheHealthRec = cacheHealthOfCalls(calls);
+  const lossFlag = cacheLossFlag(cacheHealthRec);
+  if (lossFlag) flags.push(lossFlag);
 
   // model / effort mismatch
   const wrongModel = calls.filter((c) => c.model !== model);
@@ -1074,6 +1095,7 @@ export function analyse({ sessions, prices, manifest = null, expected = {}, root
     usdShare: usd.total > 0 ? { uncachedInput: usd.uncachedInput / usd.total, cachedInput: usd.cachedInput / usd.total, output: usd.output / usd.total } : null,
     cacheShare: { tokens: tokens.input > 0 ? tokens.cachedInput / tokens.input : null, usd: usd.total > 0 ? usd.cachedInput / usd.total : null },
     misses,
+    cacheHealth: cacheHealthRec,
     reasoningShareOfOutput: tokens.output > 0 ? tokens.reasoning / tokens.output : null,
     effort: byEffort,
     models: byModel,

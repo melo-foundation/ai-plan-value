@@ -29,7 +29,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, getAdapter } from "./adapters/index.mjs";
-import { acuTasks, analyse, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
+import { acuTasks, analyse, harnessCacheHealth, priceTasks, RUN_SCHEMA, secretHits } from "./lib/analyse.mjs";
 import { CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, manualEvery, capFor, capText, lowPrecisionReason, precisionText, ruleRecord, updateRule } from "../../lib/stop.mjs";
 import { stopCheck } from "../../lib/cycles.mjs";
 import { fitReadings } from "./lib/fit.mjs";
@@ -57,7 +57,7 @@ export function wantAuto(ad, a) {
 }
 
 const __filename = fileURLToPath(import.meta.url);
-export const KIT_VERSION = "1.1.0";
+export const KIT_VERSION = "1.2.0";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
 // HARNESS_QUOTA_SCRATCH (tests): runs, results and work dirs go under it.
 const SCRATCH = process.env.HARNESS_QUOTA_SCRATCH ? path.resolve(process.env.HARNESS_QUOTA_SCRATCH) : null;
@@ -513,6 +513,8 @@ async function cmdRun(a) {
     rec.usage = u.usage;
     rec.tokenSource = u.tokenSource;
     if (u.incomplete) rec.usageIncomplete = true;
+    // follow-up calls with no cached tokens so far (kits/lib/misses/health.mjs); analyse flags cache_loss
+    m.cacheHealth = harnessCacheHealth(m);
     tasksDone++;
     sinceReading++;
     saveManifest(runDir, m);
@@ -961,6 +963,8 @@ function printSummary(r) {
     log(`monthly API value $${f2(s.monthlyApiUsd.est)} (95% fit precision for this workload ${ci(s.monthlyApiUsd.ci95, f2)}) · subsidy ${f2(s.multiple.est)}× (95% fit precision for this workload ${ci(s.multiple.ci95, f2)})`);
     if (s.site) log(`site ${r.plan} ${r.siteModelId} ${f2(s.site.value)}× · measured ÷ site ${f4(s.site.ratio)}`);
   }
+  if (r.cacheHealth?.available) log(`follow-up calls ${r.cacheHealth.followUpCalls} · zero-cached ${r.cacheHealth.zeroCachedFollowUpCalls} · miss ÷ resent ${pct(r.cacheHealth.missPerResent)}`);
+  else if (r.cacheHealth) log(`cache health ${r.cacheHealth.reason}`);
   if (r.meter.note) log(r.meter.note);
   for (const fl of r.flags) log(`${fl.severity.padEnd(7)} ${fl.code}: ${fl.detail}`);
 }
