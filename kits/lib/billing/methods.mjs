@@ -93,10 +93,15 @@ function assign(rows, loggedModels) {
 /**
  * GET {base}/organization/usage/completions?start_time&end_time&bucket_width=1m&group_by=model
  * (Authorization: Bearer <admin key>): results[] { model, input_tokens (incl. cached and cache
- * writes), input_cached_tokens, input_uncached_tokens, input_cache_write_tokens (30 m and 12 h:
- * counted as write5m, the short-lifetime kind), output_tokens (incl. reasoning), num_model_requests }.
+ * writes), input_cached_tokens, input_uncached_tokens (excl. cache writes), input_cache_write_tokens
+ * (30 m and 12 h: counted as write5m, the short-lifetime kind; the split is in
+ * input_cache_write_30m_tokens and input_cache_write_12h_tokens), output_tokens (incl. reasoning),
+ * num_model_requests }; limit max 1440 at 1m.
  * GET {base}/organization/costs?bucket_width=1d&group_by=line_item: results[] { amount: { value,
- * currency }, line_item } for whole UTC days.
+ * currency (lowercase "usd") }, line_item } for whole UTC days.
+ * Fields checked on 2026-11-30 against
+ * https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions
+ * and …/usage/methods/costs.
  */
 export async function openaiUsage({ adminKey, base, startS, endS, models, fetchImpl = fetch }) {
   const h = { Authorization: `Bearer ${adminKey}`, "Content-Type": "application/json" };
@@ -159,6 +164,10 @@ export async function openaiUsage({ adminKey, base, startS, endS, models, fetchI
  * ephemeral_5m_input_tokens, ephemeral_1h_input_tokens }, output_tokens }.
  * GET {base}/v1/organizations/cost_report?bucket_width=1d&group_by[]=description: results[]
  * { amount (cents, decimal string), currency, cost_type, token_type, model } for whole UTC days.
+ * Fields checked on 2026-11-30 against
+ * https://platform.claude.com/docs/en/api/beta/organization/usage_report/retrieve_messages and
+ * https://platform.claude.com/docs/en/api/beta/organization/cost_report/retrieve (both "[Legacy]";
+ * the docs point new integrations to /v1/organizations/analytics/usage and /analytics/cost).
  */
 export async function anthropicUsage({ adminKey, base, startS, endS, models, fetchImpl = fetch }) {
   const h = { "x-api-key": adminKey, "anthropic-version": "2023-06-01" };

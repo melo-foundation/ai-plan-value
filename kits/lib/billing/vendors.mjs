@@ -21,7 +21,7 @@ import * as M from "./methods.mjs";
 const num = (v) => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 const bearer = (key) => ({ Authorization: `Bearer ${key}` });
 /** The vendor's models list (GET, free) relative to the API base: printed as the closest ids when a model is rejected. */
-const modelsAt = (p, headers = bearer) => ({ path: p, headers });
+const modelsAt = (p, headers = bearer, url = null) => ({ path: p, headers, ...(url ? { url } : {}) });
 
 export const VENDORS = {
   anthropic: {
@@ -39,7 +39,10 @@ export const VENDORS = {
     adminKeyUrl: "platform.claude.com/settings/admin-keys",
     adminWhat: "the Admin API usage report",
     adminHint: "admin keys need an organization account, not an individual or Team account",
-    models: modelsAt("/v1/models", (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" })),
+    // errors https://platform.claude.com/docs/en/api/errors · models https://platform.claude.com/docs/en/api/models/list (limit max 1000)
+    // usage https://platform.claude.com/docs/en/api/beta/organization/usage_report/retrieve_messages
+    // costs https://platform.claude.com/docs/en/api/beta/organization/cost_report/retrieve (both "[Legacy]", still supported)
+    models: modelsAt("/v1/models?limit=1000", (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" })),
     usage: { base: "https://api.anthropic.com", read: (o) => M.anthropicUsage(o) },
     waitMin: 15,
     delay: "usage report: typically within 5 minutes; cost report: whole UTC days",
@@ -64,6 +67,9 @@ export const VENDORS = {
     adminKeyUrl: "platform.openai.com/settings/organization/admin-keys",
     adminWhat: "the organization usage API",
     adminHint: "admin keys are for organization owners",
+    // errors https://developers.openai.com/api/docs/guides/error-codes · models https://developers.openai.com/api/reference/resources/models/methods/list
+    // usage https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions
+    // costs https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs
     models: modelsAt("/models"),
     usage: { base: "https://api.openai.com/v1", read: (o) => M.openaiUsage(o) },
     waitMin: 15,
@@ -81,6 +87,8 @@ export const VENDORS = {
     defaultModel: { api: "deepseek-v4-pro-0813" },
     keyEnv: "DEEPSEEK_API_KEY",
     base: { default: "https://api.deepseek.com" },
+    // errors https://api-docs.deepseek.com/quick_start/error_codes · models https://api-docs.deepseek.com/api/list-models
+    // balance https://api-docs.deepseek.com/api/get-user-balance
     models: modelsAt("/models"),
     method: "c",
     methods: ["c", "d"],
@@ -109,6 +117,8 @@ export const VENDORS = {
     defaultModel: { api: "kimi-k3" },
     keyEnv: "MOONSHOT_API_KEY",
     base: { default: "https://api.moonshot.ai/v1", cn: "https://api.moonshot.cn/v1" },
+    // errors https://platform.kimi.ai/docs/api/errors.md · models https://platform.kimi.ai/docs/api/list-models.md
+    // balance https://platform.kimi.ai/docs/api/balance.md
     models: modelsAt("/models"),
     method: "c",
     methods: ["c", "d"],
@@ -136,6 +146,8 @@ export const VENDORS = {
     defaultModel: { api: "step-5-preview" },
     keyEnv: "STEPFUN_API_KEY",
     base: { default: "https://api.stepfun.ai/v1", cn: "https://api.stepfun.com/v1" },
+    // errors https://platform.stepfun.ai/docs/en/api-reference/error-codes.md · models https://platform.stepfun.ai/docs/en/api-reference/models/list.md
+    // balance https://platform.stepfun.ai/docs/en/api-reference/accounts/get
     models: modelsAt("/models"),
     method: "c",
     methods: ["c", "d"],
@@ -163,6 +175,8 @@ export const VENDORS = {
     defaultModel: { api: "grok-4.7" },
     keyEnv: "XAI_API_KEY",
     base: { default: "https://api.x.ai/v1" },
+    // errors https://docs.x.ai/docs/key-information/debugging · models https://docs.x.ai/developers/rest-api-reference/inference/models
+    // cost https://docs.x.ai/developers/cost-tracking
     models: modelsAt("/models"),
     method: "b",
     methods: ["b", "d"],
@@ -183,7 +197,9 @@ export const VENDORS = {
     defaultModel: { gemini: "gemini-4-carbon" },
     keyEnv: "GEMINI_API_KEY",
     base: { default: "https://generativelanguage.googleapis.com/v1beta" },
-    models: modelsAt("/models", (key) => ({ "x-goog-api-key": key })),
+    // errors https://aistudio.google.com/docs/api-errors.md?generate-content=true · models https://aistudio.google.com/api-reference/models/list-models
+    // (pageSize default 50, max 1000; the page's example passes ?key=, the header keeps the key out of the URL)
+    models: modelsAt("/models?pageSize=1000", (key) => ({ "x-goog-api-key": key })),
     method: "d",
     methods: ["d"],
     waitMin: 0,
@@ -204,7 +220,9 @@ export const VENDORS = {
     // workspace hosts: https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1 (cn-beijing in China): --base-url
     base: { default: null },
     needsBaseUrl: "https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-    models: modelsAt("/models"),
+    // errors https://www.alibabacloud.com/help/en/model-studio/error-code · models https://www.alibabacloud.com/help/en/model-studio/list-models
+    // GET <host>/api/v1/models → output.models[].model (no /compatible-mode/v1/models documented)
+    models: modelsAt("/models", bearer, (b) => (/\/compatible-mode\/v1\/?$/.test(b) ? b.replace(/\/compatible-mode\/v1\/?$/, "/api/v1/models") : null)),
     method: "d",
     methods: ["d"],
     waitMin: 0,
@@ -222,6 +240,7 @@ export const VENDORS = {
     defaultModel: { api: "glm-5.3" },
     keyEnv: "ZAI_API_KEY",
     base: { default: "https://api.z.ai/api/paas/v4", cn: "https://open.bigmodel.cn/api/paas/v4" },
+    // errors https://docs.z.ai/api-reference/api-code, https://docs.bigmodel.cn/cn/faq/api-code; no models list documented
     method: "d",
     methods: ["d"],
     waitMin: 0,
@@ -239,6 +258,8 @@ export const VENDORS = {
     defaultModel: { api: "MiniMax-M3" },
     keyEnv: "MINIMAX_API_KEY",
     base: { default: "https://api.minimax.io/v1", cn: "https://api.minimaxi.com/v1" },
+    // errors https://platform.minimax.io/docs/api-reference/errorcode · models https://platform.minimax.io/docs/api-reference/models/openai/list-models.md
+    models: modelsAt("/models"),
     method: "d",
     methods: ["d"],
     waitMin: 0,
@@ -257,6 +278,9 @@ export const VENDORS = {
     keyEnv: "MIMO_API_KEY",
     base: { default: "https://api.xiaomimimo.com/v1" },
     authHeaders: (key) => ({ "api-key": key }),
+    // errors https://mimo.mi.com/static/docs/api/guidance/error-codes.md · models https://mimo.mi.com/static/docs/api/model/list-models-get.md
+    // (api-key or Authorization: Bearer); balance /v1/platform/balance https://mimo.mi.com/static/docs/api/asset/balance-get.md, unused: no sample response
+    models: modelsAt("/models", (key) => ({ "api-key": key })),
     method: "d",
     methods: ["d"],
     waitMin: 0,
@@ -274,6 +298,7 @@ export const VENDORS = {
     defaultModel: { api: "mistral-medium-3.5" },
     keyEnv: "MISTRAL_API_KEY",
     base: { default: "https://api.mistral.ai/v1" },
+    // errors https://docs.mistral.ai/resources/error-glossary · models https://docs.mistral.ai/api/endpoint/models
     models: modelsAt("/models"),
     method: "d",
     methods: ["d"],

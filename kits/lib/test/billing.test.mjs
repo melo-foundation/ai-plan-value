@@ -449,51 +449,124 @@ const closedPort = async () => {
   return port;
 };
 
-test("errors: each vendor's documented error shape maps to its kind", () => {
+test("errors: each vendor's documented error shape maps to its kind (docs checked 2026-11-30)", () => {
+  // status and body as the vendor's error page states them; where it states no body, the documented status and title
   const cases = [
-    ["openai", 404, { error: { message: "The model `gpt-x` does not exist or you do not have access to it.", type: "invalid_request_error", code: "model_not_found" } }, "model"],
-    ["openai", 401, { error: { message: "Incorrect API key provided: sk-abc***xyz.", type: "invalid_request_error", code: "invalid_api_key" } }, "auth"],
-    ["openai", 429, { error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", code: "insufficient_quota" } }, "credit"],
-    ["openai", 429, { error: { message: "Rate limit reached for gpt-x on requests per min (RPM).", type: "requests", code: "rate_limit_exceeded" } }, "rate"],
-    ["anthropic", 404, { type: "error", error: { type: "not_found_error", message: "model: claude-x" } }, "model"],
-    ["anthropic", 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, "auth"],
-    ["anthropic", 400, { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }, "credit"],
-    ["anthropic", 429, { type: "error", error: { type: "rate_limit_error", message: "Number of request tokens has exceeded your per-minute rate limit" } }, "rate"],
-    ["anthropic", 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, "server"],
-    ["deepseek", 400, { error: { message: "Model Not Exist", type: "invalid_request_error" } }, "model"],
-    ["deepseek", 402, { error: { message: "Insufficient Balance", type: "unknown_error" } }, "credit"],
-    ["deepseek", 401, { error: { message: "Authentication Fails, Your api key: ****cdef is invalid", type: "authentication_error" } }, "auth"],
-    ["moonshot", 404, { error: { message: "Not found the model kimi-x or Permission denied", type: "resource_not_found_error" } }, "model"],
-    ["moonshot", 429, { error: { message: "Your account is suspended, please check your plan and billing details", type: "exceeded_current_quota_error" } }, "credit"],
-    ["moonshot", 401, { error: { message: "Invalid Authentication", type: "invalid_authentication_error" } }, "auth"],
-    ["stepfun", 404, { error: { message: "model not found", type: "invalid_request_error" } }, "model"],
-    ["stepfun", 402, { error: { message: "insufficient balance", type: "invalid_request_error" } }, "credit"],
-    ["xai", 400, { code: "Client specified an invalid argument", error: "Incorrect API key provided: xa***cd. You can obtain an API key from https://console.x.ai." }, "auth"],
-    ["xai", 404, { code: "Some requested entity was not found", error: "The model grok-x does not exist or your team does not have access to it." }, "model"],
-    ["xai", 403, { code: "The caller does not have permission", error: "Your newly created team doesn't have any credits yet." }, "credit"],
-    ["gemini", 404, { error: { code: 404, message: "models/gemini-x is not found for API version v1beta, or is not supported for generateContent.", status: "NOT_FOUND" } }, "model"],
-    ["gemini", 400, { error: { code: 400, message: "* GenerateContentRequest.model: unexpected model name format", status: "INVALID_ARGUMENT" } }, "model"],
-    ["gemini", 400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } }, "auth"],
+    // https://developers.openai.com/api/docs/guides/error-codes
+    ["openai", 401, { error: { message: "Incorrect API key provided", type: "invalid_request_error", code: null, param: null } }, "auth"],
+    ["openai", 429, { error: { message: "Your organization has no prepaid credits remaining.", type: "insufficient_quota", code: "credit_balance_exhausted", param: null } }, "credit"],
+    ["openai", 429, { error: { message: "Project spend limit exceeded", type: "insufficient_quota", code: "project_spend_limit_exceeded", param: null } }, "credit"],
+    ["openai", 429, { error: { message: "You are sending requests too quickly.", type: "rate_limit_error", code: "slow_down", param: null } }, "rate"],
+    // https://platform.claude.com/docs/en/api/errors
+    ["anthropic", 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" }, request_id: "req_1" }, "auth"],
+    ["anthropic", 402, { type: "error", error: { type: "billing_error", message: "There's an issue with your billing or payment information." }, request_id: "req_1" }, "credit"],
+    ["anthropic", 429, { type: "error", error: { type: "rate_limit_error", message: "You have reached your API usage limits", details: { error_code: "enforced_spend_limit_reached" } }, request_id: "req_1" }, "credit"],
+    ["anthropic", 429, { type: "error", error: { type: "rate_limit_error", message: "Number of request tokens has exceeded your per-minute rate limit" }, request_id: "req_1" }, "rate"],
+    ["anthropic", 403, { type: "error", error: { type: "permission_error", message: "Your API key does not have permission to use the specified resource." }, request_id: "req_1" }, "auth"],
+    ["anthropic", 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" }, "server"],
+    // https://api-docs.deepseek.com/quick_start/error_codes (no body documented)
+    ["deepseek", 402, { error: { message: "Insufficient Balance" } }, "credit"],
+    ["deepseek", 401, { error: { message: "Authentication Fails" } }, "auth"],
+    ["deepseek", 429, { error: { message: "Rate Limit Reached" } }, "rate"],
+    ["deepseek", 422, { error: { message: "Invalid Parameters" } }, "http"],
+    // https://platform.kimi.ai/docs/api/errors.md
+    ["moonshot", 404, { error: { type: "resource_not_found_error", message: "Model not found, or this account does not have permission to access the model" } }, "model"],
+    ["moonshot", 429, { error: { type: "exceeded_current_quota_error", message: "Account balance is insufficient or the account has been disabled" } }, "credit"],
+    ["moonshot", 429, { error: { type: "rate_limit_reached_error", message: "rate limit reached" } }, "rate"],
+    ["moonshot", 401, { error: { type: "invalid_authentication_error", message: "Invalid Authentication" } }, "auth"],
+    ["moonshot", 401, { error: { type: "incorrect_api_key_error", message: "Incorrect API key provided" } }, "auth"],
+    // https://platform.stepfun.ai/docs/en/api-reference/error-codes.md (no body documented)
+    ["stepfun", 402, { error: { message: "Insufficient balance" } }, "credit"],
+    ["stepfun", 401, { error: { message: "Invalid authentication" } }, "auth"],
+    ["stepfun", 404, { error: { message: "path not found for this model endpoint" } }, "http"],
+    // https://docs.x.ai/docs/key-information/debugging (no body documented)
+    ["xai", 404, { error: "A model specified in a POST request body was not found" }, "model"],
+    ["xai", 401, { error: "an invalid authorization token was provided" }, "auth"],
+    ["xai", 403, { error: "Your API key or team doesn't have permission to perform the action" }, "auth"],
+    // https://aistudio.google.com/docs/api-errors.md?generate-content=true
+    ["gemini", 400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID", domain: "googleapis.com" }] } }, "auth"],
+    ["gemini", 402, { error: { code: 402, message: "Your Prepay credit balance is depleted.", status: "RESOURCE_EXHAUSTED" } }, "credit"],
+    ["gemini", 400, { error: { code: 400, message: "Gemini API free tier is not available in your country. Please enable billing on your project in Google AI Studio.", status: "FAILED_PRECONDITION" } }, "credit"],
     ["gemini", 429, { error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } }, "rate"],
-    ["qwen", 404, { error: { code: "model_not_found", message: "The model `qwen-x` does not exist or you do not have access to it." } }, "model"],
-    ["qwen", 400, { error: { code: "Arrearage", message: "Access denied, please make sure your account is in good standing." } }, "credit"],
-    ["qwen", 401, { error: { code: "invalid_api_key", message: "Incorrect API key provided." } }, "auth"],
-    ["glm", 400, { error: { code: "1211", message: "模型不存在，请检查模型代码。" } }, "model"],
-    ["glm", 429, { error: { code: "1113", message: "您的账户已欠费，请充值后重试。" } }, "credit"],
-    ["glm", 401, { error: { code: "1002", message: "Authorization Token非法，请确认Authorization Token正确传递。" } }, "auth"],
-    ["glm", 429, { error: { code: "1302", message: "您当前使用该API的并发数过高" } }, "rate"],
+    // https://www.alibabacloud.com/help/en/model-studio/error-code
+    ["qwen", 404, { error: { code: "model_not_found", message: "The model xxx does not exist or you do not have access to it.", type: "invalid_request_error", param: null } }, "model"],
+    ["qwen", 400, { error: { code: "InvalidParameter", message: "Model not exist.", type: "invalid_request_error", param: null } }, "model"],
+    ["qwen", 400, { error: { code: "Arrearage", message: "Access denied, please make sure your account is in good standing.", type: "invalid_request_error", param: null } }, "credit"],
+    ["qwen", 401, { error: { message: "Incorrect API key provided. ", type: "invalid_request_error", param: null, code: "invalid_api_key" } }, "auth"],
+    ["qwen", 429, { error: { code: "Throttling.RateQuota", message: "Requests rate limit exceeded, please try again later.", type: "invalid_request_error", param: null } }, "rate"],
+    // https://docs.z.ai/api-reference/api-code
+    ["glm", 400, { error: { code: "1211", message: "Unknown Model, please check the model code." } }, "model"],
+    ["glm", 429, { error: { code: "1113", message: "Insufficient balance or no resource package. Please recharge." } }, "credit"],
+    ["glm", 401, { error: { code: "1001", message: "Authentication parameter not received in Header, unable to authenticate" } }, "auth"],
+    ["glm", 429, { error: { code: 1302, message: "Rate limit reached for requests" } }, "rate"],
+    ["glm", 429, { error: { code: "1305", message: "The service may be temporarily overloaded, please try again later" } }, "rate"],
+    // https://platform.minimax.io/docs/api-reference/errorcode (HTTP status not documented)
     ["minimax", 200, { base_resp: { status_code: 1008, status_msg: "insufficient balance" } }, "credit"],
-    ["minimax", 200, { base_resp: { status_code: 1004, status_msg: "login fail: Please carry the API secret key" } }, "auth"],
-    ["mimo", 404, { error: { message: "model mimo-x does not exist" } }, "model"],
-    ["mistral", 400, { object: "error", message: "Invalid model: mistral-x", type: "invalid_model", code: "1500" }, "model"],
-    ["mistral", 401, { message: "Unauthorized", request_id: "r" }, "auth"],
+    ["minimax", 200, { base_resp: { status_code: 1004, status_msg: "not authorized" } }, "auth"],
+    ["minimax", 200, { base_resp: { status_code: 2049, status_msg: "invalid API Key" } }, "auth"],
+    ["minimax", 200, { base_resp: { status_code: 2022, status_msg: "model is not exist" } }, "model"],
+    ["minimax", 200, { base_resp: { status_code: 1002, status_msg: "rate limit" } }, "rate"],
+    // https://mimo.mi.com/static/docs/api/guidance/error-codes.md (no body documented)
+    ["mimo", 401, { error: { message: "Authentication Fails" } }, "auth"],
+    ["mimo", 402, { error: { message: "Insufficient Balance" } }, "credit"],
+    ["mimo", 404, { error: { message: "This model does not support image input" } }, "http"],
+    // https://docs.mistral.ai/resources/error-glossary
+    ["mistral", 400, { object: "error", message: "Invalid model: mistral-x", type: "invalid_model", param: null, code: "1500", raw_status_code: 400 }, "model"],
+    ["mistral", 401, { detail: "Invalid API Key" }, "auth"],
+    ["mistral", 402, { object: "error", message: "Out of credits. Top up your balance to restore access.", type: "billing_wallet_depleted", param: null, code: "2308", raw_status_code: 402 }, "credit"],
+    ["mistral", 429, { object: "error", message: "Rate limit exceeded", type: "rate_limited", param: null, code: "1300", raw_status_code: 429 }, "rate"],
     ["mistral", 502, null, "server"],
     ["openai", 400, { error: { message: "Unrecognized request argument supplied: max_completion_tokens" } }, "http"],
   ];
   for (const [vendor, status, json, want] of cases) assert.equal(E.classify(vendor, { status, json }).kind, want, `${vendor} ${status} ${JSON.stringify(json)}`);
   assert.deepEqual(E.classify("deepseek", { status: null, error: "ECONNREFUSED" }), { kind: "network", status: null, code: "ECONNREFUSED" });
-  assert.equal(E.classify("gemini", { status: 404, json: cases[20][2] }).code, "NOT_FOUND", "a numeric code equal to the status gives way to the named status");
+  const g404 = { error: { code: 404, message: "models/gemini-x is not found for API version v1beta", status: "NOT_FOUND" } };
+  assert.equal(E.classify("gemini", { status: 404, json: g404 }).code, "NOT_FOUND", "a numeric code equal to the status gives way to the named status");
+  assert.equal(E.classify("anthropic", { status: 429, json: cases[6][2] }).code, "rate_limit_error");
   assert.equal(E.safeCode("sk-abc def"), null);
+});
+
+test("errors: the broad fallback where the docs state no shape: the status plus a model, key or credit keyword", () => {
+  const cases = [
+    // unknown model: not documented for OpenAI, Anthropic, DeepSeek, Gemini, StepFun, MiMo
+    ["openai", 404, { error: { message: "The model `gpt-x` does not exist or you do not have access to it.", type: "invalid_request_error", code: "model_not_found" } }, "model"],
+    ["anthropic", 404, { type: "error", error: { type: "not_found_error", message: "model: claude-x" } }, "model"],
+    ["deepseek", 400, { error: { message: "Model Not Exist", type: "invalid_request_error" } }, "model"],
+    ["gemini", 404, { error: { code: 404, message: "models/gemini-x is not found for API version v1beta, or is not supported for generateContent.", status: "NOT_FOUND" } }, "model"],
+    ["gemini", 400, { error: { code: 400, message: "* GenerateContentRequest.model: unexpected model name format", status: "INVALID_ARGUMENT" } }, "model"],
+    ["stepfun", 400, { error: { message: "model step-x not found" } }, "model"],
+    ["stepfun", 400, { error: { message: "Request parameters are invalid." } }, "http"],
+    ["mimo", 400, { error: { message: "model mimo-x does not exist" } }, "model"],
+    ["xai", 400, { code: "Client specified an invalid argument", error: "Incorrect API key provided: xa***cd." }, "auth"],
+    ["xai", 403, { error: "Your newly created team doesn't have any credits yet." }, "credit"],
+    ["anthropic", 400, { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }, "credit"],
+    ["openai", 429, { error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", code: "insufficient_quota" } }, "credit"],
+    ["glm", 401, { error: { code: "1002", message: "Authorization Token非法" } }, "auth"],
+    ["minimax", 401, { error: { message: "invalid api key" } }, "auth"],
+    ["mistral", 401, { message: "Unauthorized", request_id: "r" }, "auth"],
+  ];
+  for (const [vendor, status, json, want] of cases) assert.equal(E.classify(vendor, { status, json }).kind, want, `${vendor} ${status} ${JSON.stringify(json)}`);
+});
+
+test("models lists: OpenAI data[].id, Gemini models[].name, DashScope /api/v1/models output.models[].model; Qwen without a compatible-mode base lists none", async () => {
+  const seen = [];
+  const fake = (body) => async (url, opts) => {
+    seen.push({ url, headers: opts.headers });
+    return { ok: true, json: async () => body };
+  };
+  assert.deepEqual(await E.listModels(VENDORS.mimo, { baseUrl: "https://api.xiaomimimo.com/v1", key: "k", fetchImpl: fake({ object: "list", data: [{ id: "mimo-a", object: "model" }] }) }), ["mimo-a"]);
+  assert.equal(seen.at(-1).url, "https://api.xiaomimimo.com/v1/models");
+  assert.deepEqual(seen.at(-1).headers, { "api-key": "k" });
+  assert.deepEqual(await E.listModels(VENDORS.gemini, { baseUrl: "https://generativelanguage.googleapis.com/v1beta", key: "k", fetchImpl: fake({ models: [{ name: "models/gemini-a" }], nextPageToken: "t" }) }), ["gemini-a"]);
+  assert.equal(seen.at(-1).url, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000");
+  const q = await E.listModels(VENDORS.qwen, { baseUrl: "https://ws.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", key: "k", fetchImpl: fake({ code: null, success: true, output: { total: 1, page_no: 1, page_size: 20, models: [{ model: "qwen4-max", name: "Qwen4-Max" }] } }) });
+  assert.deepEqual(q, ["qwen4-max"]);
+  assert.equal(seen.at(-1).url, "https://ws.ap-southeast-1.maas.aliyuncs.com/api/v1/models");
+  const n = seen.length;
+  assert.equal(await E.listModels(VENDORS.qwen, { baseUrl: "https://example.com/v1", key: "k", fetchImpl: fake({}) }), null);
+  assert.equal(seen.length, n);
+  assert.deepEqual(await E.listModels(VENDORS.minimax, { baseUrl: "https://api.minimax.io/v1", key: "k", fetchImpl: fake({ object: "list", data: [{ id: "MiniMax-M3" }] }) }), ["MiniMax-M3"]);
+  assert.equal(VENDORS.glm.models, undefined, "Z.ai documents no models list");
 });
 
 test("errors: tool output (Claude Code, Gemini CLI) → the vendor's error; closest model ids", () => {
