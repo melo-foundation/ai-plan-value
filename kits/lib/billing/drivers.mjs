@@ -61,9 +61,12 @@ export function callFromBody(style, body, { model, turnId, ord, responseCost = n
   } else {
     const prompt = n(u.prompt_tokens);
     const cached = Math.min(prompt, n(u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? u.cached_tokens));
+    // OpenAI prompt_tokens_details.cache_write_tokens: Chat Completions writes are 30 m only (ttl "30m";
+    // https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+    const write = Math.min(prompt - cached, n(u.prompt_tokens_details?.cache_write_tokens));
     const completion = n(u.completion_tokens);
     const reasoning = Math.min(completion, n(u.completion_tokens_details?.reasoning_tokens ?? u.reasoning_tokens));
-    c = { uncached: prompt - cached, cachedRead: cached, cacheWrite: 0, write1h: 0, output: completion - reasoning, reasoning };
+    c = { uncached: prompt - cached - write, cachedRead: cached, cacheWrite: write, write1h: 0, output: completion - reasoning, reasoning };
   }
   const call = callOf({ tool: "api", provider: null, model: body.model || model, turnId, ts: Date.now(), ord, ...c });
   call.model = model; // the requested id: the price key (responses may name a dated snapshot)

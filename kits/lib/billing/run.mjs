@@ -254,7 +254,7 @@ function buildReport(ctx, batch, billed, extra) {
     batch: { tokens: batch.tokens, usd: batch.usd, byModel: Object.fromEntries(Object.entries(batch.byModel).map(([m, b]) => [m, { calls: b.calls, tokens: b.tokens, usd: b.usd }])), unpriced: batch.unpriced },
     prices: { source: ctx.priceSource, asOf: ctx.priceAsOf, byModel: priceInfo(batch), priceUrl: ctx.v.priceUrl },
     before: ctx.before ? { amount: ctx.before.amount, currency: ctx.before.currency, precision: ctx.before.precision } : null,
-    billed: billed ? { basis: billed.basis ?? null, totalUsd: billed.totalUsd ?? null, roundingUsd: billed.roundingUsd ?? null, requests: billed.requests ?? null, currency: billed.currency ?? null, fx: billed.fx ?? null, dayCosts: billed.dayCosts ?? null, pending: !!billed.pending, error: billed.error ?? null } : null,
+    billed: billed ? { basis: billed.basis ?? null, totalUsd: billed.totalUsd ?? null, roundingUsd: billed.roundingUsd ?? null, requests: billed.requests ?? null, currency: billed.currency ?? null, fx: billed.fx ?? null, dayCosts: billed.dayCosts ?? null, source: billed.source ?? null, pending: !!billed.pending, error: billed.error ?? null } : null,
     unloggedBilledModels: ctx.unlogged ? Object.keys(ctx.unlogged).sort() : [],
     unloggedBilledTokens: ctx.unlogged || {},
     toolUsd: ctx.toolUsd ?? null,
@@ -359,7 +359,13 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
   const provider = v.pricingProvider ?? null;
   const priceAs = typeof a["price-as"] === "string" ? a["price-as"] : null;
   ctx.priceAs = priceAs;
-  const priceOf = (c) => overrides.get(c.model) || sitePrice({ ...c, model: priceAs && c.model === ctx.model ? priceAs : c.model, provider: c.provider ?? provider });
+  // the vendor's own cache-write rates (OpenAI 30 m / 12 h) over the site's; --price is taken as given
+  const priceOf = (c) => {
+    if (overrides.has(c.model)) return overrides.get(c.model);
+    const m = priceAs && c.model === ctx.model ? priceAs : c.model;
+    const p = sitePrice({ ...c, model: m, provider: c.provider ?? provider });
+    return p && v.writePrices ? v.writePrices(m, p) : p;
+  };
   const mainPrice = priceOf({ model: ctx.model });
   if (!mainPrice) fail(`no list price on the site for ${ctx.model}: pass --price-as <site model id> or --price ${ctx.model}=<input>,<cached>,<output>`);
   if (priceAs) ctx.priceSource += `; ${ctx.model} at ${priceAs}`;
@@ -378,9 +384,19 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
     try {
       ctx.before = { ...(await M.readBalance(v.balance, { key: ctx.key, url: ctx.balanceUrl, region: ctx.region })), precision: v.balance.precision };
     } catch (err) {
-      await stopOn(ctx, endpointKind(ctx, err), { what: "the balance endpoint", stage: "before", host: hostOf(ctx.balanceUrl) });
+      const c = endpointKind(ctx, err);
+      // a balance without the field (MiMo documents no sample response): a finding, then console readings
+      if (c.kind === "shape" && v.balance.fallback === "d" && v.methods.includes("d")) {
+        const msg = ctx.redact(E.messageOf(c, { v, keyEnv: ctx.keyEnv, model: ctx.model, what: "the balance endpoint" }));
+        log(`error: ${msg}`);
+        const { url } = C.failureIssueUrl(failureReport(ctx, c, msg, "before", 0));
+        for (const l of S.endingLines({ vendor: v.id, name: v.name, tool: ctx.tool, url, finding: true })) log(l);
+        log(`\n${v.name}: --method d`);
+        ctx.method = "d";
+      } else await stopOn(ctx, c, { what: "the balance endpoint", stage: "before", host: hostOf(ctx.balanceUrl) });
     }
-  } else if (ctx.method === "d") {
+  }
+  if (ctx.method === "d") {
     const t = await ask(`Open ${v.console} and type the ${v.manual.what} shown now (e.g. 12.34):`, log);
     const r = M.parseReading(t, v.manual.currency);
     if (!r) fail("type the reading as a number, e.g. 12.34");

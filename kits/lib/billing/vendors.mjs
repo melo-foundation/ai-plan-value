@@ -40,12 +40,12 @@ export const VENDORS = {
     adminWhat: "the Admin API usage report",
     adminHint: "admin keys need an organization account, not an individual or Team account",
     // errors https://platform.claude.com/docs/en/api/errors · models https://platform.claude.com/docs/en/api/models/list (limit max 1000)
-    // usage https://platform.claude.com/docs/en/api/beta/organization/usage_report/retrieve_messages
-    // costs https://platform.claude.com/docs/en/api/beta/organization/cost_report/retrieve (both "[Legacy]", still supported)
+    // usage and cost https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api (beta), with the
+    // legacy https://platform.claude.com/docs/en/manage-claude/usage-cost-api as fallback (methods.mjs anthropicUsage)
     models: modelsAt("/v1/models?limit=1000", (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" })),
     usage: { base: "https://api.anthropic.com", read: (o) => M.anthropicUsage(o) },
     waitMin: 15,
-    delay: "usage report: typically within 5 minutes; cost report: whole UTC days",
+    delay: "analytics: typically within 4 hours, up to 24 hours; legacy usage report: typically within 5 minutes; costs: whole UTC days",
     console: "https://platform.claude.com/cost",
     manual: { what: "spend", currency: "USD" },
     priceUrl: "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -70,6 +70,13 @@ export const VENDORS = {
     // errors https://developers.openai.com/api/docs/guides/error-codes · models https://developers.openai.com/api/reference/resources/models/methods/list
     // usage https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions
     // costs https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs
+    // cache writes https://developers.openai.com/api/docs/guides/prompt-caching: GPT-5.6 and later 1.25× input (30 m) and
+    // 2.5× (12 h); earlier models no write charge (the input rate)
+    writePrices: (model, p) => {
+      const m = String(model).match(/^gpt-(\d+)(?:\.(\d+))?/i);
+      const v = m ? Number(m[1]) + Number(m[2] || 0) / 10 : 0;
+      return v >= 5.6 ? { ...p, write5m: 1.25 * p.input, write1h: 2.5 * p.input } : { ...p, write5m: p.input, write1h: p.input };
+    },
     models: modelsAt("/models"),
     usage: { base: "https://api.openai.com/v1", read: (o) => M.openaiUsage(o) },
     waitMin: 15,
@@ -279,11 +286,29 @@ export const VENDORS = {
     base: { default: "https://api.xiaomimimo.com/v1" },
     authHeaders: (key) => ({ "api-key": key }),
     // errors https://mimo.mi.com/static/docs/api/guidance/error-codes.md · models https://mimo.mi.com/static/docs/api/model/list-models-get.md
-    // (api-key or Authorization: Bearer); balance /v1/platform/balance https://mimo.mi.com/static/docs/api/asset/balance-get.md, unused: no sample response
+    // (api-key or Authorization: Bearer)
     models: modelsAt("/models", (key) => ({ "api-key": key })),
-    method: "d",
-    methods: ["d"],
-    waitMin: 0,
+    method: "c",
+    methods: ["c", "d"],
+    balance: {
+      // GET https://api.xiaomimimo.com/v1/platform/balance (https://mimo.mi.com/static/docs/api/asset/balance-get.md, an sk- key):
+      // { object: "balance", is_available, balance_infos: [{ currency, cash_balance, gift_balance, frozen_balance,
+      // credit_limit, credit_available, total_available }] }, amounts strings with 2 decimals. The page gives no sample
+      // response: parse defensively, and fall back to console readings (d) when total_available is missing.
+      url: "https://api.xiaomimimo.com/v1/platform/balance",
+      headers: (key) => ({ "api-key": key }),
+      parse: (j) => {
+        const infos = Array.isArray(j?.balance_infos) ? j.balance_infos : [];
+        const b = infos.find((x) => x && num(x.total_available) != null);
+        if (!b) return null;
+        const cur = typeof b.currency === "string" && /^(usd|cny|rmb)$/i.test(b.currency) ? (/^usd$/i.test(b.currency) ? "USD" : "CNY") : null;
+        return { amount: num(b.total_available), ...(cur ? { currency: cur } : {}) };
+      },
+      currency: { default: "USD" },
+      precision: 0.01,
+      fallback: "d",
+    },
+    waitMin: 10,
     delay: "\"billing may be delayed\" (the balance can go negative)",
     console: "https://platform.xiaomimimo.com/#/console/balance",
     manual: { what: "balance", currency: "USD" },

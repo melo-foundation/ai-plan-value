@@ -35,7 +35,7 @@ function run(args, { env = {}, input = null, home = null } = {}) {
   const scratch = tmpdir("bc-scratch");
   const fakeHome = home || tmpdir("bc-home");
   const full = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, BILLING_CHECK_SCRATCH: scratch, BILLING_CHECK_FAST: "1", ...env };
-  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY", "OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "STEPFUN_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "DASHSCOPE_API_KEY"]) if (!(k in env)) delete full[k];
+  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY", "OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "STEPFUN_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "DASHSCOPE_API_KEY", "MIMO_API_KEY"]) if (!(k in env)) delete full[k];
   return new Promise((resolve) => {
     const child = ownChild(spawn(process.execPath, [SCRIPT, ...args], { env: full }));
     let out = "";
@@ -842,5 +842,151 @@ test("endings: untested vendor ends with the link and the not-run-before line; t
     assert.equal(S.endingLines({ vendor: "xai", name: "xAI", tool: "api", url: "u", finding: true }).at(-1), S.NOT_RUN_BEFORE("xAI"), "the repo's kits/status.json lists xai untested");
   } finally {
     await v.close();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// MiMo balance (c), Anthropic analytics with the legacy fallback, OpenAI 30 m / 12 h cache writes
+// ---------------------------------------------------------------------------------------------
+
+test("(c) MiMo balance: total_available with the api-key header; the balance drop is the billed $", async () => {
+  assert.equal(VENDORS.mimo.method, "c");
+  assert.deepEqual(VENDORS.mimo.balance.parse({ object: "balance", is_available: true, balance_infos: [{ currency: "USD", cash_balance: "9.00", gift_balance: "1.00", frozen_balance: "0.00", credit_limit: "0.00", credit_available: "0.00", total_available: "10.00" }] }), { amount: 10, currency: "USD" });
+  assert.deepEqual(VENDORS.mimo.balance.parse({ balance_infos: [{ currency: "CNY", total_available: "72.50" }] }), { amount: 72.5, currency: "CNY" });
+  for (const j of [null, {}, { balance_infos: [] }, { balance_infos: [{ cash_balance: "1.00" }] }, { balance_infos: [{ total_available: "n/a" }] }, { balance_infos: "x" }]) assert.equal(VENDORS.mimo.balance.parse(j), null, JSON.stringify(j));
+  // the batch is cents on MiMo: the verdict is below the balance's 2-decimal precision, the drop is still read
+  for (const f of [1, 1.5]) {
+    const v = await startVendor({ flavor: "mimo", factor: { uncached: f, cacheRead: f, out: f } });
+    try {
+      const r = await run(["--vendor", "mimo", "--wait", "1", "--max-usd", "2", "--target-usd", "0.4"], { env: { MIMO_API_KEY: KEY, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+      assert.equal(r.code, 0, r.err);
+      assert.equal(r.report.method, "c");
+      assert.deepEqual([r.report.before.amount, r.report.before.currency], [10, "USD"]);
+      assert.ok(Math.abs(r.report.billed.totalUsd - f * r.report.loggedUsd) <= 0.02, `${f}: ${r.report.billed.totalUsd} vs ${r.report.loggedUsd}`);
+      assert.ok(v.state.balanceAuth.length >= 2 && v.state.balanceAuth.every((x) => x === "api-key"));
+      noSecrets(r, r.out, r.err);
+    } finally {
+      await v.close();
+    }
+  }
+});
+
+test("(c) MiMo balance without total_available: a finding with its link, then console readings (d)", async () => {
+  const v = await startVendor({ flavor: "mimo", balanceBody: { object: "balance", is_available: true, balance_infos: [{ currency: "USD", cash_balance: "10.00" }] } });
+  try {
+    const r = await run(["--vendor", "mimo", "--tasks", "2"], { input: "10.00\nlater\n", env: { MIMO_API_KEY: KEY, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^error: Xiaomi MiMo answered the balance endpoint without the fields the check reads: send the report$/m);
+    const rep = failLink(r, "mimo", /balance endpoint/);
+    assert.deepEqual([rep.failure, rep.stage, rep.method, rep.calls], ["shape", "before", "c", 0]);
+    assert.match(r.out, /^Xiaomi MiMo: --method d$/m);
+    assert.equal(r.report.method, "d");
+    assert.equal(r.report.verdicts.total.reason, "pending");
+    assert.ok(v.state.chatRequests > 0);
+    noSecrets(r, r.out, r.err);
+  } finally {
+    await v.close();
+  }
+});
+
+test("(a) Anthropic: the analytics endpoints with the beta header; legacy reports on a 404 or when analytics has not refreshed past the window", async () => {
+  for (const [api, stale, want, reads] of [["both", false, "analytics", /analytics\/(usage|cost)/], ["legacy", false, "legacy", /usage_report|cost_report/], ["both", true, "legacy", /usage_report|cost_report/]]) {
+    const v = await startVendor({ flavor: "anthropic", anthropicApi: api, analyticsStale: stale });
+    try {
+      const r = await run(["--vendor", "anthropic", "--tool", "api", "--tasks", "2", "--wait", "1"], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+      assert.equal(r.code, 0, r.err);
+      assert.equal(r.report.billed.source, want, `${api} stale ${stale}`);
+      assert.equal(r.report.billed.basis, "usd", "the day's costs hold the batch only");
+      assert.equal(r.report.verdicts.total.verdict, "matches");
+      for (const k of ["uncached", "cacheRead", "write5m", "write1h", "out"]) assert.equal(r.report.verdicts.kinds[k].verdict, "matches", `${want} ${k}`);
+      // the last reading: the window's usage, the day's costs, the day's usage
+      const last = v.state.adminPaths.slice(-3);
+      assert.ok(last.every((p) => reads.test(p)), `${want}: ${last.join(" ")}`);
+      noSecrets(r, r.out, r.err);
+    } finally {
+      await v.close();
+    }
+  }
+  // analytics only (the legacy reports gone) and not yet refreshed: pending, then --collect reads it
+  const v = await startVendor({ flavor: "anthropic", anthropicApi: "analytics", holdUsage: true });
+  try {
+    const r = await run(["--vendor", "anthropic", "--tool", "api", "--tasks", "2", "--wait", "0"], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.report.verdicts.total.reason, "pending");
+    v.state.holdUsage = false;
+    const c = await run(["--collect", r.file], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_BILLING_BASE: v.url } });
+    assert.equal(c.code, 0, c.err);
+    const again = JSON.parse(fs.readFileSync(r.file, "utf8"));
+    assert.equal(again.billed.source, "analytics");
+    assert.equal(again.verdicts.total.verdict, "matches");
+  } finally {
+    await v.close();
+  }
+});
+
+test("(a) Anthropic analytics rows: group.model and usage.*, cost.amount in cents by group.token_type", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const fresh = new Date((now + 60) * 1000).toISOString();
+  const body = (p) =>
+    p.endsWith("/analytics/cost")
+      ? { data: [{ group: { cost_type: "tokens", token_type: "cache_creation.ephemeral_1h_input_tokens" }, cost: { currency: "USD", amount: "250.000000", list_amount: "250.000000", requests: null } }, { group: { cost_type: "web_search", token_type: null }, cost: { currency: "USD", amount: "100.000000" } }], has_more: false, next_page: null, data_refreshed_at: fresh }
+      : { data: [{ group: { model: "claude-x" }, usage: { uncached_input_tokens: 7, cache_read_input_tokens: 3, cache_creation: { ephemeral_5m_input_tokens: 2, ephemeral_1h_input_tokens: 1 }, output_tokens: 5, total_tokens: 18, requests: 1 } }], has_more: false, next_page: null, data_refreshed_at: fresh };
+  const seen = [];
+  const fetchImpl = async (url, opts) => {
+    seen.push({ url: new URL(url), beta: opts.headers["anthropic-beta"] });
+    return { ok: true, status: 200, json: async () => body(new URL(url).pathname) };
+  };
+  const u = await M.anthropicUsage({ adminKey: "a", base: "https://x.test", startS: now - 300, endS: now, models: ["claude-x"], fetchImpl });
+  assert.equal(u.source, "analytics");
+  assert.deepEqual(u.byModel["claude-x"], { uncached: 7, cacheRead: 3, write5m: 2, write1h: 1, out: 5 });
+  assert.deepEqual(u.dayCosts.kinds, { write1h: 2.5 });
+  assert.equal(u.dayCosts.totalUsd, 3.5);
+  assert.ok(seen.every((s) => s.beta === "analytics-usage-cost-2026-08-24"));
+  const first = seen[0].url;
+  assert.equal(first.pathname, "/v1/organizations/analytics/usage");
+  assert.deepEqual([first.searchParams.get("time_bucket_width"), first.searchParams.get("limit"), first.searchParams.getAll("group_by[]").join()], ["1m", "1000", "model"]);
+  assert.deepEqual(seen.find((s) => s.url.pathname.endsWith("/cost")).url.searchParams.getAll("group_by[]"), ["cost_type", "token_type"]);
+});
+
+test("OpenAI cache writes: priced at 1.25× (30 m) and 2.5× (12 h) input on GPT-5.6 and later; Chat Completions cache_write_tokens logged as 30 m", () => {
+  const p = { input: 2, cached: 0.2, output: 8, write5m: 2, write1h: 2 };
+  assert.deepEqual(VENDORS.openai.writePrices("gpt-6.2-sol", p), { ...p, write5m: 2.5, write1h: 5 });
+  assert.deepEqual(VENDORS.openai.writePrices("gpt-5.6", p), { ...p, write5m: 2.5, write1h: 5 });
+  assert.deepEqual(VENDORS.openai.writePrices("gpt-5.5-mini", { ...p, write5m: 3 }), { ...p, write5m: 2, write1h: 2 });
+  const c = callFromBody("openai", { usage: { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 300, cache_write_tokens: 600 }, completion_tokens: 10 } }, { model: "m" });
+  assert.deepEqual(C.tokensOf([c]), { uncached: 100, cacheRead: 300, write5m: 600, write1h: 0, output: 10, reasoning: 0, out: 10 });
+});
+
+test("(a) OpenAI usage rows: input_cache_write_30m_tokens → write5m, _12h_ → write1h; without the split, the whole write count is 30 m", async () => {
+  const rows = [
+    { model: "gpt-x", input_tokens: 1000, input_cached_tokens: 100, input_uncached_tokens: 500, input_cache_write_tokens: 400, input_cache_write_30m_tokens: 300, input_cache_write_12h_tokens: 100, output_tokens: 20, num_model_requests: 2 },
+    { model: "gpt-y", input_tokens: 600, input_cached_tokens: 100, input_cache_write_tokens: 200, input_cache_write_30m_tokens: null, output_tokens: 5, num_model_requests: 1 },
+  ];
+  const fetchImpl = async (url) => ({ ok: true, status: 200, json: async () => (new URL(url).pathname.endsWith("/costs") ? { data: [], has_more: false } : { data: [{ results: rows }], has_more: false }) });
+  const u = await M.openaiUsage({ adminKey: "a", base: "https://x.test/v1", startS: 0, endS: 60, models: ["gpt-x", "gpt-y"], fetchImpl });
+  assert.deepEqual(u.byModel["gpt-x"], { uncached: 500, cacheRead: 100, write5m: 300, write1h: 100, out: 20, requests: 2 });
+  assert.deepEqual(u.byModel["gpt-y"], { uncached: 300, cacheRead: 100, write5m: 200, write1h: 0, out: 5, requests: 1 });
+  const price = { input: 2, cached: 0.2, output: 8, write5m: 2.5, write1h: 5 };
+  const b = M.billedFromUsage(u, { batch: {}, priceOfModel: () => price, expectCalls: 3 });
+  assert.ok(Math.abs(b.kinds.write5m.usd - (500 * 2.5) / 1e6) < 1e-12, JSON.stringify(b.kinds.write5m));
+  assert.ok(Math.abs(b.kinds.write1h.usd - (100 * 5) / 1e6) < 1e-12, JSON.stringify(b.kinds.write1h));
+});
+
+test("(a) OpenAI direct API: cache writes logged and billed per kind; a 30 m write billed at 1.5× is billed higher", async () => {
+  for (const [f, want] of [[1, "matches"], [1.5, "billed_higher"]]) {
+    const v = await startVendor({ flavor: "openai", factor: { write5m: f } });
+    try {
+      const r = await run(["--vendor", "openai", "--tasks", "2", "--wait", "1"], { env: { OPENAI_API_KEY: KEY, OPENAI_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+      assert.equal(r.code, 0, r.err);
+      const w = r.report.verdicts.kinds.write5m;
+      assert.ok(w.loggedTokens > 0, JSON.stringify(w));
+      assert.equal(w.verdict, want, JSON.stringify(w));
+      assert.equal(r.report.verdicts.kinds.uncached.verdict, "matches");
+      const pr = r.report.prices.byModel["gpt-6.2-sol"];
+      assert.ok(Math.abs(pr.write5m - 1.25 * pr.input) < 1e-12 && Math.abs(pr.write1h - 2.5 * pr.input) < 1e-12, JSON.stringify(pr));
+      if (f !== 1) assert.ok(Math.abs(w.byPct - 50) < 0.5, String(w.byPct));
+    } finally {
+      await v.close();
+    }
   }
 });

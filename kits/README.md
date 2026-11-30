@@ -137,7 +137,7 @@ Spends API credit: about $0.50, never past `--max-usd` (default 1). Uses no subs
 
 | `--vendor` | `--tool` | Keys | Method | Billed $ from | Delay | Status |
 |---|---|---|---|---|---|---|
-| `anthropic` | `claude-code` (default), `api` | `ANTHROPIC_API_KEY`, `ANTHROPIC_ADMIN_KEY` | a | usage report, cost report | usage about 5 min; cost whole UTC days | Untested |
+| `anthropic` | `claude-code` (default), `api` | `ANTHROPIC_API_KEY`, `ANTHROPIC_ADMIN_KEY` | a | usage and cost analytics; usage report, cost report | analytics up to 24 h; usage report about 5 min; cost whole UTC days | Untested |
 | `openai` | `api` | `OPENAI_API_KEY`, `OPENAI_ADMIN_KEY` | a | organization usage, costs | undocumented; costs whole UTC days | Untested |
 | `deepseek` | `api` | `DEEPSEEK_API_KEY` | c | `api.deepseek.com/user/balance` | undocumented | Untested |
 | `moonshot` | `api` (`--region cn`) | `MOONSHOT_API_KEY` | c | `api.moonshot.ai` balance endpoint | undocumented | Untested |
@@ -147,7 +147,7 @@ Spends API credit: about $0.50, never past `--max-usd` (default 1). Uses no subs
 | `qwen` | `qwen`, `api` (`--base-url`) | `DASHSCOPE_API_KEY` | d | Model Studio costing-balance | 2–10 min | Untested |
 | `glm` | `api` (`--region cn`) | `ZAI_API_KEY` | d | z.ai billing | undocumented | Untested |
 | `minimax` | `api` (`--region cn`) | `MINIMAX_API_KEY` | d | platform.minimax.io balance | undocumented | Untested |
-| `mimo` | `api` | `MIMO_API_KEY` | d | platform.xiaomimimo.com balance | undocumented | Untested |
+| `mimo` | `api` | `MIMO_API_KEY` | c | `api.xiaomimimo.com/v1/platform/balance` | undocumented | Untested |
 | `mistral` | `api` | `MISTRAL_API_KEY` | d | admin.mistral.ai usage | undocumented | Untested |
 
 Methods: a, the usage API per token kind; b, the billed $ of each response; c, the balance before and after; d, the console reading you type before and after (`12.34`, `$12.34`, `¥12.34`). Pass `--method d` to type readings on any vendor.
