@@ -40,6 +40,7 @@ import * as DT from "../../lib/detach.mjs";
 import { SESSION_ENV } from "../../lib/detach.mjs";
 import { freeTag } from "../../lib/tags.mjs";
 import { runMisses } from "../../lib/misses/index.mjs";
+import { cli as billingCheck } from "../../lib/billing/run.mjs";
 
 /**
  * The probe's run cap in points of the bar under test: 10 on a whole-% meter, 5 when the readings
@@ -1300,6 +1301,7 @@ const HELP = `quota-probe ${PROBE_VERSION}
   node scripts/quota-probe.mjs start --oauth --plan <plan> [--full] [--model <id>] [--submitter <login>] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run]
   node scripts/quota-probe.mjs status [<tag> | --latest]   (no calls)
   node scripts/quota-probe.mjs misses [--days N | --from <date> [--to <date>]] [--projects-dir <folder>] [--out <file>]   (no calls)
+  node scripts/quota-probe.mjs billing-check [--model <id>] [--max-usd 1] [--tool claude-code|api] [--collect <file>]   (ANTHROPIC_API_KEY, ANTHROPIC_ADMIN_KEY; about $0.50 of API credit)
 
 start options
   --full         the weekly-bar run, then the 5h-bar run (default: the weekly-bar run)
@@ -1354,6 +1356,8 @@ async function main() {
   }
   if (cmd === "statusline-log") return statuslineLog(a._[1]);
   if (cmd === "misses") return cmdMisses(a);
+  // API billing check on ANTHROPIC_API_KEY + ANTHROPIC_ADMIN_KEY (kits/lib/billing); spends API credit
+  if (cmd === "billing-check") return billingCheck(a, { kit: "claude-code", vendor: "anthropic", tool: typeof a.tool === "string" ? a.tool : "claude-code", resultsDir: MISSES_RESULTS, collectCmd: "node kits/claude-code/scripts/quota-probe.mjs billing-check" });
   if (cmd === "set-raw") {
     const [file, url] = a._.slice(1);
     if (!file || !url) fail("usage: set-raw <submission.jsonl> <url>");

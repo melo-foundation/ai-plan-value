@@ -43,6 +43,7 @@ import * as Smoke from "../../lib/smoke.mjs";
 import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
 import { siteUsdPerPp, stuckMeter } from "./lib/stuck.mjs";
 import { runMisses, UNSUPPORTED as MISSES_UNSUPPORTED } from "../../lib/misses/index.mjs";
+import { cli as billingCheck } from "../../lib/billing/run.mjs";
 
 /**
  * Automatic meter wanted? --manual or --auto-meter off: no; --auto-meter: yes; neither: the
@@ -1054,6 +1055,7 @@ const HELP = `harness-quota ${KIT_VERSION}
   node kits/harness/scripts/harness-quota.mjs start   --harness <id> --plan <plan> [--full] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run] [run options]
   node kits/harness/scripts/harness-quota.mjs status  [<tag> | --latest]   (no calls)
   node kits/harness/scripts/harness-quota.mjs misses  --harness kimi|qwen|gemini|antigravity|… [--days N | --from <date> [--to <date>]] [--out <file>]   (no calls)
+  node kits/harness/scripts/harness-quota.mjs billing-check --harness gemini|qwen [--model <id>] [--max-usd 1] [--collect <file>]   (GEMINI_API_KEY or DASHSCOPE_API_KEY; about $0.50 of API credit)
 
 start options
   --full              arm A, then arm B (default: arm A)
@@ -1108,6 +1110,12 @@ async function main() {
   if (cmd === "start") return cmdStart(a);
   if (cmd === "status") return cmdStatus(a);
   if (cmd === "misses") return cmdMisses(a);
+  if (cmd === "billing-check") {
+    // API billing check with the harness on an API key (kits/lib/billing); spends API credit
+    const id = String(a.harness || "").toLowerCase();
+    if (!["gemini", "qwen"].includes(id)) fail("billing-check: --harness gemini | qwen");
+    return billingCheck(a, { kit: "harness", vendor: id, tool: id, resultsDir: RESULTS_DIR, collectCmd: `node kits/harness/scripts/harness-quota.mjs billing-check --harness ${id}` });
+  }
   fail(`unknown command ${cmd}\n${HELP}`);
 }
 

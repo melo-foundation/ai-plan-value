@@ -41,6 +41,7 @@ import * as WT from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
 import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
 import * as DT from "../../lib/detach.mjs";
+import { cli as billingCheck } from "../../lib/billing/run.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 export const KIT_VERSION = "1.1.0";
@@ -1265,6 +1266,7 @@ const HELP = `api-plan ${KIT_VERSION}
   node kits/api-plan/scripts/api-plan.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
   node kits/api-plan/scripts/api-plan.mjs start --provider <id> --model <m> --plan <name> [--full] [--max-hours N] [--no-notify] [--wait-s N] [--dry-run] [run options]
   node kits/api-plan/scripts/api-plan.mjs status [<tag> | --latest]   (no calls)
+  node kits/api-plan/scripts/api-plan.mjs billing-check --vendor <id> [--model <id>] [--max-usd 1] [--collect <file>]   (the vendor's API key; about $0.50 of API credit)
 
 start options
   --full              the mixed run, the token-weight arms, then weights (default: the mixed run)
@@ -1318,6 +1320,8 @@ async function main() {
   if (cmd === "weights") return cmdWeights(a);
   if (cmd === "start") return cmdStart(a);
   if (cmd === "status") return cmdStatus(a);
+  // API billing check of a vendor's pay-as-you-go API (kits/lib/billing); spends API credit
+  if (cmd === "billing-check") return billingCheck(a, { kit: "api-plan", tool: "api", resultsDir: RESULTS_DIR, collectCmd: "node kits/api-plan/scripts/api-plan.mjs billing-check" });
   fail(`unknown command ${cmd}\n${HELP}`);
 }
 
