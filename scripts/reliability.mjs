@@ -37,6 +37,9 @@ export const STEP_SIGMA = {
   M2: 0.3, // other model, same pool, official rate card not guaranteed (OpenAI)
   M3: 0.25, // other model, price ratio assumed (≤ 5×)
   M3far: 0.45, // price ratio assumed (> 5×), or a ruled model weight
+  // Kimi K3 from measured K3.1 Pro traffic. A raw-token pool and a $ pool differ by × 1.5 on these rows
+  // (docs/RELIABILITY.md § Disagreements worth measuring); ln 1.5 ÷ z80 (1.2816) = 0.316 covers both.
+  M3proxy: 0.32,
   M4: 0.7, // successor assumed equal to predecessor
   M5: 1.0, // model with its own weight / cap valued by another model's multiple
   // Kimi: K3.1 Pro from K3's pool by list-price blend. The arithmetic undoes Fei2411's K3 conversion of
@@ -270,7 +273,7 @@ export function feiChain(row, ctx, depth = 0, seen = new Set()) {
     }
     // Kimi CN pools were measured on K3.1 Pro traffic; a K3 row needs a price-ratio model step.
     if (/^kimi-k3$/.test(row.model) && /k3\.1-pro/i.test(text)) {
-      steps.push({ k: "M3proxy", s: STEP_SIGMA.M3, t: "measured on K3.1 Pro" });
+      steps.push({ k: "M3proxy", s: STEP_SIGMA.M3proxy, t: "measured on K3.1 Pro" });
     }
     const line = [label, pp ? `${pp} pp` : null, date].filter(Boolean).join(", ");
     const proxy = steps.some((x) => x.k === "M3proxy");

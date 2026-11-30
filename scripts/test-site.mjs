@@ -1080,7 +1080,7 @@ test("Assumptions to test: every rule adds a σ step; vendor-stated plan rules a
     const ks = [...step.matchAll(/\b(P\d|X1|M\d|M3far|M3proxy|token)\b/g)].map((m) => m[1]);
     assert.ok(ks.length, `${rule.trim()}: no step kind in "${step.trim()}"`);
     for (const k of ks) {
-      assert.ok(REL.STEP_SIGMA[k === "M3proxy" ? "M3" : k] > 0, `${rule.trim()}: step ${k} has no σ`);
+      assert.ok(REL.STEP_SIGMA[k] > 0, `${rule.trim()}: step ${k} has no σ`);
       kinds.add(k);
     }
     for (const num of step.match(/\d+\.\d+|\b0\b/g) || []) assert.ok(Number(num) > 0, `${rule.trim()}: σ ${num}`);
