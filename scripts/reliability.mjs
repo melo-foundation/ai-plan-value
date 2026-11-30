@@ -12,8 +12,18 @@
 export const Z80 = 1.2816;
 export const LEVELS = ["high", "medium", "low", "speculative"];
 const LEVEL_RANK = { high: 0, medium: 1, low: 2, speculative: 3 };
-// Max σ per level: 80% of values within ×1.25 / ×1.7 / ×2.5.
+// Max σ per level: 80% of values within ×1.26 / ×1.67 / ×2.45 (e^(1.2816 σ)). High here is the absolute
+// cutoff (published kind, σ_S checks); LEVEL_SIGMA_HIGH holds the per-kind High cutoffs.
 export const LEVEL_SIGMA = { high: 0.18, medium: 0.4, low: 0.7 };
+// High cutoff per kind (chainKind). `published`: the chain starts at a published allowance (S1 / S2)
+// with no transfer. `measured`: everything else; its High also needs highGate to pass. Pinned constants
+// (design 2026-11-30): published keeps the absolute 0.18; measured 0.26 puts about half of the shown
+// measured rows at or under it. Recalibration is reported (recalDue), never applied.
+export const LEVEL_SIGMA_HIGH = { published: 0.18, measured: 0.26 };
+// Share of shown rows (High or Medium) at or under their kind's High cutoff: target band, and the number
+// of consecutive recorded deploys outside it that sets recalDue.
+export const RECAL_BAND = [0.35, 0.65];
+export const RECAL_RUNS = 5;
 // Max score error (± pts) per level.
 export const LEVEL_SCORE_PTS = { high: 1.5, medium: 3, low: 5 };
 
@@ -26,6 +36,9 @@ export const STEP_SIGMA = {
   S5: 0.35, // one first-party screenshot with token breakdown and quota %
   S6: 0.45, // tweet, third-party gateway panel, verbal or rounded %
   S7: 0.7, // claim with no numbers
+  // Two sources of one cell pooled by 1/σ² (Fei + Priors preliminary; own measurement + a confirming
+  // upstream measurement). The chain step carries the pooled σ, 1 / √(Σ 1/σᵢ²); this is the typical value.
+  pooled: 0.15,
   T: 0.3, // known account, large sample, figures in text only (between S4 and S5)
   promo: 0.2, // sample taken in a promo period and re-based
   attribution: 0.15, // other usage possible in the window
@@ -109,8 +122,15 @@ export const TRANSFER_KINDS = new Set(["P1", "P2", "X1", "M1", "M2", "M3", "M3fa
 export const CAPPED_KINDS = new Set(["M4", "M5"]);
 
 export const qsum = (...xs) => Math.sqrt(xs.reduce((a, x) => a + (Number.isFinite(x) ? x * x : 0), 0));
-export const levelFromSigma = (s) =>
-  s <= LEVEL_SIGMA.high + 1e-9 ? "high" : s <= LEVEL_SIGMA.medium + 1e-9 ? "medium" : s <= LEVEL_SIGMA.low + 1e-9 ? "low" : "speculative";
+/** Level from σ. `kind` (chainKind) sets the High cutoff; without one the absolute 0.18 (σ_S checks). */
+export const levelFromSigma = (s, kind = "published") =>
+  s <= (LEVEL_SIGMA_HIGH[kind] ?? LEVEL_SIGMA.high) + 1e-9
+    ? "high"
+    : s <= LEVEL_SIGMA.medium + 1e-9
+      ? "medium"
+      : s <= LEVEL_SIGMA.low + 1e-9
+        ? "low"
+        : "speculative";
 export const levelFromScore = (p) =>
   !(p > 0) ? "high" : p <= LEVEL_SCORE_PTS.high ? "high" : p <= LEVEL_SCORE_PTS.medium ? "medium" : p <= LEVEL_SCORE_PTS.low ? "low" : "speculative";
 export const worseLevel = (...ls) => ls.filter(Boolean).reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a), "high");
@@ -137,6 +157,53 @@ export function extendChain(base, step, line, extra = {}) {
 }
 export const chainDerived = (c) => c.steps.some((x) => TRANSFER_KINDS.has(x.k));
 export const chainCapped = (c) => c.steps.some((x) => CAPPED_KINDS.has(x.k)) || c.flags.includes("stale");
+
+// One account, one screenshot, one tweet, one known account, one Priors user, or an anchor not parsed.
+export const SINGLE_SOURCE_KINDS = new Set(["S4", "S5", "S6", "S7", "T", "prelim", "unresolved"]);
+export const AGE_KINDS = new Set(["T45", "T90"]);
+/** `published`: first step S1 / S2 and no transfer step; else `measured`. */
+export const chainKind = (c) => {
+  const first = c?.steps?.[0]?.k;
+  return (first === "S1" || first === "S2") && !chainDerived(c) ? "published" : "measured";
+};
+/**
+ * High gates of a measured-kind chain: a transfer step (†), a single-source step, or an age step
+ * (T45 / T90). Returns { level: "medium", why: [...] } when any holds, else null. Published chains: null.
+ */
+export function highGate(c) {
+  if (chainKind(c) !== "measured") return null;
+  const why = [];
+  if (chainDerived(c)) why.push("transfer");
+  if (c.steps.some((x) => SINGLE_SOURCE_KINDS.has(x.k))) why.push("single source");
+  if (c.steps.some((x) => AGE_KINDS.has(x.k))) why.push("older than 45 days");
+  return why.length ? { level: "medium", why } : null;
+}
+
+/**
+ * Per kind, the share of shown rows (level High or Medium) whose σ is at or under that kind's High
+ * cutoff. `rows`: [{ kind, sigma, level }]. Returns { published, measured } (null when a kind has no rows).
+ */
+export function highShares(rows) {
+  const out = {};
+  for (const kind of Object.keys(LEVEL_SIGMA_HIGH)) {
+    const shown = rows.filter((r) => r.kind === kind && (r.level === "high" || r.level === "medium"));
+    out[kind] = shown.length ? r4(shown.filter((r) => r.sigma <= LEVEL_SIGMA_HIGH[kind] + 1e-9).length / shown.length) : null;
+  }
+  return out;
+}
+
+/**
+ * Recalibration flag: a kind whose share (deploy line `highShare`) lies outside RECAL_BAND on each of the
+ * last RECAL_RUNS deploy lines. A deploy line without the share breaks the run. Reported, never applied.
+ */
+export function recalDue(lines, { band = RECAL_BAND, runs = RECAL_RUNS } = {}) {
+  const deploys = lines.filter((l) => l.t === "deploy");
+  const last = deploys.slice(-runs);
+  const kinds = Object.keys(LEVEL_SIGMA_HIGH).filter(
+    (k) => last.length === runs && last.every((l) => Number.isFinite(l.highShare?.[k]) && (l.highShare[k] < band[0] || l.highShare[k] > band[1]))
+  );
+  return { due: kinds.length > 0, kinds };
+}
 
 /** Apply an upstream grade floor: the parsed chain may lower a level, never raise it. */
 export function applyFloor(chain, grade, who) {
@@ -200,6 +267,26 @@ function parsePp(src, note) {
   return b.length ? Math.max(...b.slice(0, 3)) : null;
 }
 
+const CN_NUM = { 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const cnNum = (s) => CN_NUM[s] ?? Number(s);
+/**
+ * Accounts or sources a Fei2411 sample's source text states: "两个 Pro 账号" → 2 accounts, "五源" → 5
+ * sources, "A 与 B … 按百分点合并" → 2 sources (+1 per 及). Returns { n, label } for n ≥ 2, else null.
+ */
+export function statedSources(src) {
+  const t = String(src || "");
+  const acc = /([两二三四五六七八九]|\d+)\s*个[^，；]{0,8}账号/.exec(t) || /\b(\d+)\s+accounts\b/i.exec(t);
+  if (acc && cnNum(acc[1]) >= 2) return { n: cnNum(acc[1]), label: `${cnNum(acc[1])} accounts` };
+  const srcN = /([两二三四五六七八九]|\d+)源/.exec(t);
+  if (srcN && cnNum(srcN[1]) >= 2) return { n: cnNum(srcN[1]), label: `${cnNum(srcN[1])} sources` };
+  const merged = /与([^；]{0,160}?)按百分点合并/.exec(t);
+  if (merged) {
+    const n = 2 + (merged[1].match(/及/g) || []).length;
+    return { n, label: `${n} sources` };
+  }
+  return null;
+}
+
 /** Shorten a plan name for chain lines ("Claude Max" → "Max", "Google AI Ultra 5x" → "Ultra 5x"). */
 export function shortPlan(plan) {
   return String(plan || "")
@@ -248,10 +335,10 @@ export function feiChain(row, ctx, depth = 0, seen = new Set()) {
         k = "S6";
         label = gateway ? "gateway panel" : tweet ? "tweet" : "1 screenshot";
       }
-    } else if (conf === "high") {
+    } else if (conf === "high" && statedSources(src)) {
+      // S3 only when the source text states the accounts or sources; an upstream `high` alone is S4.
       k = "S3";
-      const n = /两个[^，；]{0,8}账号/.test(src) ? 2 : /三源|三个/.test(text) ? 3 : 2;
-      label = `${n} accounts`;
+      label = statedSources(src).label;
     } else {
       k = "S4";
       label = "1 account";

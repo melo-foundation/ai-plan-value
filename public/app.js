@@ -110,11 +110,19 @@ const LEVEL_LABEL = { high: "High", medium: "Medium", low: "Low", speculative: "
 const LEVEL_GLYPH = { high: "●", medium: "◐", low: "○", speculative: "◌" };
 const LEVEL_PARAM = { high: "h", medium: "m", low: "l", speculative: "s" };
 const LEVEL_SIGMA = { high: 0.18, medium: 0.4, low: 0.7 };
+// High cutoff per kind (rel.kind): published allowance (S1 / S2, no transfer) or measured; rel.gate caps measured rows at Medium.
+const LEVEL_SIGMA_HIGH = { published: 0.18, measured: 0.26 };
 const LEVEL_SCORE_PTS = { high: 1.5, medium: 3, low: 5 };
 const Z80 = 1.2816;
 const qsum = (...xs) => Math.sqrt(xs.reduce((a, x) => a + (Number.isFinite(x) ? x * x : 0), 0));
-const levelFromSigma = (s) =>
-  s <= LEVEL_SIGMA.high + 1e-9 ? "high" : s <= LEVEL_SIGMA.medium + 1e-9 ? "medium" : s <= LEVEL_SIGMA.low + 1e-9 ? "low" : "speculative";
+const levelFromSigma = (s, kind = "published") =>
+  s <= (LEVEL_SIGMA_HIGH[kind] ?? LEVEL_SIGMA.high) + 1e-9
+    ? "high"
+    : s <= LEVEL_SIGMA.medium + 1e-9
+      ? "medium"
+      : s <= LEVEL_SIGMA.low + 1e-9
+        ? "low"
+        : "speculative";
 const levelFromScore = (p) =>
   !(p > 0) || p <= LEVEL_SCORE_PTS.high ? "high" : p <= LEVEL_SCORE_PTS.medium ? "medium" : p <= LEVEL_SCORE_PTS.low ? "low" : "speculative";
 const worseLevel = (...ls) => ls.filter(Boolean).reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a), "high");
@@ -273,9 +281,9 @@ function fmtUsdShort(n) {
   return fmtUsd(n).replace(/^\$/, "");
 }
 
-// Real cost cell value: point, or the 80% band in Range mode (High rows stay a point).
+// Real cost cell value: point, or the 80% band in Range mode (σ ≤ 0.18 stays a point, whatever the level).
 function realCostText(r, cost = r.effectiveCost, lo = r.relLo, hi = r.relHi) {
-  if (state.costView === "range" && r.level !== "high" && Number.isFinite(lo) && Number.isFinite(hi) && cost > 0) {
+  if (state.costView === "range" && r.sigma > LEVEL_SIGMA.high && Number.isFinite(lo) && Number.isFinite(hi) && cost > 0) {
     return `${fmtUsd(lo)}–${fmtUsdShort(hi)}`;
   }
   // Costs carry no "~": every real cost is approximate and the trust mark says how much.
@@ -462,7 +470,7 @@ function getAllEntriesResolved() {
       const rl = e.rel || {};
       const sigma = qsum(rl.s, rl.w?.[mode], rl.c?.[mode], rl.x?.[mode], bill.yearly ? rl.y : 0);
       const scorePts = benchAgent ? rl.score?.agent ?? 0 : NO_SCORE_ERR.has(state.benchKey) ? 0 : rl.score?.ii ?? 0;
-      const level = e.rel ? worseLevel(levelFromSigma(sigma), levelFromScore(scorePts), rl.cap) : "speculative";
+      const level = e.rel ? worseLevel(levelFromSigma(sigma, rl.kind), levelFromScore(scorePts), rl.cap, rl.gate) : "speculative";
       const costDerived = Boolean(rl.ce?.includes(mode));
       const subDerived = Boolean(rl.sd);
       // rl.d: the range's centre sits off the point on a one-sided step (re-sent input the limit skips).

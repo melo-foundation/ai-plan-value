@@ -225,8 +225,8 @@
         <p id="relLegend" class="footnote rel-legend">
           <span><b>†</b> next to a circle: the plan's subsidy was worked out from a related plan or model, not measured on this plan.</span>
           <span><b>~</b> before a score: the benchmark didn't run this reasoning level, so the score is estimated from the model's measured levels. Usually within 1–3 points.</span>
-          <span><span class="tier-glyph">●</span> High confidence: published by the vendor or measured on several accounts. The real cost is usually within 25% of the number shown.</span>
-          <span><span class="tier-glyph">◐</span> Medium confidence: one good measurement, or a close estimate. Usually within −40% to +70%.</span>
+          <span><span class="tier-glyph">●</span> High confidence: among the better-known half of its kind, and checked. Plans that publish their allowance in dollars or credits: the real cost is usually within 26% of the number shown. Plans with unpublished limits: measured on this plan in the last 45 days and confirmed by a second account or source; usually within 40%.</span>
+          <span><span class="tier-glyph">◐</span> Medium confidence: one measurement, an older one, or a close estimate from a related plan or model. Usually within −40% to +67%.</span>
           <span><span class="tier-glyph">○</span> Low confidence: estimated from other plans or models, or from a tweet or screenshot. Could be up to 2.5× higher or lower. Hidden by default.</span>
           <span><span class="tier-glyph">◌</span> Speculative: a rough guess, such as assuming a new model behaves like an older one. Hidden by default.</span>
           <span class="rel-legend-hint">Hover a model name, or tap ▸ next to a plan, to see where its numbers come from.</span>
@@ -421,8 +421,8 @@
           <table class="method-table method-levels">
             <thead><tr><th></th><th>Level</th><th>What it means</th><th>Rows</th></tr></thead>
             <tbody>
-              <tr><td class="tier-glyph">●</td><td>High</td><td>Published by the vendor or measured on several accounts. The true cost is usually within 25% of the number shown.</td><td id="relCount-high">—</td></tr>
-              <tr><td class="tier-glyph">◐</td><td>Medium</td><td>One good measurement, or a close estimate. Usually within −40% to +70%.</td><td id="relCount-medium">—</td></tr>
+              <tr><td class="tier-glyph">●</td><td>High</td><td>Among the better-known half of its kind, and checked. Plans that publish their allowance in dollars or credits: the real cost is usually within 26% of the number shown. Plans with unpublished limits: measured on this plan in the last 45 days and confirmed by a second account or source; usually within 40%.</td><td id="relCount-high">—</td></tr>
+              <tr><td class="tier-glyph">◐</td><td>Medium</td><td>One measurement, an older one, or a close estimate from a related plan or model. Usually within −40% to +67%.</td><td id="relCount-medium">—</td></tr>
               <tr><td class="tier-glyph">○</td><td>Low</td><td>Estimated from other plans or models, or from a tweet or screenshot. Could be up to 2.5× higher or lower. Hidden by default.</td><td id="relCount-low">—</td></tr>
               <tr><td class="tier-glyph">◌</td><td>Speculative</td><td>A rough guess, such as assuming a new model behaves like the old one. Hidden by default.</td><td id="relCount-speculative">—</td></tr>
             </tbody>
@@ -433,7 +433,7 @@
             <div class="method-formulas">
               <div><code>σ</code> = sd of ln(real cost); <code>σ² = Σ step σ²</code> over subsidy chain, token mix and cost metric</div>
               <div><code>Range</code> = real cost × e<sup>±1.28σ</sup></div>
-              <div><code>Level</code> = worst of cost σ, score error (±1.5 / 3 / 5 pts) and the upstream grade</div>
+              <div><code>Level</code> = worst of cost σ (High ≤ 0.18 published / 0.26 measured), score error (±1.5 / 3 / 5 pts), upstream grade and the High gates</div>
             </div>
             <p>The step values below are starting estimates, refined as measurements arrive. Steps are treated as independent of each other.</p>
             <p>Claude's usage limit may count cached tokens differently from API prices. No correction is applied until our own quota measurements confirm it; that uncertainty is already in Claude rows' ranges.</p>
@@ -444,6 +444,7 @@
                 <tr><td>Official quota table via workload mix</td><td>0.1</td></tr>
                 <tr><td>Several accounts, ≥100 pp</td><td>0.1</td></tr>
                 <tr><td>One account, own logs + meter</td><td>0.2</td></tr>
+                <tr><td>Two sources of one cell, pooled</td><td>0.1–0.2</td></tr>
                 <tr><td>Screenshot: first-party panel, token breakdown, ≥15 pp</td><td>0.35</td></tr>
                 <tr><td>Known account, figures in text</td><td>0.35</td></tr>
                 <tr><td>Tweet, gateway panel, other screenshot</td><td>0.5</td></tr>

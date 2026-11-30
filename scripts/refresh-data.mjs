@@ -4367,6 +4367,9 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   let ownTokenWeights = null; // { file, sigma, cells: Map("plan|siteModelId" → cell) }
   let ownMisses = null; // REL.missSummary of the miss-share file, plus its file name
   const ownTokenCells = []; // measured token cells, for their sibling plans: { plan, modelId, subsidy, upstream, lines, ... }
+  const ownPooled = []; // own cells pooled with a confirming upstream measurement
+  const POOL_MAX_AGE = 45; // days, upstream data date to build date
+  const POOL_MAX_RATIO = 1.1; // upstream ÷ ours, either way
   {
     const files = fs.existsSync(QUOTA_MEASUREMENTS_DIR)
       ? fs.readdirSync(QUOTA_MEASUREMENTS_DIR).filter((f) => f.endsWith(".json")).sort()
@@ -4432,9 +4435,26 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         const upstreamShown = Boolean(tokenCell && e._chain && !REL.chainDerived(e._chain) && Math.abs(Math.log(prev / tokenCell.subsidy.est)) > Math.log(1.3));
         if (upstreamShown) replaced.shown = true;
         const upstreamName = { fei2411: "Fei2411", "priors-repo": "Priors" }[e.origin] || "Another source";
+        // Confirmation: a direct upstream measurement of this cell, at most POOL_MAX_AGE days old and within
+        // ×POOL_MAX_RATIO of ours, pools with it by 1/σ² (σ_S only; the subsidy stays ours).
+        const ours = tokenCell ? byMode.task : REL.r4(def.subsidy.est);
+        const upstreamDate = REL.lastDate(e.dataDate);
+        const confirm =
+          e._chain && !REL.chainDerived(e._chain) && prev > 0 && e._chain.s > 0 && upstreamDate && REL.daysBetween(upstreamDate, today) <= POOL_MAX_AGE && Math.abs(Math.log(prev / ours)) <= Math.log(POOL_MAX_RATIO);
+        const ownS = REL.STEP_SIGMA[srcKind];
+        const srcStep = confirm
+          ? { k: "pooled", s: REL.r4(1 / Math.sqrt(1 / (ownS * ownS) + 1 / (e._chain.s * e._chain.s))), t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs + ${upstreamName}` }
+          : { k: srcKind, s: ownS, t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` };
+        const pct = Math.max(1, Math.ceil(Math.abs(prev / ours - 1) * 100));
         const ownLines = upstreamShown
           ? [...lines, `${upstreamName} measured ${prev.toFixed(prev >= 10 ? 1 : 2)}× (${replaced.lines[0]}) and did not state the workload; it is not used for this row.`]
-          : lines;
+          : confirm
+            ? [...lines, `${upstreamName} measured ${prev.toFixed(prev >= 10 ? 1 : 2)}× (${upstreamDate}), within ${pct}% of this measurement.`]
+            : lines;
+        if (confirm) {
+          replaced.pooled = { s: e._chain.s, date: upstreamDate };
+          ownPooled.push({ cell: k, id: e.id.replace(/@.*/, ""), upstream: prev, upstreamId: replaced.id, upstreamDate, upstreamS: REL.r4(e._chain.s), ours, s: srcStep.s });
+        }
         // The tokens metric (3:1 input:output, no cache) lies outside the measured workloads: σ grows with the distance.
         const tokShares = REL.tokensMetricShares(e.aaPricing);
         const extrap = gap && tokShares ? REL.extrapolationSigma({ gap, from: REL.usdShares(fileOf("tokens")), to: tokShares }) : null;
@@ -4464,9 +4484,9 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           verdict: verdicts.get(m).verdict,
           ...(verdicts.get(m).falsePositives.length ? { falsePositives: verdicts.get(m).falsePositives } : {}),
         }));
-        e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines, ...(replaced.shown ? { shown: true } : {}) };
-        e._chain = REL.makeChain({ steps: [{ k: srcKind, s: REL.STEP_SIGMA[srcKind], t: `${accounts} account${accounts === 1 ? "" : "s"}, own logs` }], lines: [...ownLines] });
-        if (tokenCell) ownTokenCells.push({ plan: e.plan, modelId: e.modelId, subsidy: byMode.task, upstream: prev, upstreamOrigin: replaced.origin, lines, date, accounts, srcKind, contaminatedModes, ownMeasurement: e.ownMeasurement, sourceNote: e.sourceNote });
+        e.replaced = { id: replaced.id, origin: replaced.origin, subsidy: replaced.subsidy, lines: replaced.lines, ...(replaced.shown ? { shown: true } : {}), ...(replaced.pooled ? { pooled: replaced.pooled } : {}) };
+        e._chain = REL.makeChain({ steps: [srcStep], lines: [...ownLines], ...(confirm ? { flags: ["pooled"] } : {}) });
+        if (tokenCell) ownTokenCells.push({ plan: e.plan, modelId: e.modelId, subsidy: byMode.task, upstream: prev, upstreamOrigin: replaced.origin, lines, date, accounts, srcStep, contaminatedModes, ownMeasurement: e.ownMeasurement, sourceNote: e.sourceNote });
         ownMeasurementStats.cells.push({ cell: k, id: e.id, previous: prev, previousId: replaced.id, byMode, contaminatedModes, extrapolation: e._own.extrap, ...(tokenCell ? { tokenSubsidy: byMode.task } : {}) });
       }
       log(`Own quota measurement ${k}: ${tokenCell ? `token subsidy ${byMode.task}` : JSON.stringify(byMode)} on ${targets.length} row(s)`);
@@ -4475,7 +4495,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     // whole multiple of the measured plan's upstream value): plan ratio × our token subsidy in every
     // metric. The upstream value stays in the sources when it is more than ×1.3 away. An upstream value
     // that agrees does not confirm the row: it is the same whole multiple of the upstream Plus value,
-    // i.e. the same plan ratio, so the row always carries the S4 + P1 chain.
+    // i.e. the same plan ratio, so the row always carries the measured cell's source step (S4, or pooled
+    // when an upstream Plus value confirmed it) + P1.
     ownMeasurementStats.planRatios = [];
     const NAMES = { fei2411: "Fei2411", "priors-repo": "Priors" };
     for (const cell of ownTokenCells) {
@@ -4491,7 +4512,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         const name = NAMES[e.origin] || "Another source";
         const replaced = { id: e.id.replace(/@.*/, ""), origin: e.origin, subsidy: prev, lines: e._chain.lines ?? [], ...(shown ? { shown: true } : {}) };
         const derived = [
-          { k: cell.srcKind, s: REL.STEP_SIGMA[cell.srcKind], t: `${cell.accounts} account${cell.accounts === 1 ? "" : "s"}, own logs, ${cell.plan}` },
+          { ...cell.srcStep, t: `${cell.srcStep.t}, ${cell.plan}` },
           { k: "P1", s: REL.STEP_SIGMA.P1, t: `${cell.plan} × ${ratio}` },
         ];
         const times = ratio === 2 ? "Twice" : `${ratio} times`;
@@ -4534,6 +4555,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         ownMeasurementStats.planRatios.push({ cell: `${e.plan}|${e.modelId}`, id: e.id, from: cell.plan, ratio, subsidy: S, previous: prev, previousId: replaced.id, shown });
       }
     }
+    ownMeasurementStats.pooled = [...new Map(ownPooled.map((x) => [x.id, x])).values()];
     if (ownTokenWeights) ownMeasurementStats.tokenWeights = { file: ownTokenWeights.file, status: ownTokenWeights.status, sets: ownTokenWeights.sets, sigma: ownTokenWeights.sigma, cells: [...ownTokenWeights.cells.keys()] };
   }
 
@@ -5182,6 +5204,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const historyDate = nowIso.slice(0, 10);
   let sdkClientRows = 0;
   const levelCountsByMode = {};
+  const shareRows = []; // default view: { kind, sigma, level } per row, for the per-kind High shares
   for (const e of expandedEntries) {
     const baseId = e.id.split("@")[0];
     const base = baseById.get(baseId) || e;
@@ -5353,6 +5376,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
 
     const capped = REL.chainCapped(ch);
+    const kind = REL.chainKind(ch);
+    const gate = REL.highGate(ch);
     const rel = {
       s: REL.r4(ch.s),
       w,
@@ -5361,6 +5386,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       ...(d ? { d } : {}),
       score: { ii: REL.r4(eff.pts), ...(agentPts != null ? { agent: agentPts } : {}) },
       cap: capped ? "speculative" : ch.cap || null,
+      kind,
+      gate: gate ? gate.level : null,
       chain: key,
       flags: ch.flags,
       sd: REL.chainDerived(ch),
@@ -5377,7 +5404,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
     // Default view: AA Intelligence task cost, Intelligence Index score, Shared reading.
     const sigma = REL.qsum(rel.s, w.task, c.task, x?.task);
-    const level = REL.worseLevel(REL.levelFromSigma(sigma), REL.levelFromScore(rel.score.ii), rel.cap);
+    const level = REL.worseLevel(REL.levelFromSigma(sigma, kind), REL.levelFromScore(rel.score.ii), rel.cap, rel.gate);
     const S = e.billing === "metered" ? 1 : (e.subsidyByMode?.task ?? e.subsidyMultiple ?? 0) * (quotaMix?.task?.f ?? 1);
     const real = e.unmetered ? 0 : S > 0 ? e.aaCostPerTaskUsd / S : null;
     rel.level = level;
@@ -5388,10 +5415,11 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
     e.rel = rel;
     levelCounts[level]++;
+    shareRows.push({ kind, sigma, level });
     for (const m of modes) {
       // Same rule as the page with the default benchmark (Intelligence Index score error).
       if (!(c[m] > 0)) continue;
-      const lv = REL.worseLevel(REL.levelFromSigma(REL.qsum(rel.s, w[m], c[m], x?.[m])), REL.levelFromScore(rel.score.ii), rel.cap);
+      const lv = REL.worseLevel(REL.levelFromSigma(REL.qsum(rel.s, w[m], c[m], x?.[m]), kind), REL.levelFromScore(rel.score.ii), rel.cap, rel.gate);
       (levelCountsByMode[m] ||= { high: 0, medium: 0, low: 0, speculative: 0 })[lv]++;
     }
   }
@@ -5418,6 +5446,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     if (err.code !== "ENOENT") log(`History unreadable (${err.message}); calibration starts empty`);
   }
   const lastDeploy = [...historyLines].reverse().find((l) => l.t === "deploy") || null;
+  // Per kind: share of shown rows (High or Medium) at or under the kind's High cutoff (REL.highShares).
+  const highShare = REL.highShares(shareRows);
   const newCells = REL.historyAppend(historyLines, historyCells);
   const quadFails = consistency.filter((q) => q.type === "quad" && q.verdict === "fail").length;
   const deployLine = {
@@ -5427,9 +5457,11 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     quadFails,
     t3: Object.fromEntries(Object.entries(t3Harness).filter(([, v]) => v.n >= 3).map(([k, v]) => [k, v.ratio])),
     t3Sigma: REL.r4(CS.t3Harness),
+    highShare,
   };
   const ledger = [...historyLines, ...newCells, deployLine];
   const calibration = REL.calibrate(ledger);
+  const recal = REL.recalDue(ledger);
   if (RECORD_HISTORY) {
     fs.mkdirSync(path.dirname(HISTORY_PATH), { recursive: true });
     fs.appendFileSync(HISTORY_PATH, [...newCells, deployLine].map((l) => JSON.stringify(l)).join("\n") + "\n", "utf8");
@@ -5438,6 +5470,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     `History: ${historyLines.length} lines read, ${newCells.length} cells + 1 deploy ${RECORD_HISTORY ? "appended" : "not recorded (local run)"}; calibration cases ${calibration.cases}${calibration.refitDue.length ? `, refit due: ${calibration.refitDue.join(", ")}` : ""}`
   );
 
+  log(`High shares (σ ≤ High cutoff among High + Medium rows): ${JSON.stringify(highShare)}; recalibration ${recal.due ? `due (${recal.kinds.join(", ")})` : "not due"}`);
   log(`Reliability levels (AA task, Intelligence Index): ${JSON.stringify(levelCounts)}; T3 turn: ${JSON.stringify(levelCountsByMode.turn)}; SDK client ÷${REL.SDK_CLIENT.central} ${APPLY_SDK_CLIENT_MULTIPLIER ? `on (${sdkClientRows} rows)` : "off"}; T3 cross-harness σ ${CS.t3Harness} (raw ${t3HarnessFit.raw})`);
   const quotaCellStatus = Object.fromEntries([...quotaFit.cells.values()].filter((c) => c.vendor === "anthropic" || /^anthropic\//.test(c.key)).map((c) => [c.key, c.status]));
   const quotaCellCounts = { validated: 0, provisional: 0, unmeasured: 0 };
@@ -5462,6 +5495,12 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     ownMeasurements: ownMeasurementStats,
     levels: REL.LEVELS,
     levelSigma: REL.LEVEL_SIGMA,
+    levelSigmaHigh: REL.LEVEL_SIGMA_HIGH,
+    highShare,
+    recalBand: REL.RECAL_BAND,
+    recalRuns: REL.RECAL_RUNS,
+    recalDue: recal.due,
+    recalDueKinds: recal.kinds,
     levelScorePts: REL.LEVEL_SCORE_PTS,
     z80: REL.Z80,
     steps: REL.STEP_SIGMA,

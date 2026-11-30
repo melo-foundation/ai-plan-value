@@ -924,7 +924,9 @@ test("Chain arithmetic: rel.s² = Σ step σ²; default level and range follow �
     assert.ok(Math.abs(Math.sqrt(sum) - e.rel.s) < 2e-3, `${e.id}: rel.s ${e.rel.s} vs √Σσ² ${Math.sqrt(sum).toFixed(4)}`);
     const sigma = REL.qsum(e.rel.s, e.rel.w.task, e.rel.c.task, e.rel.x?.task);
     assert.ok(Math.abs(sigma - e.rel.sigma) < 2e-3, `${e.id}: rel.sigma mismatch`);
-    const lvl = REL.worseLevel(REL.levelFromSigma(sigma), REL.levelFromScore(e.rel.score.ii), e.rel.cap);
+    assert.equal(e.rel.kind, REL.chainKind(c), `${e.id}: kind ${e.rel.kind}`);
+    assert.equal(e.rel.gate, REL.highGate(c)?.level ?? null, `${e.id}: gate ${e.rel.gate}`);
+    const lvl = REL.worseLevel(REL.levelFromSigma(sigma, e.rel.kind), REL.levelFromScore(e.rel.score.ii), e.rel.cap, e.rel.gate);
     assert.equal(e.rel.level, lvl, `${e.id}: level ${e.rel.level} != ${lvl}`);
     if (c.steps.some((x) => x.k === "M4" || x.k === "M5")) assert.equal(e.rel.level, "speculative", `${e.id}: M4/M5 step must be Speculative`);
     const S = e.billing === "metered" ? 1 : (e.subsidyByMode?.task ?? e.subsidyMultiple) * (e.quotaMix?.task?.f ?? 1);
@@ -993,7 +995,119 @@ test("Expired promotions and stale quota rows are absent", () => {
     const d = REL.lastDate(e.dataDate);
     const sampled = chains[e.rel.chain].steps.some((x) => ["S3", "S4", "S5", "S6", "T", "prelim"].includes(x.k));
     if (sampled && d && REL.daysBetween(d, genDate) > 90) assert.notEqual(e.rel.level, "high", `${e.id}: data older than 90 days is High`);
+    if (sampled && d && e.rel.kind === "measured" && REL.daysBetween(d, genDate) > 45) assert.notEqual(e.rel.level, "high", `${e.id}: measured data older than 45 days is High`);
   }
+});
+
+test("High gates: a High measured row has no †, no single-source step and no age step; High cutoff per kind", () => {
+  assert.deepEqual({ ...REL.LEVEL_SIGMA_HIGH }, { published: 0.18, measured: 0.26 });
+  assert.deepEqual({ ...relStats.levelSigmaHigh }, { ...REL.LEVEL_SIGMA_HIGH }, "stats.reliability.levelSigmaHigh");
+  assert.equal(REL.levelFromSigma(0.2), "medium", "default kind keeps the absolute 0.18");
+  assert.equal(REL.levelFromSigma(0.2, "measured"), "high");
+  assert.equal(REL.levelFromSigma(0.27, "measured"), "medium");
+  let measured = 0;
+  for (const e of entries) {
+    const c = chains[e.rel.chain];
+    if (e.rel.kind === "published") assert.ok(["S1", "S2"].includes(c.steps[0]?.k) && !REL.chainDerived(c), `${e.id}: published kind on ${c.steps.map((x) => x.k)}`);
+    if (e.rel.level !== "high" || e.rel.kind !== "measured") continue;
+    measured++;
+    assert.ok(!REL.chainDerived(c) && !e.rel.sd, `${e.id}: High measured row with a transfer step (†)`);
+    const single = c.steps.filter((x) => REL.SINGLE_SOURCE_KINDS.has(x.k)).map((x) => x.k);
+    assert.deepEqual(single, [], `${e.id}: High measured row with a single-source step`);
+    const age = c.steps.filter((x) => x.k === "T45" || x.k === "T90").map((x) => x.k);
+    assert.deepEqual(age, [], `${e.id}: High measured row with data older than 45 days`);
+    assert.ok(e.rel.sigma <= REL.LEVEL_SIGMA_HIGH.measured + 1e-9, `${e.id}: High measured σ ${e.rel.sigma}`);
+  }
+  for (const k of ["S4", "S5", "S6", "S7", "T", "prelim", "unresolved"]) assert.ok(REL.SINGLE_SOURCE_KINDS.has(k), `${k} not single-source`);
+  const steps = (...ks) => REL.makeChain({ steps: ks.map((k) => ({ k, s: 0.1, t: k })) });
+  assert.equal(REL.highGate(steps("S1", "P1"))?.level, "medium", "published + transfer is measured and gated");
+  assert.equal(REL.highGate(steps("S2")), null);
+  assert.equal(REL.highGate(steps("S3")), null);
+  assert.equal(REL.highGate(steps("pooled")), null);
+  assert.deepEqual(REL.highGate(steps("S3", "T45")).why, ["older than 45 days"]);
+  assert.deepEqual(REL.highGate(steps("S4")).why, ["single source"]);
+  console.log(`     High measured rows: ${measured}`);
+});
+
+test("Confirmation pooling: Plus GPT-6.2 Sol and Astra are pooled with Priors; GPT-6.1 Sol stays S4", () => {
+  const cellRows = (m) => entries.filter((e) => e.plan === "ChatGPT Plus" && e.baseModelId === m);
+  for (const m of ["gpt-6-2-sol", "gpt-6-2-astra"]) {
+    const rows = cellRows(m);
+    assert.ok(rows.length, `no ChatGPT Plus × ${m} rows`);
+    for (const e of rows) {
+      const c = chains[e.rel.chain];
+      assert.deepEqual(c.steps.map((x) => x.k), ["pooled"], `${e.id} steps`);
+      assert.equal(e.replaced.origin, "priors-repo", `${e.id}: pooled with ${e.replaced.origin}`);
+      assert.ok(Math.abs(Math.log(e.replaced.subsidy / e.subsidyMultiple)) <= Math.log(1.1), `${e.id}: upstream not within ×1.1`);
+      assert.ok(REL.daysBetween(e.replaced.pooled.date, genDate) <= 45, `${e.id}: upstream older than 45 days`);
+      // The upstream row predates the measurement it confirms.
+      assert.ok(e.replaced.pooled.date < e.dataDate, `${e.id}: upstream ${e.replaced.pooled.date} not before ${e.dataDate}`);
+      assert.ok(Math.abs(e.rel.s - 0.148) < 0.002, `${e.id}: σ_S ${e.rel.s}`);
+      assert.ok(Math.abs(e.rel.sigma - 0.172) < 0.003, `${e.id}: σ ${e.rel.sigma}`);
+      assert.ok(/^Priors measured \d+\.\d+× \(\d{4}-\d{2}-\d{2}\), within \d+% of this measurement\.$/.test(c.lines.at(-1)), `${e.id}: ${c.lines.at(-1)}`);
+      assert.ok(!c.lines.some((l) => /\b(our|we)\b/i.test(l)), `${e.id}: first person in sources`);
+    }
+  }
+  for (const e of cellRows("gpt-6-1-sol")) assert.deepEqual(chains[e.rel.chain].steps.map((x) => x.k), ["S4"], `${e.id} steps`);
+  const pooled = relStats.ownMeasurements.pooled || [];
+  assert.deepEqual(pooled.map((x) => x.cell).sort(), ["ChatGPT Plus|gpt-6-2-astra", "ChatGPT Plus|gpt-6-2-sol"]);
+  assert.ok("pooled" in REL.STEP_SIGMA, "pooled missing from STEP_SIGMA");
+});
+
+test("S3 cells name two or more accounts or sources in their source text", () => {
+  assert.equal(REL.statedSources("维护者本机Codex实测：…"), null);
+  assert.equal(REL.statedSources("issue #54：三个周窗、只计 3.8 Flash"), null);
+  assert.equal(REL.statedSources("issue #53（X）：两个 Pro 账号 9/14~9/22 轮询")?.label, "2 accounts");
+  assert.equal(REL.statedSources("五源实测加权：Observatory …")?.label, "5 sources");
+  assert.equal(REL.statedSources("V2EX受控打满，与 issue #56（轮询）两平常周 按百分点合并")?.label, "2 sources");
+  let n = 0;
+  for (const [, c] of Object.entries(chains)) {
+    const s3 = c.steps.find((x) => x.k === "S3");
+    if (!s3) continue;
+    n++;
+    const m = /^(\d+) (accounts|sources)$/.exec(s3.t);
+    assert.ok(m && Number(m[1]) >= 2, `${c.entity}: S3 labelled "${s3.t}"`);
+  }
+  for (const e of entries.filter((x) => x.origin === "fei2411")) {
+    const c = chains[e.rel.chain];
+    if (c.steps[0]?.k !== "S3" || REL.chainDerived(c)) continue;
+    const stated = REL.statedSources(e.sourceNote);
+    assert.ok(stated && stated.label === c.steps[0].t, `${e.id}: S3 "${c.steps[0].t}" but the source states ${stated?.label ?? "no count"}`);
+  }
+  // A one-account chain never prints a plural account count.
+  for (const c of Object.values(chains)) for (const x of c.steps) if (x.k === "S4") assert.ok(!/\b([2-9]|\d{2,}) accounts\b/.test(x.t), `${c.entity}: S4 labelled "${x.t}"`);
+  console.log(`     S3 chains: ${n}`);
+});
+
+test("Recalibration: per-kind High shares on stats and the deploy line; recalDue after 5 deploys outside 35–65%", () => {
+  const rows = entries.map((e) => ({ kind: e.rel.kind, sigma: e.rel.sigma, level: e.rel.level }));
+  assert.deepEqual({ ...relStats.highShare }, { ...REL.highShares(rows) }, "stats.reliability.highShare");
+  for (const k of ["published", "measured"]) assert.ok(relStats.highShare[k] >= 0 && relStats.highShare[k] <= 1, `share ${k}`);
+  assert.equal(typeof relStats.recalDue, "boolean");
+  const src = fs.readFileSync(path.join(ROOT, "scripts", "refresh-data.mjs"), "utf8");
+  assert.match(src, /const deployLine = \{[^}]*\bhighShare\b[^}]*\}/, "deploy line lacks highShare");
+  const histFile = path.join(ROOT, "data", "reliability", "history.jsonl");
+  const ledger = fs.existsSync(histFile) ? fs.readFileSync(histFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  for (const l of ledger.filter((x) => x.t === "deploy" && x.highShare)) for (const k of ["published", "measured"]) assert.ok(l.highShare[k] == null || (l.highShare[k] >= 0 && l.highShare[k] <= 1), `bad deploy highShare ${JSON.stringify(l.highShare)}`);
+  // Fixture: highShares counts only High + Medium rows, against each kind's own cutoff.
+  const fx = [
+    { kind: "published", sigma: 0.1, level: "high" },
+    { kind: "published", sigma: 0.3, level: "medium" },
+    { kind: "published", sigma: 0.05, level: "low" },
+    { kind: "measured", sigma: 0.25, level: "medium" },
+    { kind: "measured", sigma: 0.27, level: "medium" },
+    { kind: "measured", sigma: 0.2, level: "speculative" },
+  ];
+  assert.deepEqual(REL.highShares(fx), { published: 0.5, measured: 0.5 });
+  const dep = (p, m) => ({ t: "deploy", d: "x", highShare: { published: p, measured: m } });
+  const cell = { id: "a|b", d: "x", v: 1, s: 0.1, k: [], x: 0 };
+  const out5 = [dep(0.5, 0.7), dep(0.5, 0.7), cell, dep(0.5, 0.8), dep(0.5, 0.71), dep(0.5, 0.9)];
+  assert.deepEqual(REL.recalDue(out5), { due: true, kinds: ["measured"] });
+  assert.equal(REL.recalDue(out5.slice(1)).due, false, "4 deploys are not enough");
+  assert.equal(REL.recalDue([...out5, dep(0.5, 0.6)]).due, false, "a deploy inside the band resets the run");
+  assert.equal(REL.recalDue([dep(0.3, 0.5), dep(0.2, 0.5), dep(0.66, 0.5), dep(0.1, 0.5), dep(0.9, 0.5)]).kinds.join(), "published", "either side of the band counts");
+  assert.equal(REL.recalDue([{ t: "deploy", d: "x" }, dep(0.1, 0.1), dep(0.1, 0.1), dep(0.1, 0.1), dep(0.1, 0.1)]).due, false, "a deploy without shares breaks the run");
+  assert.equal(REL.recalDue([dep(0.35, 0.65), dep(0.35, 0.65), dep(0.35, 0.65), dep(0.35, 0.65), dep(0.35, 0.65)]).due, false, "band edges are inside");
 });
 
 test("Cross-plan disagreements are recorded with a cell to measure and change no range", () => {
@@ -2279,8 +2393,14 @@ test("Methodology: sections, collapsed trust-level details, glyph table, plain l
   }
   const legend = html.match(/<p id="relLegend"[\s\S]*?<\/p>/)?.[0] || "";
   // The legend explains each mark in a full sentence (terse "◐ medium" labels were flagged as a regression twice)
-  for (const phrase of ["next to a circle: the plan's subsidy was worked out from a related plan or model", "before a score: the benchmark didn't run this reasoning level", "Usually within 1–3 points", "High confidence:", "usually within 25%", "Medium confidence:", "−40% to +70%", "Low confidence:", "2.5× higher or lower", "Speculative:", "Hidden by default"])
+  // "Usually within" figures follow the σ cutoffs: e^(1.2816 σ) − 1 up, 1 − e^(−1.2816 σ) down.
+  const up = (s) => `${Math.round((Math.exp(REL.Z80 * s) - 1) * 100)}%`;
+  const down = (s) => `−${Math.round((1 - Math.exp(-REL.Z80 * s)) * 100)}%`;
+  const within = [`usually within ${up(REL.LEVEL_SIGMA_HIGH.published)}`, `usually within ${up(REL.LEVEL_SIGMA_HIGH.measured)}`, `${down(REL.LEVEL_SIGMA.medium)} to +${up(REL.LEVEL_SIGMA.medium)}`];
+  assert.deepEqual(within, ["usually within 26%", "usually within 40%", "−40% to +67%"], "cutoffs moved: update the legend and Methodology figures");
+  for (const phrase of ["next to a circle: the plan's subsidy was worked out from a related plan or model", "before a score: the benchmark didn't run this reasoning level", "Usually within 1–3 points", "High confidence:", ...within, "Medium confidence:", "Low confidence:", "2.5× higher or lower", "Speculative:", "Hidden by default"])
     assert.ok(legend.includes(phrase), `Legend lost its description: "${phrase}"`);
+  for (const phrase of within) assert.ok(levelsTable.includes(phrase), `Methodology level table lost "${phrase}"`);
   assert.deepEqual([...legend.matchAll(/<span class="tier-glyph">([^<]+)<\/span>/g)].map((m) => m[1]), [...app.LEVELS].map((l) => app.LEVEL_GLYPH[l]), "Legend glyph order");
   for (const l of ["low", "speculative"]) assert.match(rows.find((r) => r[4] === l)[3], /Hidden by default/, `${l} row must say Hidden by default`);
   // Plain language: formulas and σ live only inside the collapsed details
@@ -2449,6 +2569,20 @@ test("Claude models are named 'Claude …'; Fable whole-week conversion is worde
   for (const c of Object.values(chains)) for (const l of c.lines || []) assert.ok(!/^Fable only ÷/.test(l), `chain line reads like the Fable-only setting: ${l}`);
   const f51 = entries.filter((e) => e.baseModelId === "claude-fable-5-1" && e.plan === "Claude Max" && e.subsidyReadings);
   for (const e of f51) assert.ok(Math.abs(e.subsidyMultiple - e.subsidyReadings.shared) < 1e-6 && Math.abs(e.subsidyReadings.own * 2 - e.subsidyReadings.shared) < 0.01, `${e.id}: default subsidy must be the whole-week reading`);
+});
+
+test("Range mode: a point only when σ ≤ 0.18, whatever the level; page level follows kind, gate and cap", () => {
+  const app = appWithData();
+  app.state.costView = "range";
+  const rows = app.getAllEntriesResolved().filter((r) => r.effectiveCost > 0 && Number.isFinite(r.relLo));
+  const wideHigh = rows.filter((r) => r.level === "high" && r.sigma > REL.LEVEL_SIGMA.high);
+  assert.ok(wideHigh.length > 0, "no High row with σ > 0.18 to check");
+  for (const r of rows) {
+    const range = `${app.fmtUsd(r.relLo)}–${app.fmtUsd(r.relHi).replace(/^\$/, "")}`;
+    assert.equal(app.realCostText(r), r.sigma > REL.LEVEL_SIGMA.high ? range : app.fmtUsd(r.effectiveCost), `${r.id} σ ${r.sigma} ${r.level}`);
+    const rl = r.rel;
+    if (app.state.costMode === "task") assert.equal(r.level, REL.worseLevel(REL.levelFromSigma(r.sigma, rl.kind), REL.levelFromScore(r.scorePts), rl.cap, rl.gate), `${r.id} page level`);
+  }
 });
 
 test("Range mode reserves room beside the bars so the range label never wraps under the bar", () => {
@@ -3140,6 +3274,17 @@ const missTopOf = () => ({ ratio: 1 / (1 - MISS_SUM.hi), top: "runs" });
 const UPSTREAM_NAME = { fei2411: "Fei2411", "priors-repo": "Priors" };
 const upstreamLine = (e) => `${UPSTREAM_NAME[e.replaced.origin]} measured ${fmtX(e.replaced.subsidy)} (${e.replaced.lines[0]}) and did not state the workload; it is not used for this row.`;
 const ownSubsidyOf = (e, m) => REL.r4(ownCellOf(e).subsidy.est) * (missFactorOf(e, m)?.f ?? 1);
+// Confirmation pool: the replaced upstream row is direct, at most 45 days old and within ×1.1 of ours.
+const ownConfirmed = (plus) => {
+  const cell = ownCellOf(plus);
+  const d = REL.lastDate(plus.replaced.lines[0]);
+  return Boolean(d && REL.daysBetween(d, genDate) <= 45 && Math.abs(Math.log(plus.replaced.subsidy / REL.r4(cell.subsidy.est))) <= Math.log(1.1));
+};
+const pooledS = (upstreamS) => REL.r4(1 / Math.sqrt(1 / REL.STEP_SIGMA.S4 ** 2 + 1 / upstreamS ** 2));
+const pooledLine = (e) => {
+  const ours = REL.r4(ownCellOf(e).subsidy.est);
+  return `${UPSTREAM_NAME[e.replaced.origin]} measured ${fmtX(e.replaced.subsidy)} (${e.replaced.pooled.date}), within ${Math.max(1, Math.ceil(Math.abs(e.replaced.subsidy / ours - 1) * 100))}% of this measurement.`;
+};
 
 test("Own measurement files: token weights, miss shares and one result file per agentic run", () => {
   assert.ok(OWN_TOKEN && OWN_MISS, "token-weights or miss-share file missing");
@@ -3277,7 +3422,8 @@ test("Own measurement: Range widens in agent and turn by the miss step and spans
       assert.ok(near(width, REL.qsum(without, rl.x?.[m]), 1e-6), `${m}: ${r.id} range σ ${width}`);
       if (MISS_MODES.includes(m)) assert.ok(width > without + 1e-4, `${m}: ${r.id} range not widened (${width} vs ${without})`);
       else assert.ok(near(width, without, 1e-9), `${m}: ${r.id} range widened without a miss step`);
-      if (r.level !== "high") assert.equal(app.realCostText(r), `${app.fmtUsd(r.relLo)}–${app.fmtUsd(r.relHi).replace(/^\$/, "")}`, `${m}: ${r.id} Range text`);
+      if (r.sigma > REL.LEVEL_SIGMA.high) assert.equal(app.realCostText(r), `${app.fmtUsd(r.relLo)}–${app.fmtUsd(r.relHi).replace(/^\$/, "")}`, `${m}: ${r.id} Range text`);
+      else assert.equal(app.realCostText(r), app.fmtUsd(r.effectiveCost), `${m}: ${r.id} point text`);
     }
   }
 });
@@ -3312,7 +3458,7 @@ test("Own measurement: a contaminated verdict adds the attribution σ to that fi
   }
 });
 
-test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", () => {
+test("Own measurement: graded S4 (σ 0.2) or pooled with a confirming upstream row, no †, sources in plain sentences", () => {
   const runs = relStats.ownMeasurements.cacheMiss;
   assert.equal(runs.runs, MISS_SUM.runs);
   assert.ok(near(runs.lo, REL.r4(MISS_SUM.lo), 1e-9) && near(runs.hi, REL.r4(MISS_SUM.hi), 1e-9), `stats miss range ${runs.lo}–${runs.hi}`);
@@ -3330,8 +3476,10 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
   for (const e of ownRows) {
     const cell = ownCellOf(e);
     const ch = chains[e.rel.chain];
-    assert.deepEqual(ch.steps.map((x) => x.k), ["S4"], `${e.id} steps ${ch.steps.map((x) => x.k)}`);
-    assert.ok(near(e.rel.s, REL.STEP_SIGMA.S4), `${e.id} σ_S ${e.rel.s}`);
+    const pooled = ownConfirmed(e);
+    assert.equal(Boolean(e.replaced.pooled), pooled, `${e.id} replaced.pooled`);
+    assert.deepEqual(ch.steps.map((x) => x.k), [pooled ? "pooled" : "S4"], `${e.id} steps ${ch.steps.map((x) => x.k)}`);
+    assert.ok(near(e.rel.s, pooled ? pooledS(e.replaced.pooled.s) : REL.STEP_SIGMA.S4, 1e-4), `${e.id} σ_S ${e.rel.s}`);
     assert.equal(e.rel.sd, false, `${e.id} still marked derived`);
     assert.ok(!REL.chainDerived(ch), `${e.id} chain has a transfer step`);
     assert.equal(e.rel.cap, null, `${e.id} cap ${e.rel.cap}`);
@@ -3340,7 +3488,9 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
       `Measured with Codex: 1 account, ${cell.pp}% of the weekly limit, ${e.dataDate}`,
       `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`,
       ...(e.replaced.shown ? [upstreamLine(e)] : []),
+      ...(pooled ? [pooledLine(e)] : []),
     ]);
+    assert.ok(!(pooled && e.replaced.shown), `${e.id}: pooled and shown`);
     // An upstream measurement more than ×1.3 away is shown beside ours, never dropped.
     assert.equal(Boolean(e.replaced.shown), Math.abs(Math.log(e.replaced.subsidy / cell.subsidy.est)) > Math.log(1.3), `${e.id} replaced.shown`);
     assert.ok(e.replaced && e.replaced.subsidy > 0 && !/own-measurement/.test(e.replaced.id), `${e.id} replaced ${JSON.stringify(e.replaced)}`);
@@ -3360,8 +3510,9 @@ test("Own measurement: graded S4 (σ 0.2), no †, sources in plain sentences", 
         const cf = missFactorOf(r, mode);
         assert.equal(src[0], `Measured with Codex: 1 account, ${cell.pp}% of the weekly limit, ${r.dataDate}`);
         assert.equal(src[1], token);
-        const n = r.replaced.shown ? 3 : 2;
+        const n = r.replaced.shown || r.replaced.pooled ? 3 : 2;
         if (r.replaced.shown) assert.equal(src[2], app.plainSource(upstreamLine(r)));
+        if (r.replaced.pooled) assert.equal(src[2], app.plainSource(pooledLine(r)));
         if (cf) {
           const base = S / cf.f;
           const shares = MISS_SUM.shares.map(pct);
@@ -3436,14 +3587,17 @@ test("Own measurement: ChatGPT Pro rows of the measured models are the plan rati
       }
     }
     // Upstream value on this plan: shown when more than ×1.3 from the ratio × ours. An agreeing upstream
-    // value is the same plan ratio, not a measurement: every row keeps the S4 + P1 chain.
+    // value is the same plan ratio, not a measurement: every row keeps the Plus source step (S4, or pooled
+    // when an upstream Plus value confirmed it) + P1.
     const far = Math.abs(Math.log(e.replaced.subsidy / e.subsidyMultiple)) > Math.log(1.3);
     assert.equal(Boolean(e.replaced.shown), far, `${e.id} replaced.shown`);
     const ch = chains[e.rel.chain];
-    const derived = REL.qsum(REL.STEP_SIGMA.S4, REL.STEP_SIGMA.P1);
+    const plusS = plus.replaced.pooled ? pooledS(plus.replaced.pooled.s) : REL.STEP_SIGMA.S4;
+    const derived = REL.qsum(plusS, REL.STEP_SIGMA.P1);
     assert.ok(!("confirmedBy" in e.planRatio), `${e.id}: an upstream value confirms a plan ratio`);
-    assert.deepEqual(ch.steps.map((x) => x.k), ["S4", "P1"], `${e.id} steps`);
-    assert.ok(near(e.rel.s, REL.r4(derived), 1e-9) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
+    assert.deepEqual(ch.steps.map((x) => x.k), [plus.replaced.pooled ? "pooled" : "S4", "P1"], `${e.id} steps`);
+    assert.equal(e.rel.gate, "medium", `${e.id}: † row passes the High gate`);
+    assert.ok(near(e.rel.s, REL.r4(derived), 1e-4) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
     const from = [...new Set([UPSTREAM_NAME[plus.replaced.origin], UPSTREAM_NAME[e.replaced.origin]])].join(" and ");
     // Pro 10x / 20x: the plan name states the usage multiple (10× / 20× Plus at 5× / 10× the price = 2× per dollar).
     const usageX = Number(/\b(\d+)x\b/i.exec(e.plan)?.[1]);

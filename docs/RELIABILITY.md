@@ -4,14 +4,32 @@ Every row carries `σ`, the standard deviation of ln(real cost). The build write
 
 ## Levels
 
-| Level | Glyph | σ | 80% of values within | Score error | Shown by default |
-|---|---|---|---|---|---|
-| High | ● | ≤ 0.18 | ×1.25 | ≤ 1.5 pts | yes |
-| Medium | ◐ | ≤ 0.40 | ×1.7 | ≤ 3 pts | yes |
-| Low | ○ | ≤ 0.70 | ×2.5 | ≤ 5 pts | yes, faded |
-| Speculative | ◌ | > 0.70 | beyond ×2.5 | > 5 pts | no |
+| Level | Glyph | σ, published kind | σ, measured kind | 80% of values within | Score error | Shown by default |
+|---|---|---|---|---|---|---|
+| High | ● | ≤ 0.18 | ≤ 0.26 and no High gate | ×1.26 published / ×1.40 measured | ≤ 1.5 pts | yes |
+| Medium | ◐ | ≤ 0.40 | ≤ 0.40 | ×1.67 | ≤ 3 pts | yes |
+| Low | ○ | ≤ 0.70 | ≤ 0.70 | ×2.45 | ≤ 5 pts | no (faded when shown) |
+| Speculative | ◌ | > 0.70 | > 0.70 | beyond ×2.45 | > 5 pts | no |
 
-Row level = the worst of: the cost level from σ, the score level from the active benchmark's error, and the upstream grade (Fei2411 / Priors `high`, `medium`, `low`). A row with an M4 or M5 step, or data predating a listed quota change, is Speculative.
+Row level = the worst of: the cost level from σ and the row's kind, the score level from the active benchmark's error, the upstream grade (Fei2411 / Priors `high`, `medium`, `low`), and the High gate. A row with an M4 or M5 step, or data predating a listed quota change, is Speculative.
+
+Kind (`REL.chainKind`, `entry.rel.kind`):
+
+| Kind | Chain | High cutoff (`LEVEL_SIGMA_HIGH`) |
+|---|---|---|
+| `published` | first step S1 or S2, no transfer step | 0.18 |
+| `measured` | every other chain | 0.26 |
+
+High gates (`REL.highGate`, `entry.rel.gate = "medium"`): a measured-kind row is at most Medium when its chain has any of:
+
+| Gate | Step kinds |
+|---|---|
+| transfer (†) | P1, P2, X1, M1, M2, M3, M3far, M3proxy, M4, M5, token |
+| single source (`SINGLE_SOURCE_KINDS`) | S4, S5, S6, S7, T, prelim, unresolved |
+| data older than 45 days | T45, T90 |
+
+- `REL.levelFromSigma(σ)` without a kind uses 0.18; σ_S checks (a derived value never above its source) use it.
+- Range mode shows a single cost when σ ≤ 0.18 and `$lo–hi` otherwise, whatever the level.
 
 ## Combination
 
@@ -28,6 +46,7 @@ range = real cost × e^(±1.2816 σ)
 - An agent estimate built on an effort estimate counts the effort step once.
 - Two sources for one cell pool in log space with weights 1/σ² when they differ by ≤ 2·√(σ₁² + σ₂²); otherwise the lower-σ source is kept and widened by |ln S₁ − ln S₂| / 2.
 - Upstream grade floors σ_S: high 0.08, medium 0.18, low 0.40.
+- Level = worst of levelFromSigma(σ, kind), the score level, `rel.cap` and `rel.gate`.
 
 ## Step σ
 
@@ -43,12 +62,15 @@ Tables show σ snapped to the buckets 0.05 / 0.1 / 0.2 / 0.35 / 0.5 / 0.7 (neare
 | S2 | Official quota table through a workload mix | 0.1 |
 | S3 | Several accounts, ≥ 100 pp, within ×1.1 | 0.1 |
 | S4 | One account, own token logs + first-party meter | 0.2 |
+| pooled | Two sources of one cell pooled by 1/σ²: Fei + Priors preliminary; own measurement + a confirming upstream row | 1 / √(1/σ₁² + 1/σ₂²), 0.15 typical |
 | S5 | Screenshot: first-party panel, token breakdown, ≥ 15 pp | 0.35 |
 | T | Known account, large sample, figures in text | 0.35 |
 | S6 | Tweet, gateway panel, any other screenshot | 0.5 |
 | S7 | Claim with no numbers | 0.7 |
 | Priors | Preliminary, n users | 0.40 / √n |
 | Priors | Graded row: high / medium / low | 0.1 / 0.2 / 0.5 |
+
+Fei2411 sample rows graded `high` are S3 only when the source text states two or more accounts or sources (`REL.statedSources`): "N个…账号" → N accounts, "N源" → N sources, "A 与 B … 按百分点合并" → 2 sources (+1 per 及). Otherwise S4, labelled "1 account".
 
 Tweets and single screenshots start at S6 (Low). They start at S5 (Medium) only with a first-party panel, a token breakdown and ≥ 15 pp of quota.
 
@@ -176,7 +198,7 @@ subsidy = 100 × $ per point × 4 weeks ÷ $20
 
 - The token subsidy sets `subsidyMultiple` and `subsidyByMode` for AA Intelligence task, CursorBench and per 1M tokens.
 - σ_W on these rows, every metric: widest 95% interval of an identified weight as a ln half-width ÷ 1.96, min 0.05. ln(1.145 ÷ 0.866) ÷ 2 ÷ 1.96 = 0.073 (`REL.tokenWeightSigma`, `stats.reliability.ownMeasurements.tokenWeights`).
-- Grade: S4 (one account, own token logs + first-party meter), σ_S 0.2, no transfer step (no †), no upstream cap.
+- Grade: S4 (one account, own token logs + first-party meter), σ_S 0.2, no transfer step (no †), no upstream cap. Pooled instead when an upstream row confirms it (Confirmation, below).
 - API prices per 1M tokens: GPT-6.2 Sol and GPT-6.1 Sol $2 input, $0.10 cached, $10 output; GPT-6.2 Astra $8, $0.40, $40; source: [Artificial Analysis API](https://artificialanalysis.ai/) (`price_1m_input_tokens`, `price_1m_cache_hit_tokens`, `price_1m_output_tokens`), 2026-11-26, recorded in `kits/codex/prices.json`.
 
 ### Re-sent input (miss share)
@@ -233,7 +255,24 @@ Upstream measurement of the same cell (`entry.replaced`):
 | otherwise | not shown | runs' `top` |
 
 - GPT-6.1 Sol: Fei2411 14.93× (6 pp, 2026-11-09, workload not stated) is shown; top 1.119, σ_X 0.044, agent and turn range 9.53–10.66×. Task, CursorBench and per 1M tokens: 9.53×. Listed under [Disagreements worth measuring](#disagreements-worth-measuring).
-- GPT-6.2 Sol (Priors 9.712×) and GPT-6.2 Astra (Priors 7.656×): not shown.
+- GPT-6.2 Sol (Priors 9.712×) and GPT-6.2 Astra (Priors 7.656×): not shown as disagreements; pooled (Confirmation).
+
+Confirmation: an own-measurement cell pools with the upstream row it replaced when that row is:
+
+| Condition | Value |
+|---|---|
+| direct | no transfer step |
+| age at build | ≤ 45 days (`POOL_MAX_AGE`) |
+| ratio to ours | within ×1.1 either way (`POOL_MAX_RATIO`) |
+
+```
+σ_S    = 1 / √(1/0.2² + 1/σ_upstream²)      step kind `pooled`
+value  = ours (unchanged)
+```
+
+- Sources line: "`<name>` measured X× (`<date>`), within N% of this measurement." N = ⌈|upstream ÷ ours − 1| × 100⌉.
+- 2026-11-30: GPT-6.2 Sol, Priors 9.712× (2026-11-27, Priors medium σ 0.22) vs 9.59×: σ_S 0.148, σ 0.172, High. GPT-6.2 Astra, Priors 7.656× (2026-11-27) vs 7.47×: σ_S 0.148, σ 0.172, High. GPT-6.1 Sol: Fei2411 ×1.57 away, stays S4, Medium.
+- Data: `entry.replaced.pooled { s, date }`, `stats.reliability.ownMeasurements.pooled[] { cell, id, upstream, upstreamId, upstreamDate, upstreamS, ours, s }`.
 
 ### Sibling plans (ChatGPT Pro)
 
@@ -248,8 +287,10 @@ First sources line: "Twice our ChatGPT Plus measurement, from the Plus-to-Pro ra
 
 | Upstream value on the sibling plan | Sources | Chain | σ_S |
 |---|---|---|---|
-| more than ×1.3 from ratio × ours | its own line, `replaced.shown: true`: "`<name>` lists X× for this plan as of `<date>` and did not state the workload; it is not used for this row." | S4 + P1, marked † | √(0.2² + 0.25²) = 0.32 |
-| within ×1.3 | not shown | S4 + P1, marked † | 0.32 |
+| more than ×1.3 from ratio × ours | its own line, `replaced.shown: true`: "`<name>` lists X× for this plan as of `<date>` and did not state the workload; it is not used for this row." | the Plus source step (S4, or pooled) + P1, marked † | S4: √(0.2² + 0.25²) = 0.32; pooled: √(0.148² + 0.25²) = 0.29 |
+| within ×1.3 | not shown | the Plus source step (S4, or pooled) + P1, marked † | 0.32 / 0.29 |
+
+- Level: at most Medium (transfer gate). 2026-11-30: GPT-6.2 Sol and GPT-6.2 Astra Pro rows pooled + P1, σ 0.304; GPT-6.1 Sol Pro rows S4 + P1, σ 0.332.
 
 | Model | Pro subsidy | Upstream on Pro | Shown | Agent and turn range |
 |---|---|---|---|---|
@@ -338,7 +379,7 @@ Same cell, upstream vs our measurement (`replaced.shown: true`; no range change,
 - Fei2411 `derived/points.csv` row `chatgpt_plus::gpt-6.1-sol`: `data_date` 2026-11-09, changed 2026-11-10, workload not stated.
 - Its value, 15.16亿 tokens a month: the midpoint of two readings ($73.17 and $62.71) over one 6-point stretch (65%→71%) of a whole-percent weekly meter.
 - It replaced their 31-point reading (81%→50%): 8.70亿 tokens a month, about 8.6× on the same scale.
-- Source text: `维护者本机 Codex`. The build's `2 accounts` in the chain line is the default label for `confidence: high`.
+- Source text: `维护者本机 Codex`; graded S4, chain line `1 account`.
 
 ## Assumptions to test
 
@@ -374,7 +415,7 @@ Ledger: `data/reliability/history.jsonl`, one JSON object per line.
 | Line | Fields | Written when |
 |---|---|---|
 | cell | `d` date, `id` (`plan\|model[\|offpeak]`), `v` subsidy, `s` σ_S, `lo` / `hi` 80% range of the subsidy, `k` chain step kinds, `x` 1 derived / 0 direct | derived cell new or changed (value ±0.5%, σ ±0.005, kinds); direct cell right after a derived line |
-| deploy | `t: "deploy"`, `d`, `counts`, `quadFails`, `t3` (harness ratios, n ≥ 3), `t3Sigma` | every recorded run |
+| deploy | `t: "deploy"`, `d`, `counts`, `quadFails`, `t3` (harness ratios, n ≥ 3), `t3Sigma`, `highShare { published, measured }` | every recorded run |
 
 - Recorded when `GITHUB_ACTIONS=true` or with `node scripts/refresh-data.mjs --record-history`. Other runs read the ledger only.
 - CI: the deploy workflow appends this run's new lines to the latest `main` in a separate worktree and pushes `Record reliability history … [skip ci]` (needs `contents: write`). A failed push logs a warning and the deploy continues; that run's lines are lost.
@@ -393,6 +434,16 @@ Ledger: `data/reliability/history.jsonl`, one JSON object per line.
 | `recent` | last 50 cases |
 
 To apply a refit: copy `kinds[k].fitted` into `STEP_SIGMA` in `scripts/reliability.mjs`.
+
+High cutoffs (reported, never applied):
+
+| Field | Value |
+|---|---|
+| `stats.reliability.levelSigmaHigh` | `{ published: 0.18, measured: 0.26 }` |
+| `stats.reliability.highShare[kind]` | share of rows at High or Medium (default view) with σ ≤ the kind's cutoff; also on the deploy line |
+| `stats.reliability.recalDue`, `recalDueKinds` | true when a kind's share was outside 0.35–0.65 on each of the last 5 deploy lines (`RECAL_BAND`, `RECAL_RUNS`); a deploy line without `highShare` breaks the run |
+
+To recalibrate: set `LEVEL_SIGMA_HIGH[kind]` in `scripts/reliability.mjs` and `public/app.js` to the σ that puts half of that kind's shown rows at or under it, and update the legend and Methodology "usually within" figures (e^(1.2816 σ) − 1).
 
 `stats.reliability.lastDeploy` is the previous deploy line; `stats.reliability.history` gives the ledger size.
 
@@ -526,13 +577,13 @@ Fable on Claude Pro / Max / Ultra: `capShare` 0.5, `subsidyReadings { shared, ow
 | Fable use | With other models (`shared`), Fable only (`own`) | With other models |
 | Billing | Monthly, Yearly | Monthly |
 
-The bar chart and the table both show rows at or above the Min confidence setting. Range shows `$lo–hi` for Medium, Low and Speculative rows.
+The bar chart and the table both show rows at or above the Min confidence setting. Range shows `$lo–hi` for rows with σ > 0.18 and a single cost otherwise.
 
 ## URL parameters
 
 | Parameter | Values |
 |---|---|
-| `conf` | `h`, `m`, `s` (`l` is the default) |
+| `conf` | `h`, `l`, `s` (`m` is the default) |
 | `cost` | `range`, a max cost, or both: `cost=2,range` |
 | `fable` | `own` |
 | `billing` | `yearly` |
@@ -542,7 +593,7 @@ The bar chart and the table both show rows at or above the Min confidence settin
 
 ## Data
 
-- `entry.rel`: `level`, `sigma`, `lo`, `hi` (AA task cost, Intelligence Index, Shared); `s`; `w` and `c` per cost metric; `x` per cost metric (metric-only subsidy steps); `score { ii, agent }`; `cap`; `chain`; `flags`; `sd` (subsidy derived); `ce` (metrics with an estimated cost); `cl` (cost source labels).
+- `entry.rel`: `level`, `sigma`, `lo`, `hi` (AA task cost, Intelligence Index, Shared); `s`; `w` and `c` per cost metric; `x` per cost metric (metric-only subsidy steps); `score { ii, agent }`; `cap`; `kind` (`published`, `measured`); `gate` (`medium` or null); `chain`; `flags`; `sd` (subsidy derived); `ce` (metrics with an estimated cost); `cl` (cost source labels).
 - `entry.quotaMix[metric]`: `{ f, lo, hi }` on corrected Claude rows.
 - `entry.clientFactor[metric]`: `{ f, lo, hi, k }`; the page multiplies the subsidy by `f`.
 - `entry.subsidyByMode[metric]`: measured subsidy per cost metric on own-measurement rows; the page uses it instead of `subsidyMultiple`. `entry.cacheMiss[metric]`: `{ f, lo, hi, top, source, share, uncached, fallback }` on agent and turn; `entry.rel.d[metric]`: ln shift of the range centre. `entry.ownMeasurement`: `[{ file, workload, modes, subsidy, ci95, pp }]`. `stats.reliability.ownMeasurements`: files read, cells applied.
@@ -551,11 +602,11 @@ The bar chart and the table both show rows at or above the Min confidence settin
 - `stats.includedCredits`: row counts per status, `unmatched` plans, `subsidyUnchanged`.
 - `stats.billing`: row counts per status, `unmatched` plans, `mismatches` (stored vs official monthly price).
 - `stats.chains[id]`: `steps [{k, s, t}]`, `lines` (nearest step first), `anchors`, `flags`.
-- `stats.reliability`: σ tables, `sigmaBuckets`, thresholds, `counts`, `countsByMode`, `consistency`, `unresolved`, `priorsSkipped`, `droppedRows`, `t3Harness`, `t3HarnessFit`, `sdkClient`, `calibration`, `lastDeploy`, `history`.
+- `stats.reliability`: σ tables, `sigmaBuckets`, thresholds, `levelSigmaHigh`, `highShare`, `recalDue`, `counts`, `countsByMode`, `consistency`, `unresolved`, `priorsSkipped`, `droppedRows`, `t3Harness`, `t3HarnessFit`, `sdkClient`, `calibration`, `lastDeploy`, `history`.
 
 ## Tests
 
-`node scripts/test-site.mjs` fails when: an entry lacks `rel`; Σ step σ² ≠ rel.s²; a derived subsidy is above its anchor's level or a row above its upstream grade; an M4/M5 row is not Speculative; an expired promotion or pre-change row is listed; a failed quad or pool check has no cell to measure or still changes a range; the Priors `plans: []` records are missing; Neon is not pooled; Kimi K3.1 Pro ≠ K3 × 0.667; Fable readings are inconsistent; the Claude mix correction does not match the flag; `t3Harness` has < 5 Codex or Claude Code pairs; > 5% of Fei derived rows are unresolved; a subscription row lacks `priceUsdMonthly`; a yearly price exceeds the monthly one; a plan × model shows twice in Monthly or Yearly; the yearly subsidy ≠ subsidy × monthly ÷ yearly; a plan has no billing record; a subscription row lacks `includedCreditsStatus`; a listed credit lacks a URL or check date; Claude Max ≠ $100 or Claude Ultra ≠ $200 API credits; a subsidy changes with `includedCredits`; a plan has no included-credits record; an `unknown` record lacks a valid `reason` or `tried` date; a `listed` or `official` record lacks a URL or check date; the page-watch baseline is malformed or misses a table URL; the watch step is missing, not scheduled-only, before the tests or without `continue-on-error`; the page diff misreports readable / changed / stopped.
+`node scripts/test-site.mjs` fails when: an entry lacks `rel`; Σ step σ² ≠ rel.s²; a derived subsidy is above its anchor's level or a row above its upstream grade; an M4/M5 row is not Speculative; a High measured-kind row has a transfer, single-source or T45 / T90 step; a sampled measured row older than 45 days (any sampled row older than 90) is High; Range text is not a point exactly when σ ≤ 0.18; ChatGPT Plus × GPT-6.2 Sol or Astra is not pooled, or GPT-6.1 Sol is; an S3 step does not name 2+ accounts or sources; `highShare` differs from the rows; `recalDue` fails its fixture; an expired promotion or pre-change row is listed; a failed quad or pool check has no cell to measure or still changes a range; the Priors `plans: []` records are missing; Neon is not pooled; Kimi K3.1 Pro ≠ K3 × 0.667; Fable readings are inconsistent; the Claude mix correction does not match the flag; `t3Harness` has < 5 Codex or Claude Code pairs; > 5% of Fei derived rows are unresolved; a subscription row lacks `priceUsdMonthly`; a yearly price exceeds the monthly one; a plan × model shows twice in Monthly or Yearly; the yearly subsidy ≠ subsidy × monthly ÷ yearly; a plan has no billing record; a subscription row lacks `includedCreditsStatus`; a listed credit lacks a URL or check date; Claude Max ≠ $100 or Claude Ultra ≠ $200 API credits; a subsidy changes with `includedCredits`; a plan has no included-credits record; an `unknown` record lacks a valid `reason` or `tried` date; a `listed` or `official` record lacks a URL or check date; the page-watch baseline is malformed or misses a table URL; the watch step is missing, not scheduled-only, before the tests or without `continue-on-error`; the page diff misreports readable / changed / stopped.
 
 Tests that need history print `SKIP` until the ledger has the data:
 
