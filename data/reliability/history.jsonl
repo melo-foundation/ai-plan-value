@@ -288,3 +288,17 @@
 {"t":"deploy","d":"2026-11-30T07:33:58.693Z","counts":{"high":870,"medium":947,"low":663,"speculative":135},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
 {"t":"deploy","d":"2026-11-30T07:53:12.218Z","counts":{"high":870,"medium":947,"low":663,"speculative":135},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
 {"t":"deploy","d":"2026-11-30T08:58:38.752Z","counts":{"high":870,"medium":947,"low":663,"speculative":135},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
+{"d":"2026-11-30","id":"Kimi Allegretto|kimi-k3","v":22.026,"s":0.3904,"lo":13.36,"hi":36.33,"k":["S4","raw","M3proxy"],"x":1}
+{"d":"2026-11-30","id":"Kimi Moderato|kimi-k3","v":9.0253,"s":0.4636,"lo":4.982,"hi":16.35,"k":["S4","raw","M3proxy","P1"],"x":1}
+{"d":"2026-11-30","id":"Kimi Allegro|kimi-k3","v":16.892,"s":0.3904,"lo":10.24,"hi":27.86,"k":["S4","raw","M3proxy"],"x":1}
+{"d":"2026-11-30","id":"Kimi Plus|kimi-k3","v":4.5269,"s":0.4636,"lo":2.499,"hi":8.2,"k":["S4","raw","M3proxy","P1"],"x":1}
+{"d":"2026-11-30","id":"Kimi Pro|kimi-k3","v":11.001,"s":0.4636,"lo":6.073,"hi":19.93,"k":["S4","raw","M3proxy","P1"],"x":1}
+{"d":"2026-11-30","id":"Kimi Max|kimi-k3","v":8.4531,"s":0.4636,"lo":4.667,"hi":15.31,"k":["S4","raw","M3proxy","P1"],"x":1}
+{"d":"2026-11-30","id":"Kimi Ultra|kimi-k3","v":8.4104,"s":0.4636,"lo":4.643,"hi":15.23,"k":["S4","raw","M3proxy","P1"],"x":1}
+{"d":"2026-11-30","id":"Kimi Allegretto, legacy|kimi-k3","v":22.005,"s":0.5809,"lo":10.45,"hi":46.33,"k":["S4","raw","M3proxy","P1","P2"],"x":1}
+{"d":"2026-11-30","id":"Kimi Allegro, legacy|kimi-k3","v":16.905,"s":0.5809,"lo":8.03,"hi":35.59,"k":["S4","raw","M3proxy","P1","P2"],"x":1}
+{"d":"2026-11-30","id":"Kimi Plus|kimi-k3-1-pro","v":3.0179,"s":0.3674,"lo":1.885,"hi":4.833,"k":["S4","raw","P1","token"],"x":1}
+{"d":"2026-11-30","id":"Kimi Pro|kimi-k3-1-pro","v":7.3341,"s":0.3674,"lo":4.58,"hi":11.74,"k":["S4","raw","P1","token"],"x":1}
+{"d":"2026-11-30","id":"Kimi Max|kimi-k3-1-pro","v":5.6354,"s":0.3674,"lo":3.519,"hi":9.025,"k":["S4","raw","P1","token"],"x":1}
+{"d":"2026-11-30","id":"Kimi Ultra|kimi-k3-1-pro","v":5.6069,"s":0.3674,"lo":3.501,"hi":8.979,"k":["S4","raw","P1","token"],"x":1}
+{"t":"deploy","d":"2026-11-30T09:32:32.083Z","counts":{"high":871,"medium":945,"low":655,"speculative":145},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
