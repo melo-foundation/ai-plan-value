@@ -43,6 +43,9 @@ export const STEP_SIGMA = {
   promo: 0.2, // sample taken in a promo period and re-based
   attribution: 0.15, // other usage possible in the window
   raw: 0.1, // raw token total, no per-kind breakdown
+  // Sibling plan whose name states its usage multiple of the measured plan (ChatGPT Pro 10x / 20x =
+  // 10× / 20× Plus usage at 5× / 10× the price): vendor-stated; the step covers rounding and per-model limits.
+  P0: 0.1,
   P1: 0.25, // sibling plan, official ratio
   P2: 0.35, // sibling plan, ruled ratio or window multiplier
   X1: 0.15, // sibling plan via the model's measured ratio to an anchor model (+ σ of the cells used)
@@ -118,7 +121,7 @@ export function t3HarnessSigma(groups) {
   const raw = Math.sqrt(v);
   return { sigma: Math.min(0.35, Math.max(0.15, raw)), raw: Number(raw.toFixed(4)), groups: g.length };
 }
-export const TRANSFER_KINDS = new Set(["P1", "P2", "X1", "M1", "M2", "M3", "M3far", "M3proxy", "M4", "M5", "token"]);
+export const TRANSFER_KINDS = new Set(["P0", "P1", "P2", "X1", "M1", "M2", "M3", "M3far", "M3proxy", "M4", "M5", "token"]);
 export const CAPPED_KINDS = new Set(["M4", "M5"]);
 
 export const qsum = (...xs) => Math.sqrt(xs.reduce((a, x) => a + (Number.isFinite(x) ? x * x : 0), 0));

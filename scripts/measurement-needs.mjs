@@ -49,7 +49,7 @@ export const OLD_DAYS = 60;
 const MEASURED_STEPS = new Set(["S3", "S4", "S5", "S6", "T", "prelim", "priors", "pooled"]);
 const PRICED_TEXT = new Set(["official credits", "list price"]);
 // Steps that carry a value from another plan (scripts/reliability.mjs STEP_SIGMA).
-const PLAN_STEPS = new Set(["P1", "P2"]);
+const PLAN_STEPS = new Set(["P0", "P1", "P2"]);
 // Added after the weight factor to a never-measured plan. The rest of the score is at most
 // (100 × (0.85 + 1) + 40 × 2 + 30) × 1 = 295, so these plans rank above every plan with a measurement.
 export const NEVER_MEASURED = 300;
@@ -206,10 +206,10 @@ function shortFrom(from, plan) {
  */
 function planRuleText(chain, entityName, plan) {
   const st = chain?.steps || [];
-  if (!st.some((s) => s.k === "P1" || s.k === "P2")) return null;
+  if (!st.some((s) => PLAN_STEPS.has(s.k))) return null;
   // Our own plan ratio: step text "<plan> × <ratio>".
-  const own = st.map((s) => /^(.+) × ([\d.]+)$/.exec(s.t)).find(Boolean);
-  if (own) return `the ${shortFrom(own[1], plan)} × ${own[2]} rule`;
+  const own = st.map((s) => /^(.+?) × ([\d.]+)(, stated in the plan name)?$/.exec(s.t)).find(Boolean);
+  if (own) return own[3] ? `the ${shortFrom(own[1], plan)} × ${own[2]} ratio in the plan name` : `the ${shortFrom(own[1], plan)} × ${own[2]} rule`;
   const from = (chain.anchors || []).map((a) => entityName.get(a)?.plan).find((p) => p && p !== plan);
   const r = (chain.lines || []).map((l) => / × ([\d.]+) \((?:official|ruled|Priors) plan ratio\)$/.exec(l)).find(Boolean)?.[1];
   if (from && r) return `the ${shortFrom(from, plan)} × ${Number(Number(r).toFixed(3))} rule`;

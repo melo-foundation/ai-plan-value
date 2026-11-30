@@ -3599,9 +3599,10 @@ test("Own measurement: ChatGPT Pro rows of the measured models are the plan rati
     assert.equal(Boolean(e.replaced.shown), far, `${e.id} replaced.shown`);
     const ch = chains[e.rel.chain];
     const plusS = plus.replaced.pooled ? pooledS(plus.replaced.pooled.s) : REL.STEP_SIGMA.S4;
-    const derived = REL.qsum(plusS, REL.STEP_SIGMA.P1);
+    const ratioStep = e.planRatio.statedBy ? "P0" : "P1";
+    const derived = REL.qsum(plusS, REL.STEP_SIGMA[ratioStep]);
     assert.ok(!("confirmedBy" in e.planRatio), `${e.id}: an upstream value confirms a plan ratio`);
-    assert.deepEqual(ch.steps.map((x) => x.k), [plus.replaced.pooled ? "pooled" : "S4", "P1"], `${e.id} steps`);
+    assert.deepEqual(ch.steps.map((x) => x.k), [plus.replaced.pooled ? "pooled" : "S4", ratioStep], `${e.id} steps`);
     assert.equal(e.rel.gate, "medium", `${e.id}: † row passes the High gate`);
     assert.ok(near(e.rel.s, REL.r4(derived), 1e-4) && e.rel.sd === true, `${e.id} σ_S ${e.rel.s}`);
     const from = [...new Set([UPSTREAM_NAME[plus.replaced.origin], UPSTREAM_NAME[e.replaced.origin]])].join(" and ");
@@ -3859,7 +3860,7 @@ test("Most needed: a plan never measured, with a value from a rule, ranks above 
   for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 500"]) {
     const p = listed.find((x) => x.plan === plan);
     assert.ok(p?.neverMeasured, `${plan} is not never-measured`);
-    assert.equal(p.reasons[0], "never measured: values from the Plus × 2 rule", plan);
+    assert.equal(p.reasons[0], plan === "ChatGPT Pro 10x" ? "never measured: values from the Plus × 2 ratio in the plan name" : "never measured: values from the Plus × 2 rule", plan);
   }
   // Pro 20x has one first-hand measurement (GPT-6 Astra); it still ranks right after the never-measured plans.
   assert.ok(listed.findIndex((p) => p.plan === "ChatGPT Pro 20x") <= firstOther + 2, "ChatGPT Pro 20x is not near the top");

@@ -80,6 +80,7 @@ Add-ons: integer % reading over Δ pp `0.41/Δ`; promo period 0.2; attribution i
 
 | Id | Step | σ |
 |---|---|---|
+| P0 | Sibling plan, usage multiple stated in the plan name (ChatGPT Pro 10x, 20x) | 0.1 |
 | P1 | Sibling plan, official ratio | 0.2 |
 | P2 | Sibling plan, ruled ratio (Fei2411) or a fixed ratio in Priors | 0.35 |
 | X1 | Sibling plan via the model's measured ratio to an anchor model | 0.2 + pooled σ of the cells used |
@@ -290,7 +291,7 @@ First sources line: "Twice our ChatGPT Plus measurement, from the Plus-to-Pro ra
 | more than ×1.3 from ratio × ours | its own line, `replaced.shown: true`: "`<name>` lists X× for this plan as of `<date>` and did not state the workload; it is not used for this row." | the Plus source step (S4, or pooled) + P1, marked † | S4: √(0.2² + 0.25²) = 0.32; pooled: √(0.148² + 0.25²) = 0.29 |
 | within ×1.3 | not shown | the Plus source step (S4, or pooled) + P1, marked † | 0.32 / 0.29 |
 
-- Level: at most Medium (transfer gate). 2026-11-30: GPT-6.2 Sol and GPT-6.2 Astra Pro rows pooled + P1, σ 0.304; GPT-6.1 Sol Pro rows S4 + P1, σ 0.332.
+- Level: at most Medium (transfer gate). 2026-11-30: Pro 10x / 20x × GPT-6.2 Sol and GPT-6.2 Astra pooled + P0, σ 0.199; × GPT-6.1 Sol S4 + P0, σ 0.240; Pro 500 pooled + P1, σ 0.304, and S4 + P1, σ 0.332.
 
 | Model | Pro subsidy | Upstream on Pro | Shown | Agent and turn range |
 |---|---|---|---|---|

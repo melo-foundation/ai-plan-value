@@ -4524,6 +4524,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         const measuredFee = entries.find((x) => x.plan === cell.plan && x.priceUsd > 0)?.priceUsd;
         const feeX = e.priceUsd > 0 && measuredFee > 0 ? e.priceUsd / measuredFee : null;
         const stated = usageX > 0 && feeX > 0 && Math.abs(usageX / feeX - ratio) < 0.01;
+        if (stated) derived[1] = { k: "P0", s: REL.STEP_SIGMA.P0, t: `${cell.plan} × ${ratio}, stated in the plan name` };
         const vendor = { ChatGPT: "OpenAI" }[family] || family;
         const fmtN = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
         const lines = [
