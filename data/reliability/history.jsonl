@@ -258,3 +258,31 @@
 {"t":"deploy","d":"2026-11-30T06:04:02.661Z","counts":{"high":880,"medium":992,"low":610,"speculative":133},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
 {"t":"deploy","d":"2026-11-30T06:16:56.008Z","counts":{"high":880,"medium":992,"low":610,"speculative":133},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
 {"t":"deploy","d":"2026-11-30T06:39:26.563Z","counts":{"high":880,"medium":992,"low":610,"speculative":133},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
+{"d":"2026-11-30","id":"ChatGPT Pro 500|gpt-5-6-luna","v":21.456,"s":0.3996,"lo":12.86,"hi":35.81,"k":["S3","reading","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 500|gpt-6-astra","v":23.373,"s":0.4062,"lo":13.89,"hi":39.34,"k":["S3","raw","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 500|gpt-6-sol","v":32.34,"s":0.3996,"lo":19.38,"hi":53.97,"k":["S3","reading","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 20x|gpt-6-sol","v":32.34,"s":0.3996,"lo":19.38,"hi":53.97,"k":["S3","reading","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 10x|gpt-6-sol","v":32.34,"s":0.3996,"lo":19.38,"hi":53.97,"k":["S3","reading","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 500|gpt-6-luna","v":13.528,"s":0.3996,"lo":8.107,"hi":22.58,"k":["S3","reading","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 20x|gpt-6-luna","v":13.528,"s":0.3996,"lo":8.107,"hi":22.58,"k":["S3","reading","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 10x|gpt-6-luna","v":13.528,"s":0.3996,"lo":8.107,"hi":22.58,"k":["S3","reading","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"X Ultra|grok-4-6","v":18.221,"s":0.3937,"lo":11,"hi":30.18,"k":["S3","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"SuperGrok Plus, legacy|grok-4-6","v":11.639,"s":0.5268,"lo":5.925,"hi":22.86,"k":["S3","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"SuperGrok Heavy, legacy|grok-4-6","v":9.718,"s":0.3937,"lo":5.867,"hi":16.1,"k":["S3","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"SuperGrok, legacy|grok-4-6","v":9.718,"s":0.3937,"lo":5.867,"hi":16.1,"k":["S3","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"X Plus|grok-4-6","v":9.1106,"s":0.3937,"lo":5.501,"hi":15.09,"k":["S3","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"X Ultra|grok-4-7","v":20.199,"s":0.4301,"lo":11.64,"hi":35.05,"k":["S4","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"SuperGrok Plus, legacy|grok-4-7","v":12.938,"s":0.5545,"lo":6.357,"hi":26.33,"k":["S4","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"SuperGrok Heavy, legacy|grok-4-7","v":10.773,"s":0.4301,"lo":6.208,"hi":18.69,"k":["S4","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"SuperGrok, legacy|grok-4-7","v":10.773,"s":0.4301,"lo":6.208,"hi":18.69,"k":["S4","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"X Plus|grok-4-7","v":10.099,"s":0.4301,"lo":5.82,"hi":17.53,"k":["S4","T45","P2"],"x":1}
+{"d":"2026-11-30","id":"Kimi Allegretto, legacy|kimi-k3","v":22.005,"s":0.5454,"lo":10.94,"hi":44.27,"k":["S4","raw","M3proxy","P1","P2"],"x":1}
+{"d":"2026-11-30","id":"Kimi Allegro, legacy|kimi-k3","v":16.905,"s":0.5454,"lo":8.403,"hi":34.01,"k":["S4","raw","M3proxy","P1","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 500|gpt-5-6-terra","v":36.222,"s":0.5701,"lo":17.44,"hi":75.21,"k":["S4","raw","T90","M3","P2"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 500|gpt-6-2-astra","v":14.94,"s":0.3202,"lo":9.912,"hi":22.52,"k":["S4","P1"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 20x|gpt-6-2-astra","v":14.94,"s":0.3202,"lo":9.912,"hi":22.52,"k":["S4","P1"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 10x|gpt-6-2-astra","v":14.94,"s":0.3202,"lo":9.912,"hi":22.52,"k":["S4","P1"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 500|gpt-6-2-sol","v":19.181,"s":0.3202,"lo":12.73,"hi":28.91,"k":["S4","P1"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 20x|gpt-6-2-sol","v":19.181,"s":0.3202,"lo":12.73,"hi":28.91,"k":["S4","P1"],"x":1}
+{"d":"2026-11-30","id":"ChatGPT Pro 10x|gpt-6-2-sol","v":19.181,"s":0.3202,"lo":12.73,"hi":28.91,"k":["S4","P1"],"x":1}
+{"t":"deploy","d":"2026-11-30T07:33:58.693Z","counts":{"high":870,"medium":947,"low":663,"speculative":135},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
