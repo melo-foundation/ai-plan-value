@@ -63,7 +63,7 @@ Pick a plan you pay for, measure the model in **Measure first** if the kit's pag
 | 55 | Google AI Pro | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/antigravity.md) · untested |
 | 56 | Google AI Ultra 20x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/antigravity.md) · untested |
 | 57 | Google AI Ultra 5x | Antigravity CLI / Web | 2 of 3 models borrowed; Gemini 4 Carbon from Gemini 4 Neon (Fei + Priors, Nov) | Gemini 4 Carbon | [Kit: Antigravity CLI](harness/antigravity.md) · untested |
-| 58 | ChatGPT Plus | Codex / Web | 1 of 8 models borrowed; GPT-5.6 Terra from GPT 5.6 Sol (1 account, July); GPT-6 Astra: 2 accounts, Sept; 1 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) |
+| 58 | ChatGPT Plus | Codex / Web | 1 of 8 models borrowed; GPT-5.6 Terra from GPT 5.6 Sol (1 account, July); GPT-6 Astra: 1 account, Sept; 1 of 8 models low confidence; 5 of 8 models older than 60 days | GPT-6 Astra | [Kit: Codex](codex/README.md) |
 | 59 | SuperGrok | Grok Web / App | Grok 4.7: 1 account, Sept; both models older than 60 days | Grok 4.7 | [Kit: Grok Build, meter typed by hand](harness/grok.md) · untested |
 | 60 | Cursor Pro | Cursor IDE | 1 account, Aug; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
 | 61 | Cursor Ultra | Cursor IDE | 1 account, Sept; older than 60 days | Grok 4.6 | [Kit: Cursor CLI, meter typed by hand](harness/cursor.md) · untested |
