@@ -74,7 +74,7 @@ const state = {
   maxCostIdx: 4,
   hideLegacy: true,
   hideOffPeak: true,
-  minConf: "low", // lowest reliability level shown: high | medium | low | speculative (levels are thirds, so only Speculative is hidden by default)
+  minConf: "medium", // lowest reliability level shown: high | medium | low | speculative
   costView: "point", // "point" | "range" (80% band in Real cost cells)
   fableCap: "shared", // "shared" | "own" (Fable only) reading for Fable on Claude plans
   billing: "monthly", // "monthly" | "yearly" (annual fee / 12 where an official annual price exists)
@@ -1426,7 +1426,7 @@ function syncUrlFromState() {
     if (!state.cheapestEffortOnly) params.set("efforts", "all");
     if (!state.hideLegacy) params.set("legacy", "1");
     if (!state.hideOffPeak) params.set("offpeak", "1");
-    if (state.minConf !== "low") params.set("conf", LEVEL_PARAM[state.minConf]);
+    if (state.minConf !== "medium") params.set("conf", LEVEL_PARAM[state.minConf]);
     if (state.fableCap === "own") params.set("fable", "own");
     if (state.billing === "yearly") params.set("billing", "yearly");
     if (state.hideCnPortal) params.set("nocn", "1");
@@ -1801,7 +1801,7 @@ $("resetSettingsBtn").addEventListener("click", () => {
   state.maxCostIdx = 4;
   state.hideLegacy = true;
   state.hideOffPeak = true;
-  state.minConf = "low";
+  state.minConf = "medium";
   state.costView = "point";
   state.fableCap = "shared";
   state.billing = "monthly";

@@ -2214,10 +2214,10 @@ test("Legacy URL params: bench implies mode, mode=task written when needed, est/
       assert.equal(b.state.costMode, mode, `round trip mode ${a.location.search}`);
     }
   }
-  // Min confidence: default Low (levels are thirds; only Speculative hidden); legacy estimate params; conf= wins
+  // Min confidence: default Medium; legacy estimate params; conf= wins
   for (const [q, want] of [
-    ["", "low"],
-    ["conf=bogus", "low"],
+    ["", "medium"],
+    ["conf=bogus", "medium"],
     ["est=0", "high"],
     ["est=h", "medium"],
     ["est=hm", "low"],
@@ -2235,7 +2235,7 @@ test("Legacy URL params: bench implies mode, mode=task written when needed, est/
     ["conf=s", "speculative"],
   ]) assert.equal(st(q).minConf, want, `?${q} → minConf ${want}`);
   // Legacy params are rewritten as conf= (and dropped at the default)
-  for (const [q, want] of [["est=hm", ""], ["extrap=1", "?conf=s"], ["nointerp=1", "?conf=h"], ["est=h", "?conf=m"], ["noest=1", "?conf=m"]]) {
+  for (const [q, want] of [["est=hm", "?conf=l"], ["extrap=1", "?conf=s"], ["nointerp=1", "?conf=h"], ["est=h", ""], ["noest=1", ""]]) {
     const a = loadApp(q);
     a.syncUrlFromState();
     assert.equal(a.location.search, want, `?${q} rewritten as ${a.location.search}`);
@@ -2244,7 +2244,7 @@ test("Legacy URL params: bench implies mode, mode=task written when needed, est/
 
 test("Reliability display: glyph after the model name, tooltip on the whole name, footer wording, chart follows Min confidence", () => {
   const app = appWithData();
-  assert.equal(app.state.minConf, "low", "Min confidence default must be Low: levels are thirds, only Speculative is hidden");
+  assert.equal(app.state.minConf, "medium", "Min confidence default must be Medium");
   const checkNames = (htmlText, cls, where) => {
     const names = [...htmlText.matchAll(new RegExp(`<div class="${cls}"( title="([^"]*)")?>([\\s\\S]*?)</div>`, "g"))];
     assert.ok(names.length > 0, `${where}: no model names rendered`);
@@ -2261,7 +2261,7 @@ test("Reliability display: glyph after the model name, tooltip on the whole name
   const nBars = checkNames(chart, "bar-model", "bar chart");
   assert.equal(countOf(chart, /<span class="bar-val">[^<]*<\/span>/g), nBars, "cost cell must hold only the cost (no glyph)");
   checkNames(app.$("rows").innerHTML, "model", "table");
-  assert.ok(!/rel-speculative/.test(chart + app.$("rows").innerHTML), "Speculative rows must be hidden by default");
+  assert.ok(!/rel-(low|speculative)/.test(chart + app.$("rows").innerHTML), "Low and Speculative rows must be hidden by default");
 
   // Tooltip text
   for (const mode of ["task", "turn"]) {
@@ -2357,8 +2357,7 @@ test("Methodology: sections, collapsed trust-level details, glyph table, plain l
   for (const phrase of ["next to a circle: the plan's subsidy was worked out from a related plan or model", "before a score: the benchmark didn't run this reasoning level", "Usually within 1–3 points", "High confidence: the most certain third", "Medium confidence: the middle third", "Low confidence: the least certain third", "Speculative:", "more than 2.5× higher or lower", "Hidden by default"])
     assert.ok(legend.includes(phrase), `Legend lost its description: "${phrase}"`);
   assert.deepEqual([...legend.matchAll(/<span class="tier-glyph">([^<]+)<\/span>/g)].map((m) => m[1]), [...app.LEVELS].map((l) => app.LEVEL_GLYPH[l]), "Legend glyph order");
-  assert.match(rows.find((r) => r[4] === "speculative")[3], /Hidden by default/, "speculative row must say Hidden by default");
-  assert.doesNotMatch(rows.find((r) => r[4] === "low")[3], /Hidden by default/, "low rows are shown by default");
+  for (const l of ["low", "speculative"]) assert.match(rows.find((r) => r[4] === l)[3], /Hidden by default/, `${l} row must say Hidden by default`);
   // Plain language: formulas and σ live only inside the collapsed details
   const outside = dlg.replace(details[0], "");
   for (const jargon of ["σ", "ln(", "e<sup>", "1/σ²", "quota-weight"]) assert.ok(!outside.includes(jargon), `Jargon "${jargon}" outside the collapsed details`);
