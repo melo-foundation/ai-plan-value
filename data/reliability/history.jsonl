@@ -286,3 +286,4 @@
 {"d":"2026-11-30","id":"ChatGPT Pro 20x|gpt-6-2-sol","v":19.181,"s":0.3202,"lo":12.73,"hi":28.91,"k":["S4","P1"],"x":1}
 {"d":"2026-11-30","id":"ChatGPT Pro 10x|gpt-6-2-sol","v":19.181,"s":0.3202,"lo":12.73,"hi":28.91,"k":["S4","P1"],"x":1}
 {"t":"deploy","d":"2026-11-30T07:33:58.693Z","counts":{"high":870,"medium":947,"low":663,"speculative":135},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
+{"t":"deploy","d":"2026-11-30T07:53:12.218Z","counts":{"high":870,"medium":947,"low":663,"speculative":135},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
