@@ -16,6 +16,9 @@ import { VENDORS } from "../billing/vendors.mjs";
 import { callFromBody } from "../billing/drivers.mjs";
 import { parsePrices, taskCeilingUsd } from "../billing/run.mjs";
 import { startVendor } from "./fake-vendor.mjs";
+import * as E from "../billing/errors.mjs";
+import * as S from "../billing/status.mjs";
+import http from "node:http";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const KITS = path.resolve(here, "..", "..");
@@ -405,4 +408,366 @@ test("kit subcommands reach the shared check: quota-probe, api-plan and harness-
   assert.match(hq.stderr, /set GEMINI_API_KEY/);
   const bad = spawnSync(process.execPath, [path.join(KITS, "harness/scripts/harness-quota.mjs"), "billing-check", "--harness", "grok"], { env, encoding: "utf8" });
   assert.match(bad.stderr + bad.stdout, /--harness gemini \| qwen/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// vendor errors, report links, tested and untested endings
+// ---------------------------------------------------------------------------------------------
+
+
+const lastLine = (s) => s.trim().split("\n").pop();
+const linkOf = (s) => (s.match(/https:\/\/github\.com\/\S+\/issues\/new\?\S+/) || [null])[0];
+const noLink = (r) => assert.ok(!/issues\/new/.test(r.out + r.err), `a setup failure printed a link:\n${r.out}${r.err}`);
+/** The failure link: billing-check form, result fails, the reason; its report holds counts and reasons only. */
+const failLink = (r, vendor, reasonRe) => {
+  const url = linkOf(r.out);
+  assert.ok(url, `no report link:\n${r.out}\n${r.err}`);
+  const q = new URL(url).searchParams;
+  assert.equal(q.get("template"), "billing-check.yml");
+  assert.equal(q.get("result"), "fails");
+  assert.equal(q.get("vendor"), vendor);
+  assert.match(q.get("reason"), reasonRe);
+  const rep = JSON.parse(q.get("report"));
+  assert.equal(rep.schema, "kit-billing-check-failure/1");
+  assert.equal(rep.result, "fails");
+  assert.deepEqual(Object.keys(rep).sort(), ["calls", "date", "failure", "http", "kit", "kitCommit", "method", "model", "os", "reason", "region", "result", "schema", "stage", "tasks", "tool", "toolVersion", "vendor"]);
+  assert.ok(!/closest ids/.test(JSON.stringify(rep)), "model ids beyond the model id in the report");
+  return rep;
+};
+const statusFile = (billing) => {
+  const f = path.join(tmpdir("bc-status"), "status.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: "kit-status/1", kits: {}, billing }));
+  return f;
+};
+const TESTED_XAI = { xai: { name: "xAI", tools: { api: { status: "tested", date: "2026-12-01", verdict: "matches", evidence: "x" } } } };
+const closedPort = async () => {
+
+  const s = http.createServer();
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  const port = s.address().port;
+  await new Promise((r) => s.close(r));
+  return port;
+};
+
+test("errors: each vendor's documented error shape maps to its kind", () => {
+  const cases = [
+    ["openai", 404, { error: { message: "The model `gpt-x` does not exist or you do not have access to it.", type: "invalid_request_error", code: "model_not_found" } }, "model"],
+    ["openai", 401, { error: { message: "Incorrect API key provided: sk-abc***xyz.", type: "invalid_request_error", code: "invalid_api_key" } }, "auth"],
+    ["openai", 429, { error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", code: "insufficient_quota" } }, "credit"],
+    ["openai", 429, { error: { message: "Rate limit reached for gpt-x on requests per min (RPM).", type: "requests", code: "rate_limit_exceeded" } }, "rate"],
+    ["anthropic", 404, { type: "error", error: { type: "not_found_error", message: "model: claude-x" } }, "model"],
+    ["anthropic", 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, "auth"],
+    ["anthropic", 400, { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }, "credit"],
+    ["anthropic", 429, { type: "error", error: { type: "rate_limit_error", message: "Number of request tokens has exceeded your per-minute rate limit" } }, "rate"],
+    ["anthropic", 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, "server"],
+    ["deepseek", 400, { error: { message: "Model Not Exist", type: "invalid_request_error" } }, "model"],
+    ["deepseek", 402, { error: { message: "Insufficient Balance", type: "unknown_error" } }, "credit"],
+    ["deepseek", 401, { error: { message: "Authentication Fails, Your api key: ****cdef is invalid", type: "authentication_error" } }, "auth"],
+    ["moonshot", 404, { error: { message: "Not found the model kimi-x or Permission denied", type: "resource_not_found_error" } }, "model"],
+    ["moonshot", 429, { error: { message: "Your account is suspended, please check your plan and billing details", type: "exceeded_current_quota_error" } }, "credit"],
+    ["moonshot", 401, { error: { message: "Invalid Authentication", type: "invalid_authentication_error" } }, "auth"],
+    ["stepfun", 404, { error: { message: "model not found", type: "invalid_request_error" } }, "model"],
+    ["stepfun", 402, { error: { message: "insufficient balance", type: "invalid_request_error" } }, "credit"],
+    ["xai", 400, { code: "Client specified an invalid argument", error: "Incorrect API key provided: xa***cd. You can obtain an API key from https://console.x.ai." }, "auth"],
+    ["xai", 404, { code: "Some requested entity was not found", error: "The model grok-x does not exist or your team does not have access to it." }, "model"],
+    ["xai", 403, { code: "The caller does not have permission", error: "Your newly created team doesn't have any credits yet." }, "credit"],
+    ["gemini", 404, { error: { code: 404, message: "models/gemini-x is not found for API version v1beta, or is not supported for generateContent.", status: "NOT_FOUND" } }, "model"],
+    ["gemini", 400, { error: { code: 400, message: "* GenerateContentRequest.model: unexpected model name format", status: "INVALID_ARGUMENT" } }, "model"],
+    ["gemini", 400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } }, "auth"],
+    ["gemini", 429, { error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } }, "rate"],
+    ["qwen", 404, { error: { code: "model_not_found", message: "The model `qwen-x` does not exist or you do not have access to it." } }, "model"],
+    ["qwen", 400, { error: { code: "Arrearage", message: "Access denied, please make sure your account is in good standing." } }, "credit"],
+    ["qwen", 401, { error: { code: "invalid_api_key", message: "Incorrect API key provided." } }, "auth"],
+    ["glm", 400, { error: { code: "1211", message: "模型不存在，请检查模型代码。" } }, "model"],
+    ["glm", 429, { error: { code: "1113", message: "您的账户已欠费，请充值后重试。" } }, "credit"],
+    ["glm", 401, { error: { code: "1002", message: "Authorization Token非法，请确认Authorization Token正确传递。" } }, "auth"],
+    ["glm", 429, { error: { code: "1302", message: "您当前使用该API的并发数过高" } }, "rate"],
+    ["minimax", 200, { base_resp: { status_code: 1008, status_msg: "insufficient balance" } }, "credit"],
+    ["minimax", 200, { base_resp: { status_code: 1004, status_msg: "login fail: Please carry the API secret key" } }, "auth"],
+    ["mimo", 404, { error: { message: "model mimo-x does not exist" } }, "model"],
+    ["mistral", 400, { object: "error", message: "Invalid model: mistral-x", type: "invalid_model", code: "1500" }, "model"],
+    ["mistral", 401, { message: "Unauthorized", request_id: "r" }, "auth"],
+    ["mistral", 502, null, "server"],
+    ["openai", 400, { error: { message: "Unrecognized request argument supplied: max_completion_tokens" } }, "http"],
+  ];
+  for (const [vendor, status, json, want] of cases) assert.equal(E.classify(vendor, { status, json }).kind, want, `${vendor} ${status} ${JSON.stringify(json)}`);
+  assert.deepEqual(E.classify("deepseek", { status: null, error: "ECONNREFUSED" }), { kind: "network", status: null, code: "ECONNREFUSED" });
+  assert.equal(E.classify("gemini", { status: 404, json: cases[20][2] }).code, "NOT_FOUND", "a numeric code equal to the status gives way to the named status");
+  assert.equal(E.safeCode("sk-abc def"), null);
+});
+
+test("errors: tool output (Claude Code, Gemini CLI) → the vendor's error; closest model ids", () => {
+  const cc = JSON.stringify({ type: "result", is_error: true, result: 'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}' });
+  const a = E.errorFromText(`${JSON.stringify({ type: "system", subtype: "init" })}\n${cc}\n`);
+  assert.equal(a.status, 404);
+  assert.equal(E.classify("anthropic", a).kind, "model");
+  assert.equal(E.classify("anthropic", E.errorFromText("Invalid API key · Fix external API key")).kind, "auth");
+  const g = E.errorFromText('[API Error: {"error":{"code":404,"message":"models/gemini-x is not found for API version v1beta","status":"NOT_FOUND"}}]');
+  assert.equal(g.status, 404);
+  assert.equal(E.classify("gemini", g).kind, "model");
+  assert.equal(E.errorFromText("Something went wrong"), null);
+  assert.deepEqual(E.closestIds("gpt-6.2-sol", ["text-embedding-3", "gpt-4o", "gpt-6.2-sol-2026-11-01", "gpt-6.1-terra"], 2), ["gpt-6.2-sol-2026-11-01", "gpt-6.1-terra"]);
+});
+
+test("model rejected, with a models list: one line naming --model and --price-as, the closest ids, the failure link and the untested ending", async () => {
+  const v = await startVendor({ flavor: "openai", models: ["text-embedding-3", "gpt-4o", "gpt-6.2-sol-2026-11-01", "gpt-6.1-terra"], chatErrors: [{ status: 404, body: { error: { message: `The model \`gpt-6.2-sol\` does not exist or you do not have access to it. Key ${KEY}`, type: "invalid_request_error", code: "model_not_found" } } }] });
+  try {
+    const r = await run(["--vendor", "openai", "--wait", "0"], { env: { OPENAI_API_KEY: KEY, OPENAI_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^error: OpenAI rejected model gpt-6\.2-sol \(HTTP 404 model_not_found\): pass --model <its API id> --price-as gpt-6\.2-sol$/m);
+    assert.match(r.err, /^closest ids: gpt-6\.2-sol-2026-11-01, gpt-6\.1-terra, gpt-4o$/m);
+    const rep = failLink(r, "openai", /rejected model gpt-6\.2-sol/);
+    assert.deepEqual([rep.failure, rep.http.status, rep.http.code, rep.calls, rep.model], ["model", 404, "model_not_found", 0, "gpt-6.2-sol"]);
+    assert.equal(lastLine(r.out), S.NOT_RUN_BEFORE("OpenAI"));
+    assert.equal(v.state.chatRequests, 1, "a rejected model is not retried");
+    assert.equal(v.state.modelsRequests, 1);
+    assert.equal(r.file, null, "no result file for a failure");
+    noSecrets(r, r.out, r.err);
+  } finally {
+    await v.close();
+  }
+});
+
+test("model rejected on every vendor's shape: Anthropic, DeepSeek, Moonshot, StepFun, xAI, Mistral, GLM (no models list), Gemini CLI, Claude Code", async () => {
+  const cases = [
+    ["anthropic", "ANTHROPIC_API_KEY", ["--tool", "api"], "anthropic", { status: 404, body: { type: "error", error: { type: "not_found_error", message: "model: claude-sonnet-5-5" } } }, "Anthropic", true],
+    ["deepseek", "DEEPSEEK_API_KEY", [], "deepseek", { status: 400, body: { error: { message: "Model Not Exist", type: "invalid_request_error" } } }, "DeepSeek", true],
+    ["moonshot", "MOONSHOT_API_KEY", [], "moonshot", { status: 404, body: { error: { message: "Not found the model kimi-k3 or Permission denied", type: "resource_not_found_error" } } }, "Moonshot \\(Kimi API\\)", true],
+    ["stepfun", "STEPFUN_API_KEY", [], "stepfun", { status: 404, body: { error: { message: "model not found", type: "invalid_request_error" } } }, "StepFun", true],
+    ["xai", "XAI_API_KEY", [], "xai", { status: 404, body: { code: "Some requested entity was not found", error: "The model grok-4.7 does not exist or your team does not have access to it." } }, "xAI", true],
+    ["mistral", "MISTRAL_API_KEY", [], "openai", { status: 400, body: { object: "error", message: "Invalid model: mistral-medium-3.5", type: "invalid_model", code: "1500" } }, "Mistral", true],
+    ["glm", "ZAI_API_KEY", [], "openai", { status: 400, body: { error: { code: "1211", message: "模型不存在，请检查模型代码。" } } }, "Z\\.ai \\(GLM\\)", false],
+  ];
+  for (const [vendor, keyEnv, args, flavor, err, name, list] of cases) {
+    const v = await startVendor({ flavor, models: ["some-model-1", "some-model-2"], chatErrors: [err] });
+    try {
+      const r = await run(["--vendor", vendor, ...args, "--wait", "0"], { input: "10.00\n", env: { [keyEnv]: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+      assert.equal(r.code, 1, `${vendor}: ${r.out}${r.err}`);
+      assert.match(r.err, new RegExp(`^error: ${name} rejected model \\S+ \\(HTTP ${err.status}[^)]*\\): pass --model <its API id> --price-as \\S+$`, "m"), vendor);
+      assert.equal(/closest ids: some-model-1/.test(r.err), list, `${vendor}: closest ids`);
+      failLink(r, vendor, /rejected model/);
+      assert.match(lastLine(r.out), /^This check has not run against .* before: send the report\.$/);
+      noSecrets(r, r.out, r.err);
+    } finally {
+      await v.close();
+    }
+  }
+  // tools: Gemini CLI prints Gemini's 404 NOT_FOUND; Claude Code prints the API's not_found_error
+  const g = await startVendor({ flavor: "gemini", models: ["gemini-4-carbon-001", "gemini-3-flash"] });
+  try {
+    const r = await run(["--vendor", "gemini", "--bin", FAKE_GEMINI, "--model", "gemini-4-carbon"], { input: "10.00\n", env: { GEMINI_API_KEY: KEY, FAKE_GEMINI_ERROR: "model", BILLING_CHECK_API_BASE: g.url } });
+    assert.equal(r.code, 1, r.out + r.err);
+    assert.match(r.err, /^error: Google Gemini API rejected model gemini-4-carbon \(HTTP 404 NOT_FOUND\): pass --model <its API id> --price-as gemini-4-carbon$/m);
+    assert.match(r.err, /closest ids: gemini-4-carbon-001/);
+    failLink(r, "gemini", /rejected model/);
+    assert.deepEqual(leftovers(), []);
+  } finally {
+    await g.close();
+  }
+  const a = await startVendor({ flavor: "anthropic", models: ["claude-sonnet-5-5-20261101"] });
+  try {
+    const r = await run(["--vendor", "anthropic", "--tool", "claude-code", "--bin", FAKE_CLAUDE, "--wait", "0"], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: a.url, BILLING_CHECK_BILLING_BASE: a.url, FAKE_VENDOR_URL: a.url, FAKE_CLAUDE_ERROR: "model" } });
+    assert.equal(r.code, 1, r.out + r.err);
+    assert.match(r.err, /^error: Anthropic rejected model claude-sonnet-5-5 \(HTTP 404 not_found_error\)/m);
+    assert.match(r.err, /closest ids: claude-sonnet-5-5-20261101/);
+    const rep = failLink(r, "anthropic", /rejected model/);
+    assert.equal(rep.toolVersion, "2.9.0");
+  } finally {
+    await a.close();
+  }
+});
+
+test("setup failures print the action and no link: key rejected (the key never printed), admin endpoint refused, no credit, network", async () => {
+  // auth: the vendor echoes the key in its error body
+  const d = await startVendor({ flavor: "deepseek", chatErrors: [{ status: 401, body: { error: { message: `Authentication Fails, Your api key: ${KEY} is invalid`, type: "authentication_error" } } }] });
+  try {
+    const r = await run(["--vendor", "deepseek"], { env: { DEEPSEEK_API_KEY: KEY, BILLING_CHECK_API_BASE: d.url, BILLING_CHECK_BILLING_BASE: d.url } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^error: DeepSeek rejected the key in DEEPSEEK_API_KEY \(HTTP 401 authentication_error\)$/m);
+    noLink(r);
+    noSecrets(r, r.out, r.err);
+  } finally {
+    await d.close();
+  }
+  // Claude Code prints "Invalid API key"
+  const cc = await startVendor({ flavor: "anthropic" });
+  try {
+    const r = await run(["--vendor", "anthropic", "--tool", "claude-code", "--bin", FAKE_CLAUDE], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_BILLING_BASE: cc.url, FAKE_VENDOR_URL: cc.url, FAKE_CLAUDE_ERROR: "auth" } });
+    assert.match(r.err, /^error: Anthropic rejected the key in ANTHROPIC_API_KEY \(HTTP 401\)$/m);
+    noLink(r);
+  } finally {
+    await cc.close();
+  }
+  // admin endpoint refused (an individual or Team account): before the batch, nothing spent
+  const a = await startVendor({ flavor: "anthropic", adminError: { status: 403, body: { type: "error", error: { type: "permission_error", message: `This key ${ADMIN} cannot use the Admin API` } } } });
+  try {
+    const r = await run(["--vendor", "anthropic", "--tool", "api"], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: a.url, BILLING_CHECK_BILLING_BASE: a.url } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^error: Anthropic refused the Admin API usage report with the key in ANTHROPIC_ADMIN_KEY \(HTTP 403 permission_error\); admin keys need an organization account, not an individual or Team account: pass --method d to type console readings$/m);
+    assert.equal(a.state.chatRequests, 0, "calls made after the admin endpoint refused");
+    noLink(r);
+    noSecrets(r, r.out, r.err);
+  } finally {
+    await a.close();
+  }
+  const o = await startVendor({ flavor: "openai", adminError: { status: 401, body: { error: { message: "Incorrect API key provided", code: "invalid_api_key" } } } });
+  try {
+    const r = await run(["--vendor", "openai"], { env: { OPENAI_API_KEY: KEY, OPENAI_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: o.url, BILLING_CHECK_BILLING_BASE: o.url } });
+    assert.match(r.err, /^error: OpenAI refused the organization usage API with the key in OPENAI_ADMIN_KEY \(HTTP 401 invalid_api_key\); admin keys are for organization owners: pass --method d/m);
+    noLink(r);
+  } finally {
+    await o.close();
+  }
+  // no credit: DeepSeek 402, OpenAI 429 insufficient_quota (not retried), Claude Code's credit balance message
+  for (const [vendor, flavor, keyEnv, err, want] of [
+    ["deepseek", "deepseek", "DEEPSEEK_API_KEY", { status: 402, body: { error: { message: "Insufficient Balance", type: "unknown_error" } } }, /^error: DeepSeek: no credit on the key in DEEPSEEK_API_KEY \(HTTP 402 unknown_error\): add credit$/m],
+    ["openai", "openai", "OPENAI_API_KEY", { status: 429, body: { error: { message: "You exceeded your current quota", type: "insufficient_quota", code: "insufficient_quota" } } }, /^error: OpenAI: no credit on the key in OPENAI_API_KEY \(HTTP 429 insufficient_quota\): add credit$/m],
+  ]) {
+    const v = await startVendor({ flavor, chatErrors: [err, err] });
+    try {
+      const r = await run(["--vendor", vendor, "--wait", "0"], { env: { [keyEnv]: KEY, OPENAI_ADMIN_KEY: ADMIN, BILLING_CHECK_API_BASE: v.url, BILLING_CHECK_BILLING_BASE: v.url } });
+      assert.equal(r.code, 1);
+      assert.match(r.err, want);
+      assert.equal(v.state.chatRequests, 1, `${vendor}: no credit is not retried`);
+      noLink(r);
+    } finally {
+      await v.close();
+    }
+  }
+  const c = await startVendor({ flavor: "anthropic" });
+  try {
+    const r = await run(["--vendor", "anthropic", "--tool", "claude-code", "--bin", FAKE_CLAUDE], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_BILLING_BASE: c.url, FAKE_VENDOR_URL: c.url, FAKE_CLAUDE_ERROR: "credit" } });
+    assert.match(r.err, /^error: Anthropic: no credit on the key in ANTHROPIC_API_KEY \(HTTP 400 invalid_request_error\): add credit$/m);
+    noLink(r);
+  } finally {
+    await c.close();
+  }
+  // network: nothing listens on the base URL
+  const port = await closedPort();
+  const n = await run(["--vendor", "xai"], { env: { XAI_API_KEY: KEY, BILLING_CHECK_API_BASE: `http://127.0.0.1:${port}` } });
+  assert.equal(n.code, 1);
+  assert.match(n.err, new RegExp(`^error: could not reach 127\\.0\\.0\\.1:${port} \\(ECONNREFUSED\\): check the network or --base-url$`, "m"));
+  noLink(n);
+  const nb = await run(["--vendor", "deepseek"], { env: { DEEPSEEK_API_KEY: KEY, BILLING_CHECK_API_BASE: `http://127.0.0.1:${port}`, BILLING_CHECK_BILLING_BASE: `http://127.0.0.1:${port}` } });
+  assert.match(nb.err, /^error: could not reach 127\.0\.0\.1:\d+ \(ECONNREFUSED\)/m);
+  noLink(nb);
+});
+
+test("rate limits: a 429 is retried once and the check goes on; two 429s are a finding with a link", async () => {
+  const once = await startVendor({ flavor: "xai", chatErrors: [{ status: 429, headers: { "retry-after": "1" }, body: { code: "Too many requests", error: "Rate limit exceeded" } }] });
+  try {
+    const r = await run(["--vendor", "xai", "--tasks", "2"], { env: { XAI_API_KEY: KEY, BILLING_CHECK_API_BASE: once.url } });
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /xAI rate-limited the key \(HTTP 429\): retrying once/);
+    assert.equal(r.report.verdicts.total.verdict, "matches");
+    assert.equal(r.report.failure, null);
+    assert.equal(once.state.chatRequests, 9);
+  } finally {
+    await once.close();
+  }
+  const twice = await startVendor({ flavor: "xai", chatErrors: [{ status: 429, body: { error: "Rate limit exceeded" } }, { status: 429, body: { error: "Rate limit exceeded" } }] });
+  try {
+    const r = await run(["--vendor", "xai"], { env: { XAI_API_KEY: KEY, BILLING_CHECK_API_BASE: twice.url } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^error: xAI rate-limited the key in XAI_API_KEY twice \(HTTP 429\): run again later and send the report$/m);
+    const rep = failLink(r, "xai", /rate-limited/);
+    assert.equal(rep.failure, "rate");
+    assert.equal(twice.state.chatRequests, 2);
+    assert.equal(lastLine(r.out), S.NOT_RUN_BEFORE("xAI"));
+  } finally {
+    await twice.close();
+  }
+});
+
+test("findings once the vendor answered: no usage field, a balance without its field, a tool log without per-call usage, a budget guard misfire", async () => {
+  const nu = await startVendor({ flavor: "xai", noUsage: true });
+  try {
+    const r = await run(["--vendor", "xai"], { env: { XAI_API_KEY: KEY, BILLING_CHECK_API_BASE: nu.url } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^error: xAI answered the chat request without a usage field: send the report$/m);
+    assert.equal(failLink(r, "xai", /usage field/).failure, "no_usage");
+  } finally {
+    await nu.close();
+  }
+  const bal = await startVendor({ flavor: "deepseek", balanceBody: { is_available: true, balances: [] } });
+  try {
+    const r = await run(["--vendor", "deepseek"], { env: { DEEPSEEK_API_KEY: KEY, BILLING_CHECK_API_BASE: bal.url, BILLING_CHECK_BILLING_BASE: bal.url } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^error: DeepSeek answered the balance endpoint without the fields the check reads: send the report$/m);
+    const rep = failLink(r, "deepseek", /balance endpoint/);
+    assert.deepEqual([rep.failure, rep.stage], ["shape", "before"]);
+    assert.equal(bal.state.chatRequests, 0);
+  } finally {
+    await bal.close();
+  }
+  const nl = await startVendor({ flavor: "anthropic" });
+  try {
+    const r = await run(["--vendor", "anthropic", "--tool", "claude-code", "--bin", FAKE_CLAUDE], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_BILLING_BASE: nl.url, FAKE_VENDOR_URL: nl.url, FAKE_CLAUDE_NOLOG: "1" } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^error: Claude Code ran but its transcripts held no per-call usage: send the report$/m);
+    failLink(r, "anthropic", /no per-call usage/);
+    const op = await run(["--vendor", "anthropic", "--tool", "claude-code", "--bin", FAKE_CLAUDE], { env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_ADMIN_KEY: ADMIN, BILLING_CHECK_BILLING_BASE: nl.url, FAKE_VENDOR_URL: nl.url, FAKE_CLAUDE_ERROR: "opaque" } });
+    assert.match(op.err, /^error: Claude Code exited 1 and printed no vendor error: send the report$/m);
+    failLink(op, "anthropic", /printed no vendor error/);
+  } finally {
+    await nl.close();
+  }
+  // the 5th call reports 5M prompt tokens: logged $ passes --max-usd; the result is written and is a finding even on a tested vendor
+  const big = await startVendor({ flavor: "xai", hugeUsageAt: 5 });
+  try {
+    const r = await run(["--vendor", "xai"], { env: { XAI_API_KEY: KEY, BILLING_CHECK_API_BASE: big.url, KIT_STATUS_PATH: statusFile(TESTED_XAI) } });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.report.budgetExceeded, true);
+    assert.match(r.out, /^the budget guard let logged \$[\d.]+ pass --max-usd 1: send the report$/m);
+    assert.match(r.out, /Send the result: open this link and press Create\./);
+    assert.ok(!r.out.includes("no report needed"));
+    assert.ok(linkOf(r.out));
+  } finally {
+    await big.close();
+  }
+});
+
+test("endings: untested vendor ends with the link and the not-run-before line; tested and matching says no report needed and still offers the link; tested and not matching asks for the report", async () => {
+  const tested = statusFile(TESTED_XAI);
+  for (const [f, status, check] of [
+    [1, null, (r) => {
+      const lines = r.out.trim().split("\n");
+      assert.equal(lines.at(-1), S.NOT_RUN_BEFORE("xAI"));
+      assert.match(lines.at(-2), /^https:\/\/github\.com\/.*\/issues\/new\?/);
+      assert.equal(lines.at(-3), "Send the result: open this link and press Create.");
+      assert.equal(new URL(lines.at(-2)).searchParams.get("result"), "ran");
+    }],
+    [1, tested, (r) => {
+      assert.match(r.out, new RegExp(S.NO_REPORT_NEEDED("xAI").replace(/[.]/g, "\\.")));
+      assert.match(r.out, /To add your verdict to the Billing assumptions table, open this link and press Create:/);
+      assert.match(lastLine(r.out), /^https:\/\/github\.com\/.*\/issues\/new\?/);
+      assert.ok(!r.out.includes("has not run against"));
+    }],
+    [1.3, tested, (r) => {
+      assert.equal(r.report.verdicts.total.verdict, "billed_higher");
+      assert.ok(!r.out.includes("no report needed"));
+      assert.match(r.out, /Send the result: open this link and press Create\.\nhttps:/);
+      assert.ok(!r.out.includes("has not run against"));
+    }],
+  ]) {
+    const v = await startVendor({ flavor: "xai", factor: { uncached: f, cacheRead: f, out: f } });
+    try {
+      const r = await run(["--vendor", "xai", "--tasks", "2"], { env: { XAI_API_KEY: KEY, BILLING_CHECK_API_BASE: v.url, ...(status ? { KIT_STATUS_PATH: status } : {}) } });
+      assert.equal(r.code, 0, r.err);
+      check(r);
+      noSecrets(r, r.out, r.err);
+    } finally {
+      await v.close();
+    }
+  }
+  // a failure on a tested vendor: the link, no not-run-before line
+  const v = await startVendor({ flavor: "xai", chatErrors: [{ status: 429, body: { error: "Rate limit exceeded" } }, { status: 429, body: { error: "Rate limit exceeded" } }] });
+  try {
+    const r = await run(["--vendor", "xai"], { env: { XAI_API_KEY: KEY, BILLING_CHECK_API_BASE: v.url, KIT_STATUS_PATH: tested } });
+    failLink(r, "xai", /rate-limited/);
+    assert.match(lastLine(r.out), /^https:/);
+    assert.equal(S.endingLines({ vendor: "xai", name: "xAI", tool: "api", url: "u", finding: true }).at(-1), S.NOT_RUN_BEFORE("xAI"), "the repo's kits/status.json lists xai untested");
+  } finally {
+    await v.close();
+  }
 });

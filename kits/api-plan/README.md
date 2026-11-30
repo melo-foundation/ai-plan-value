@@ -122,7 +122,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Standard instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
-7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link.
+7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link, also when it fails.
 Never print, log or store my keys.
 ```
 
@@ -140,7 +140,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Full instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Full, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
-7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link.
+7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link, also when it fails.
 Never print, log or store my keys.
 ```
 
@@ -293,25 +293,25 @@ Optional; uses no plan quota. Needs the vendor's pay-as-you-go API key with cred
 
     DEEPSEEK_API_KEY=sk-... node kits/api-plan/scripts/api-plan.mjs billing-check --vendor deepseek
 
-| `--vendor` | Key | Method | Billed $ from | Delay |
-|---|---|---|---|---|
-| `deepseek` | `DEEPSEEK_API_KEY` | c | `api.deepseek.com/user/balance` | undocumented |
-| `moonshot` | `MOONSHOT_API_KEY` | c | `api.moonshot.ai` balance endpoint (`--region cn`: `api.moonshot.cn`) | undocumented |
-| `stepfun` | `STEPFUN_API_KEY` | c | `api.stepfun.ai/v1/accounts` (`--region cn`: `api.stepfun.com`) | undocumented |
-| `xai` | `XAI_API_KEY` | b | `usage.cost_in_usd_ticks` of each response | none |
-| `glm` | `ZAI_API_KEY` | d | z.ai billing (`--region cn`: bigmodel.cn) | undocumented |
-| `minimax` | `MINIMAX_API_KEY` | d | platform.minimax.io balance (`--region cn`: minimaxi.com) | undocumented |
-| `mimo` | `MIMO_API_KEY` | d | platform.xiaomimimo.com balance | undocumented |
-| `qwen` | `DASHSCOPE_API_KEY` | d | Model Studio costing-balance (`--base-url` required) | 2–10 min |
-| `mistral` | `MISTRAL_API_KEY` | d | admin.mistral.ai usage | undocumented |
-| `openai` | `OPENAI_API_KEY`, `OPENAI_ADMIN_KEY` | a | organization usage and costs | undocumented |
-| `anthropic` | `ANTHROPIC_API_KEY`, `ANTHROPIC_ADMIN_KEY` | a | usage report and cost report | about 5 min |
+| `--vendor` | Key | Method | Billed $ from | Delay | Status |
+|---|---|---|---|---|---|
+| `deepseek` | `DEEPSEEK_API_KEY` | c | `api.deepseek.com/user/balance` | undocumented | Untested |
+| `moonshot` | `MOONSHOT_API_KEY` | c | `api.moonshot.ai` balance endpoint (`--region cn`: `api.moonshot.cn`) | undocumented | Untested |
+| `stepfun` | `STEPFUN_API_KEY` | c | `api.stepfun.ai/v1/accounts` (`--region cn`: `api.stepfun.com`) | undocumented | Untested |
+| `xai` | `XAI_API_KEY` | b | `usage.cost_in_usd_ticks` of each response | none | Untested |
+| `glm` | `ZAI_API_KEY` | d | z.ai billing (`--region cn`: bigmodel.cn) | undocumented | Untested |
+| `minimax` | `MINIMAX_API_KEY` | d | platform.minimax.io balance (`--region cn`: minimaxi.com) | undocumented | Untested |
+| `mimo` | `MIMO_API_KEY` | d | platform.xiaomimimo.com balance | undocumented | Untested |
+| `qwen` | `DASHSCOPE_API_KEY` | d | Model Studio costing-balance (`--base-url` required) | 2–10 min | Untested |
+| `mistral` | `MISTRAL_API_KEY` | d | admin.mistral.ai usage | undocumented | Untested |
+| `openai` | `OPENAI_API_KEY`, `OPENAI_ADMIN_KEY` | a | organization usage and costs | undocumented | Untested |
+| `anthropic` | `ANTHROPIC_API_KEY`, `ANTHROPIC_ADMIN_KEY` | a | usage report and cost report | about 5 min | Untested |
 
 Methods: a, the usage API per token kind; b, the billed $ of each response; c, the balance before and after; d, the console reading you type before and after (`12.34`, `$12.34`, `¥12.34`). Methods b, c and d give the total only.
 
 It sends 4-turn conversations over a 5,000-token table straight to the vendor's API (`--model <id>`, default the vendor's model on the site) until $0.50 of logged usage at list prices (`--target-usd`), stopping before `--max-usd` (default 1). It waits up to 10 minutes for the balance to settle (`--wait <min>`) and writes `kits/api-plan/results/billing-check-<vendor>-api-<date>.json` (counts and $ only). A CNY balance is converted at the site's USD/CNY rate. DeepSeek bills peak hours (01:00–04:00 and 06:00–10:00 UTC, weekdays) at 2×: run outside them.
 
-It prints a verdict for the total and for each token kind the method reports: `matches`, `billed higher +N%`, `billed lower -N%` or `undetermined (<reason>)`, at ±5% of the batch's logged $ (or two steps of the balance or console rounding when larger). Open the link it prints and press Create.
+It prints a verdict for the total and for each token kind the method reports: `matches`, `billed higher +N%`, `billed lower -N%` or `undetermined (<reason>)`, at ±5% of the batch's logged $ (or two steps of the balance or console rounding when larger). Open the link it prints and press Create, also when it fails.
 
 | Message | Do |
 |---|---|
@@ -319,7 +319,13 @@ It prints a verdict for the total and for each token kind the method reports: `m
 | `set <ADMIN_KEY>` | set it to an admin key of the same organization, or pass `--method d` |
 | `one task may cost up to $X` | raise `--max-usd`, or pass a cheaper `--model` |
 | `no list price on the site for <model>` | pass `--price-as <site model id>` or `--price <model>=<input>,<cached>,<output>` (USD per 1M tokens) |
-| `rejected the key` | check the key and its credit |
+| `rejected the key in <KEY>` | set the variable to a valid key |
+| `rejected model <id>` | pass `--model <its API id, e.g. one of the closest ids> --price-as <site model id>` |
+| `refused … with the key in <ADMIN_KEY>` | pass `--method d` |
+| `no credit on the key` | add credit |
+| `could not reach <host>` | check the network or `--base-url` |
+| `rate-limited the key … twice` | run again later; send the report |
+| `send the report` | open the link it prints and press Create |
 | `did not use the API key` | update the tool and run again |
 | `not found: install it or pass --bin <path>` | install the tool, or pass its path |
 | `undetermined (pending)` | run the `--collect <file>` command it prints once the vendor shows the batch, with the same keys set |

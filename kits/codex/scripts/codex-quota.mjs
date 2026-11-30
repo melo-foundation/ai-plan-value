@@ -42,6 +42,7 @@ import * as MS from "./misses.mjs";
 import * as MX from "../../lib/misses/exclude.mjs";
 import * as AC from "./api-check.mjs";
 import * as BC from "../../lib/billing/core.mjs";
+import * as BillingStatus from "../../lib/billing/status.mjs";
 import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, capFor, MIN_STOP_STEPS, lowPrecisionReason, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 import * as DT from "../../lib/detach.mjs";
@@ -1475,8 +1476,8 @@ async function cmdApiCheck(a) {
     return report;
   }
   const { url, attach } = AC.apiCheckIssueUrl(report);
-  log(attach ? `\nOpen this link and attach ${path.basename(file)} (too long to fill in):` : "\nSend the report: open this link and press Create.");
-  log(scrub(url));
+  // the billing check's status for OpenAI on Codex (kits/status.json billing.openai.tools.codex)
+  for (const l of BillingStatus.endingLines({ vendor: "openai", name: "OpenAI", tool: "codex", url: scrub(url), attach, file, verdict: billing.kinds?.total?.verdict ?? null })) log(l);
   return report;
 }
 

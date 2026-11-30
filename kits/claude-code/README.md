@@ -87,7 +87,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the standard measurement as the kit page's "Standard:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Standard instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Standard, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
-7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link.
+7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link, also when it fails.
 Never print, log or store my keys.
 ```
 
@@ -105,7 +105,7 @@ Model: <model id, or "default">
 4. Run the kit page's required setup check, then the smoke check for my plan; the smoke check uses a few cents of quota. In the smoke check only a kit with a typed-in meter asks for meter readings, two of them. Whenever the kit asks for a reading, ask me and type my answer; if you cannot type into a running command, give me the command to run instead. If any step fails (e.g. `tool`, `sandbox`, `turn-calls`), show me its message and what it says to install or change, and stop: run nothing else until the smoke check passes. A skipped `meter-moved` on a whole-% meter is not a failure. If kits/status.json lists my plan as untested, show me the result and the issue link it prints so I can send it; otherwise just tell me whether it passed.
 5. Run the full measurement as the kit page's "Full:" line defines it, after the reset-time check on that page. It can take hours; if the page gives no time, plan for several hours. On another subscription, run it and watch it; if your commands time out sooner, launch it with the kit page's `start` command for Full instead and run `status --latest` until it ends. Then show me the result files and how to send them. On the plan being measured, launch it with the kit page's `start` command for Full, tell me the end time it prints and that I must not use the tool or the plan until then, end with "You'll get a desktop notification when it's done.", and stop: send no further messages and do not check on it. When I later ask for the result, run `status --latest` and show me the result files and how to send them.
 6. If the kit page has a `misses` command, also run it; if it prints a link, show it to me.
-7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link.
+7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link, also when it fails.
 Never print, log or store my keys.
 ```
 
@@ -245,6 +245,8 @@ The report is `kits/claude-code/results/misses-claude-code-<date>.json`. It hold
 
 ## Billing check (needs API credit, about $1)
 
+Billing check status: Untested
+
 Optional; uses no subscription quota. Needs an Anthropic API key with credit and an admin key of the same organization (platform.claude.com/settings/admin-keys; not on individual or Team accounts: pass `--method d` there and type the console spend from platform.claude.com/cost). Method: a, the Admin API usage report (1-minute buckets, typically within 5 minutes) and cost report (whole UTC days). Run:
 
     ANTHROPIC_API_KEY=sk-ant-... ANTHROPIC_ADMIN_KEY=sk-ant-admin... node kits/claude-code/scripts/quota-probe.mjs billing-check
@@ -253,7 +255,7 @@ PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; $env:ANTHROPIC_ADMIN_KEY="sk-a
 
 It runs 3-turn `claude -p` tasks on `claude-sonnet-5-5` (`--model <id>`) in a temporary home and `CLAUDE_CONFIG_DIR` with the key, until $0.50 of logged usage at list prices (`--target-usd`), stopping before `--max-usd` (default 1). Your own `~/.claude` login and transcripts are not read or written. `--tool api` sends the same batch straight to the API, with 1-hour and 5-minute cache writes. It waits up to 15 minutes for the usage report (`--wait <min>`) and writes `kits/claude-code/results/billing-check-anthropic-<tool>-<date>.json` (counts and $ only).
 
-It prints a verdict for the total and for each token kind the method reports: `matches`, `billed higher +N%`, `billed lower -N%` or `undetermined (<reason>)`, at ±5% of the batch's logged $ (or two steps of the balance or console rounding when larger). Open the link it prints and press Create. Kinds: uncached input, cache read, cache write 5m, cache write 1h, output incl. reasoning. `billed models the tool did not log` lists models billed in the window that no transcript holds.
+It prints a verdict for the total and for each token kind the method reports: `matches`, `billed higher +N%`, `billed lower -N%` or `undetermined (<reason>)`, at ±5% of the batch's logged $ (or two steps of the balance or console rounding when larger). Open the link it prints and press Create, also when it fails. Kinds: uncached input, cache read, cache write 5m, cache write 1h, output incl. reasoning. `billed models the tool did not log` lists models billed in the window that no transcript holds.
 
 | Message | Do |
 |---|---|
@@ -261,7 +263,13 @@ It prints a verdict for the total and for each token kind the method reports: `m
 | `set <ADMIN_KEY>` | set it to an admin key of the same organization, or pass `--method d` |
 | `one task may cost up to $X` | raise `--max-usd`, or pass a cheaper `--model` |
 | `no list price on the site for <model>` | pass `--price-as <site model id>` or `--price <model>=<input>,<cached>,<output>` (USD per 1M tokens) |
-| `rejected the key` | check the key and its credit |
+| `rejected the key in <KEY>` | set the variable to a valid key |
+| `rejected model <id>` | pass `--model <its API id, e.g. one of the closest ids> --price-as <site model id>` |
+| `refused … with the key in <ADMIN_KEY>` | pass `--method d` |
+| `no credit on the key` | add credit |
+| `could not reach <host>` | check the network or `--base-url` |
+| `rate-limited the key … twice` | run again later; send the report |
+| `send the report` | open the link it prints and press Create |
 | `did not use the API key` | update the tool and run again |
 | `not found: install it or pass --bin <path>` | install the tool, or pass its path |
 | `undetermined (pending)` | run the `--collect <file>` command it prints once the vendor shows the batch, with the same keys set |

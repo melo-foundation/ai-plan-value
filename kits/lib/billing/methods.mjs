@@ -8,7 +8,8 @@
  *   (c) balance    the account balance before and after the batch (basis "usd", total only).
  *   (d) manual     the console spend the user reads before and after (basis "usd", total only).
  *
- * Every fetch sends the key in a header only; errors come back as an HTTP status, never a body.
+ * Every fetch sends the key in a header only; errors come back as an EndpointError: the HTTP status
+ * and the body for errors.mjs classify, never printed.
  */
 
 import { priceBilledTokens, usdOf } from "./core.mjs";
@@ -16,10 +17,40 @@ import { priceBilledTokens, usdOf } from "./core.mjs";
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const num = (v) => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
+/** An endpoint's failure: status (null on a network error), json (the error body, never printed), shape (a 200 without the expected fields). */
+export class EndpointError extends Error {
+  constructor(msg, { status = null, json = null, error = null, shape = false } = {}) {
+    super(msg);
+    Object.assign(this, { status, json, error, shape });
+  }
+}
+
 async function getJson(url, headers, fetchImpl) {
-  const res = await fetchImpl(url, { headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).pathname}`);
-  return res.json();
+  const where = new URL(url).pathname;
+  let res;
+  try {
+    res = await fetchImpl(url, { headers });
+  } catch (err) {
+    const code = err?.cause?.code || err?.name || "network";
+    throw new EndpointError(`${code} on ${where}`, { error: code });
+  }
+  if (!res.ok) {
+    let json = null;
+    try {
+      json = await res.json();
+    } catch {}
+    throw new EndpointError(`HTTP ${res.status} from ${where}`, { status: res.status, json });
+  }
+  try {
+    return await res.json();
+  } catch {
+    throw new EndpointError(`no JSON from ${where}`, { status: res.status, shape: true });
+  }
+}
+
+/** Usage rows must carry at least one of `fields`: else the endpoint's shape changed. */
+function checkRows(rows, fields, where) {
+  if (rows.length && !rows.some((r) => r && fields.some((f) => f in r))) throw new EndpointError(`${where}: no ${fields.join(" / ")} in the usage rows`, { status: 200, shape: true });
 }
 
 /** Pages of a usage / cost endpoint: data[] over has_more / next_page (OpenAI and Anthropic). */
@@ -74,6 +105,7 @@ export async function openaiUsage({ adminKey, base, startS, endS, models, fetchI
   const buckets = await pages(`${base}/organization/usage/completions?${q}`, h, fetchImpl);
   const rows = [];
   let requests = 0;
+  checkRows(buckets.flatMap((b) => b.results || []), ["input_tokens", "output_tokens"], "organization usage");
   for (const b of buckets)
     for (const r of b.results || []) {
       // input_tokens holds cached and cache-write tokens; input_uncached_tokens excludes writes
@@ -135,6 +167,7 @@ export async function anthropicUsage({ adminKey, base, startS, endS, models, fet
   q.append("group_by[]", "model");
   const buckets = await pages(`${base}/v1/organizations/usage_report/messages?${q}`, h, fetchImpl);
   const rows = [];
+  checkRows(buckets.flatMap((b) => b.results || []), ["uncached_input_tokens", "output_tokens"], "usage report");
   for (const b of buckets)
     for (const r of b.results || []) {
       const cc = r.cache_creation || {};
@@ -231,7 +264,7 @@ export function billedFromResponses(calls) {
 export async function readBalance(spec, { key, url = spec.url, region = null, fetchImpl = fetch }) {
   const j = await getJson(url, spec.headers(key), fetchImpl);
   const r = spec.parse(j);
-  if (!r || !fin(r.amount)) throw new Error("balance: unexpected response shape");
+  if (!r || !fin(r.amount)) throw new EndpointError("balance: no balance field in the response", { status: 200, shape: true });
   const cur = r.currency || spec.currency?.[region || "default"] || spec.currency?.default || "USD";
   return { amount: r.amount, currency: String(cur).toUpperCase() };
 }

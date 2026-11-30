@@ -13,9 +13,13 @@ const KINDS = ["uncached", "cacheRead", "write5m", "write1h", "out"];
 const RATE = { uncached: "input", cacheRead: "cached", write5m: "write5m", write1h: "write1h", out: "output" };
 const tok = (s) => Math.ceil(String(s).length / 4);
 
-export async function startVendor({ flavor = "openai", factor = {}, tokenFactor = {}, balance = 10, holdUsage = false, extraRequests = 0, ticks = true } = {}) {
+export async function startVendor({ flavor = "openai", factor = {}, tokenFactor = {}, balance = 10, holdUsage = false, extraRequests = 0, ticks = true, chatErrors = [], models = null, adminError = null, balanceBody = null, noUsage = false, hugeUsageAt = null } = {}) {
   const { priceOf } = sitePricer(loadSite());
-  const state = { flavor, factor, tokenFactor, holdUsage, calls: 0, byModel: {}, balance, chatAuth: [], seenSystems: new Set(), extraRequests };
+  // chatErrors: [{ status, body, headers }] answered to the next chat requests in turn; models: ids
+  // of GET …/models; adminError { status, body } for the usage and cost APIs; balanceBody: the
+  // balance endpoint's JSON; noUsage: chat answers without usage; hugeUsageAt: the chat call
+  // (1-based) that reports 5M prompt tokens (a budget guard misfire)
+  const state = { flavor, factor, tokenFactor, holdUsage, calls: 0, chatRequests: 0, modelsRequests: 0, byModel: {}, balance, chatAuth: [], seenSystems: new Set(), extraRequests, chatErrors: [...chatErrors] };
   const add = (model, t) => {
     const m = (state.byModel[model] ||= Object.fromEntries(KINDS.map((k) => [k, 0])));
     for (const k of KINDS) m[k] += Math.round((t[k] || 0) * (state.tokenFactor[k] ?? 1));
@@ -54,8 +58,20 @@ export async function startVendor({ flavor = "openai", factor = {}, tokenFactor 
       add(r.model, r.t);
       return json(200, { ok: true });
     }
+    if (req.method === "GET" && p.endsWith("/models")) {
+      state.modelsRequests++;
+      if (!models) return json(404, { error: { message: "not found" } });
+      return json(200, flavor === "gemini" ? { models: models.map((id) => ({ name: `models/${id}` })) } : { object: "list", data: models.map((id) => ({ id, object: "model" })) });
+    }
+    if (adminError && (p.startsWith("/organization/") || p.startsWith("/v1/organizations/"))) return json(adminError.status, adminError.body);
     if (req.method === "POST" && (p.endsWith("/chat/completions") || p.endsWith("/v1/messages"))) {
       state.chatAuth.push(req.headers.authorization || req.headers["x-api-key"] || req.headers["api-key"] ? "key" : "none");
+      state.chatRequests++;
+      const err = state.chatErrors.shift();
+      if (err) {
+        res.writeHead(err.status, { "content-type": "application/json", ...(err.headers || {}) });
+        return res.end(JSON.stringify(err.body));
+      }
       const b = JSON.parse(body);
       if (p.endsWith("/v1/messages")) {
         const sys = b.system.map((s) => s.text).join("");
@@ -70,10 +86,11 @@ export async function startVendor({ flavor = "openai", factor = {}, tokenFactor 
       const sys = b.messages[0].content;
       const first = !state.seenSystems.has(sys);
       state.seenSystems.add(sys);
-      const prompt = tok(JSON.stringify(b.messages));
+      const prompt = state.chatRequests === hugeUsageAt ? 5000000 : tok(JSON.stringify(b.messages));
       const cached = first ? 0 : tok(sys);
       const t = { uncached: prompt - cached, cacheRead: cached, out: 40 };
       const usd = add(b.model, t);
+      if (noUsage) return json(200, { model: b.model, choices: [{ message: { role: "assistant", content: "42" } }] });
       const usage = { prompt_tokens: prompt, completion_tokens: 40, completion_tokens_details: { reasoning_tokens: 25 } };
       if (state.flavor === "deepseek") Object.assign(usage, { prompt_cache_hit_tokens: cached, prompt_cache_miss_tokens: prompt - cached });
       else if (state.flavor === "moonshot" || state.flavor === "stepfun") usage.cached_tokens = cached;
@@ -106,6 +123,7 @@ export async function startVendor({ flavor = "openai", factor = {}, tokenFactor 
       return json(200, { data: [{ results: KINDS.map((x) => ({ amount: String((100 * (k[x] || 0)).toFixed(6)), currency: "USD", cost_type: "tokens", token_type: tt[x] })) }], has_more: false });
     }
     // balances
+    if (balanceBody && (p === "/user/balance" || p === "/v1/users/me/balance" || p === "/v1/accounts")) return json(200, balanceBody);
     if (p === "/user/balance") return json(200, { is_available: true, balance_infos: [{ currency: "USD", total_balance: state.balance.toFixed(2), granted_balance: "0.00", topped_up_balance: state.balance.toFixed(2) }] });
     if (p === "/v1/users/me/balance") return json(200, { code: 0, data: { available_balance: Number(state.balance.toFixed(5)), voucher_balance: 0, cash_balance: Number(state.balance.toFixed(5)) }, scode: "0x0", status: true });
     if (p === "/v1/accounts") return json(200, { object: "account", type: "prepaid", balance: Number(state.balance.toFixed(2)), total_cash_balance: Number(state.balance.toFixed(2)), total_voucher_balance: 0 });

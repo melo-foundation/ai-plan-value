@@ -1,5 +1,5 @@
 name: Billing check
-description: Send the result of a kit's billing-check command (kits/README.md#billing-check)
+description: Send the result of a kit's billing-check command, or the report of a failed one (kits/README.md#billing-check)
 title: "[billing-check] <vendor> · <tool> · <model> · <verdict>"
 labels: ["billing-check"]
 body:
@@ -24,17 +24,33 @@ body:
       placeholder: c
     validations:
       required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - ran
+        - fails
+    validations:
+      required: true
   - type: input
     id: verdict
     attributes:
       label: Verdict
       placeholder: total matches +1.2%
     validations:
-      required: true
+      required: false
+  - type: input
+    id: reason
+    attributes:
+      label: Reason
+      placeholder: DeepSeek rejected model deepseek-v4-pro-0813 (HTTP 400)
+    validations:
+      required: false
   - type: textarea
     id: report
     attributes:
-      label: Result
+      label: Report
       description: Paste the JSON or attach billing-check-<vendor>-<tool>-<date>.json.
       render: json
     validations:

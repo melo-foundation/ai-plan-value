@@ -165,5 +165,157 @@
         }
       }
     }
+  },
+  "billing": {
+    "anthropic": {
+      "name": "Anthropic",
+      "tools": {
+        "claude-code": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        },
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "openai": {
+      "name": "OpenAI",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        },
+        "codex": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "deepseek": {
+      "name": "DeepSeek",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "moonshot": {
+      "name": "Moonshot (Kimi API)",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "stepfun": {
+      "name": "StepFun",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "xai": {
+      "name": "xAI",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "gemini": {
+      "name": "Google Gemini API",
+      "tools": {
+        "gemini": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "qwen": {
+      "name": "Alibaba Model Studio (Qwen)",
+      "tools": {
+        "qwen": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        },
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "glm": {
+      "name": "Z.ai (GLM)",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "minimax": {
+      "name": "MiniMax",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "mimo": {
+      "name": "Xiaomi MiMo",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    },
+    "mistral": {
+      "name": "Mistral",
+      "tools": {
+        "api": {
+          "status": "untested",
+          "date": null,
+          "verdict": null,
+          "evidence": null
+        }
+      }
+    }
   }
 }

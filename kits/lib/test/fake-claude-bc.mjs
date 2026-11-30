@@ -26,6 +26,24 @@ const prompt = opt("-p");
 const model = opt("--model");
 const resume = opt("--resume");
 const session = resume || randomUUID();
+// FAKE_CLAUDE_ERROR: the turn fails as Claude Code prints a vendor error (model, auth, credit),
+// or with no vendor error (opaque); FAKE_CLAUDE_NOLOG=1: the turn succeeds and writes no transcript
+const ERRORS = {
+  model: `API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: ${model}"},"request_id":"req_0123"}`,
+  auth: "Invalid API key · Fix external API key",
+  credit: 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}',
+  opaque: "Something went wrong",
+};
+if (process.env.FAKE_CLAUDE_ERROR) {
+  console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session, apiKeySource: "ANTHROPIC_API_KEY", model }));
+  console.log(JSON.stringify({ type: "result", subtype: "success", is_error: true, session_id: session, total_cost_usd: 0, result: ERRORS[process.env.FAKE_CLAUDE_ERROR] }));
+  process.exit(1);
+}
+if (process.env.FAKE_CLAUDE_NOLOG === "1") {
+  console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session, apiKeySource: "ANTHROPIC_API_KEY", model }));
+  console.log(JSON.stringify({ type: "result", subtype: "success", session_id: session, total_cost_usd: 0.01, result: "42" }));
+  process.exit(0);
+}
 if (process.env.FAKE_BC_LOG) fs.appendFileSync(process.env.FAKE_BC_LOG, JSON.stringify({ home: process.env.HOME, config: process.env.CLAUDE_CONFIG_DIR, key: !!process.env.ANTHROPIC_API_KEY, otherAuth: !!(process.env.ANTHROPIC_AUTH_TOKEN || process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_ADMIN_KEY), budget: opt("--max-budget-usd"), args: argv.filter((a) => a !== prompt) }) + "\n");
 const dir = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", "-work");
 fs.mkdirSync(dir, { recursive: true });

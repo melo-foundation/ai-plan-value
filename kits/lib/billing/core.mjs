@@ -271,9 +271,31 @@ export function issueUrl(r, { limit = Smoke.URL_LIMIT } = {}) {
     q("vendor", r.vendor),
     q("tool", r.tool),
     q("method", r.method),
+    q("result", "ran"),
     q("verdict", summaryLine(r)),
   ];
   const full = `${Smoke.REPO_URL}/issues/new?${[...base, q("report", JSON.stringify(r))].join("&")}`;
   if (full.length <= limit) return { url: full, attach: false };
   return { url: `${Smoke.REPO_URL}/issues/new?${base.join("&")}`, attach: true };
+}
+
+export const FAILURE_SCHEMA = "kit-billing-check-failure/1";
+
+/**
+ * Prefilled billing-check issue URL of a failed check: result "fails" and the reason. The
+ * failure report carries counts, the kind, the HTTP status and code, and the model id only.
+ */
+export function failureIssueUrl(f) {
+  const q = (k, v) => `${encodeURIComponent(k)}=${encodeURIComponent(v ?? "")}`;
+  const parts = [
+    q("template", TEMPLATE),
+    q("title", `[billing-check] ${f.vendor} · ${f.tool} · ${f.model} · fails: ${f.failure}`),
+    q("vendor", f.vendor),
+    q("tool", f.tool),
+    q("method", f.method),
+    q("result", "fails"),
+    q("reason", f.reason),
+    q("report", JSON.stringify(f)),
+  ];
+  return { url: `${Smoke.REPO_URL}/issues/new?${parts.join("&")}`, attach: false };
 }

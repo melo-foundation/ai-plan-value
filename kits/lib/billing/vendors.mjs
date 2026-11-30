@@ -20,6 +20,8 @@ import * as M from "./methods.mjs";
 
 const num = (v) => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 const bearer = (key) => ({ Authorization: `Bearer ${key}` });
+/** The vendor's models list (GET, free) relative to the API base: printed as the closest ids when a model is rejected. */
+const modelsAt = (p, headers = bearer) => ({ path: p, headers });
 
 export const VENDORS = {
   anthropic: {
@@ -35,6 +37,9 @@ export const VENDORS = {
     methods: ["a", "d"],
     adminKeyEnv: "ANTHROPIC_ADMIN_KEY",
     adminKeyUrl: "platform.claude.com/settings/admin-keys",
+    adminWhat: "the Admin API usage report",
+    adminHint: "admin keys need an organization account, not an individual or Team account",
+    models: modelsAt("/v1/models", (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" })),
     usage: { base: "https://api.anthropic.com", read: (o) => M.anthropicUsage(o) },
     waitMin: 15,
     delay: "usage report: typically within 5 minutes; cost report: whole UTC days",
@@ -57,6 +62,9 @@ export const VENDORS = {
     methods: ["a", "d"],
     adminKeyEnv: "OPENAI_ADMIN_KEY",
     adminKeyUrl: "platform.openai.com/settings/organization/admin-keys",
+    adminWhat: "the organization usage API",
+    adminHint: "admin keys are for organization owners",
+    models: modelsAt("/models"),
     usage: { base: "https://api.openai.com/v1", read: (o) => M.openaiUsage(o) },
     waitMin: 15,
     delay: "usage: freshness undocumented; costs: whole UTC days, sometimes days late",
@@ -73,6 +81,7 @@ export const VENDORS = {
     defaultModel: { api: "deepseek-v4-pro-0813" },
     keyEnv: "DEEPSEEK_API_KEY",
     base: { default: "https://api.deepseek.com" },
+    models: modelsAt("/models"),
     method: "c",
     methods: ["c", "d"],
     balance: {
@@ -100,6 +109,7 @@ export const VENDORS = {
     defaultModel: { api: "kimi-k3" },
     keyEnv: "MOONSHOT_API_KEY",
     base: { default: "https://api.moonshot.ai/v1", cn: "https://api.moonshot.cn/v1" },
+    models: modelsAt("/models"),
     method: "c",
     methods: ["c", "d"],
     balance: {
@@ -126,6 +136,7 @@ export const VENDORS = {
     defaultModel: { api: "step-5-preview" },
     keyEnv: "STEPFUN_API_KEY",
     base: { default: "https://api.stepfun.ai/v1", cn: "https://api.stepfun.com/v1" },
+    models: modelsAt("/models"),
     method: "c",
     methods: ["c", "d"],
     balance: {
@@ -152,6 +163,7 @@ export const VENDORS = {
     defaultModel: { api: "grok-4.7" },
     keyEnv: "XAI_API_KEY",
     base: { default: "https://api.x.ai/v1" },
+    models: modelsAt("/models"),
     method: "b",
     methods: ["b", "d"],
     // usage.cost_in_usd_ticks: the amount billed for the request, 1 USD = 1e10 ticks
@@ -171,6 +183,7 @@ export const VENDORS = {
     defaultModel: { gemini: "gemini-4-carbon" },
     keyEnv: "GEMINI_API_KEY",
     base: { default: "https://generativelanguage.googleapis.com/v1beta" },
+    models: modelsAt("/models", (key) => ({ "x-goog-api-key": key })),
     method: "d",
     methods: ["d"],
     waitMin: 0,
@@ -191,6 +204,7 @@ export const VENDORS = {
     // workspace hosts: https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1 (cn-beijing in China): --base-url
     base: { default: null },
     needsBaseUrl: "https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+    models: modelsAt("/models"),
     method: "d",
     methods: ["d"],
     waitMin: 0,
@@ -260,6 +274,7 @@ export const VENDORS = {
     defaultModel: { api: "mistral-medium-3.5" },
     keyEnv: "MISTRAL_API_KEY",
     base: { default: "https://api.mistral.ai/v1" },
+    models: modelsAt("/models"),
     method: "d",
     methods: ["d"],
     waitMin: 0,

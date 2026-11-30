@@ -427,7 +427,7 @@ Every API $ on the site and in the kits is a tool's logged per-call tokens × `a
 | StepFun | hit 0.1× (step-5-preview); the miss rate includes the cache write; output includes reasoning | [pricing](https://platform.stepfun.ai/docs/en/pricing/details), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor stepfun` |
 
 - Methods per vendor, endpoints and delays: `kits/lib/billing/vendors.mjs` and [kits/README.md](../kits/README.md#billing-check).
-- A result: set the row's test status to `tested <date>: <total verdict>` and add the per-kind verdicts.
+- Mark a received result tested: `node scripts/kit-status.mjs --billing-tested <result.json>`.
 
 ## Included credits
 

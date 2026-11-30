@@ -2556,7 +2556,7 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
     "\"Standard:\" line",
     "reset-time check",
     "If the kit page has a `misses` command, also run it; if it prints a link, show it to me.",
-    "7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link.",
+    "7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link, also when it fails.",
     "Run the kit page's required setup check, then the smoke check",
     "Never print, log or store my keys.",
   ]) assert.ok(ref.includes(want), `prompt block lacks: ${want}`);
@@ -2682,9 +2682,15 @@ test("Kit pages document their billing check: command, keys, cost, cap, method, 
     assert.match(sec, /[Mm]ethod/, `${rel}: no method`);
     assert.match(sec, /minutes?|min\b|whole UTC days|undocumented/, `${rel}: no delay`);
     assert.match(sec, /\| Message \| Do \|/, `${rel}: no failure table`);
+    assert.match(sec, /\| Status \|$|^Billing check status: /m, `${rel}: no billing check status`);
+    if (rel !== "kits/codex/README.md") {
+      for (const msg of ["`rejected model <id>`", "`rejected the key in <KEY>`", "`no credit on the key`", "`could not reach <host>`", "`rate-limited the key … twice`", "`send the report`"]) assert.ok(sec.includes(`| ${msg} |`), `${rel}: no ${msg} row`);
+      assert.ok(sec.includes("Open the link it prints and press Create, also when it fails."), `${rel}: no link on failure`);
+    }
   }
   const form = fs.readFileSync(path.join(ROOT, ".github/ISSUE_TEMPLATE/billing-check.yml"), "utf8");
-  for (const id of ["vendor", "tool", "method", "verdict", "report"]) assert.match(form, new RegExp(`\\n    id: ${id}\\n`), `billing-check.yml: no ${id} field`);
+  for (const id of ["vendor", "tool", "method", "result", "verdict", "reason", "report"]) assert.match(form, new RegExp(`\\n    id: ${id}\\n`), `billing-check.yml: no ${id} field`);
+  assert.match(form, /id: result\n    attributes:\n      label: Result\n      options:\n        - ran\n        - fails\n/, "billing-check.yml: result options");
   const rel = fs.readFileSync(path.join(ROOT, "docs/RELIABILITY.md"), "utf8");
   const ba = rel.slice(rel.indexOf("\n## Billing assumptions\n")).split(/\n## /)[1];
   assert.ok(ba, "RELIABILITY.md: no Billing assumptions section");
@@ -3757,6 +3763,45 @@ test("kit status: README Status cells match kits/status.json (node scripts/kit-s
   assert.match(re["kits/harness/gemini.md"].rendered, /^Status: Untested$/m);
   assert.match(re["kits/harness/README.md"].rendered, /\| \[Grok Build\]\(grok\.md\) \| `grok` \| Tested \(2026-12-01\) \|/);
   assert.match(re["kits/README.md"].rendered, /\| \[Grok Build\]\(harness\/grok\.md\) \| .* \| Tested \(2026-12-01\) \|/);
+});
+
+const { VENDORS: BILLING_VENDORS } = await import("../kits/lib/billing/vendors.mjs");
+test("billing status: kits/status.json lists every billing-check vendor and tool; kit pages and the Billing assumptions table show it; a received result marks one tested", () => {
+  const VENDORS = BILLING_VENDORS;
+  const B = KIT_STATUS.billing;
+  assert.deepEqual(Object.keys(B).sort(), Object.keys(VENDORS).sort());
+  for (const v of Object.values(VENDORS)) {
+    assert.equal(B[v.id].name, v.name, `${v.id}: name`);
+    assert.deepEqual(Object.keys(B[v.id].tools).sort(), (v.id === "openai" ? [...v.tools, "codex"] : v.tools).sort(), `${v.id}: tools`);
+    for (const [t, e] of Object.entries(B[v.id].tools)) {
+      assert.ok(["tested", "untested"].includes(e.status), `${v.id}/${t}: status`);
+      if (e.status === "tested") assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.verdict && e.evidence, `${v.id}/${t}: date, verdict, evidence`);
+      else assert.deepEqual([e.date, e.verdict], [null, null], `${v.id}/${t}: untested with a date or verdict`);
+    }
+  }
+  const all = KS.renderAll(KIT_STATUS);
+  for (const [rel, n] of [["kits/README.md", Object.keys(VENDORS).length], ["kits/api-plan/README.md", 11], ["kits/harness/README.md", 2], ["kits/claude-code/README.md", 1], ["kits/codex/README.md", 1], ["docs/RELIABILITY.md", 12]]) {
+    assert.equal(all[rel].billingFilled, n, `${rel}: billing status cells`);
+    assert.equal(all[rel].current, all[rel].rendered, `${rel}: billing status is stale (node scripts/kit-status.mjs)`);
+  }
+  // a received result marks the vendor and tool tested; every page and the Billing assumptions row follow
+  const result = { schema: "kit-billing-check/1", vendor: "deepseek", tool: "api", date: "2026-12-02", verdicts: { total: { verdict: "matches", byPct: 1.2, reason: null } } };
+  const m = KS.markBillingTested(KIT_STATUS, result);
+  assert.deepEqual(m.entry, { status: "tested", date: "2026-12-02", verdict: "matches +1.2%", evidence: "billing-check result deepseek · api · 2026-12-02" });
+  const re = KS.renderAll(m.status);
+  assert.match(re["kits/README.md"].rendered, /^\| `deepseek` \| .* \| Tested \(2026-12-02\) \|$/m);
+  assert.match(re["kits/api-plan/README.md"].rendered, /^\| `deepseek` \| .* \| Tested \(2026-12-02\) \|$/m);
+  assert.match(re["docs/RELIABILITY.md"].rendered, /^\| DeepSeek \| .* \| tested 2026-12-02: matches \+1\.2% \| `api-plan\.mjs billing-check --vendor deepseek` \|$/m);
+  assert.match(re["docs/RELIABILITY.md"].rendered, /^\| StepFun \| .* \| untested \|/m);
+  const cc = KS.markBillingTested(KIT_STATUS, { ...result, vendor: "anthropic", tool: "api", verdicts: { total: { verdict: "billed_higher", byPct: 7, reason: null } } });
+  assert.match(KS.renderAll(cc.status)["kits/claude-code/README.md"].rendered, /^Billing check status: Tested: api \(2026-12-02\)\. Untested: claude-code$/m);
+  const cx = KS.markBillingTested(KIT_STATUS, { schema: "codex-quota.api-check/2", date: "2026-12-03", billing: { kinds: { total: { verdict: "matches", byPct: 0.5, reason: null } } } });
+  assert.match(KS.renderAll(cx.status)["kits/codex/README.md"].rendered, /^Billing check status: Tested \(2026-12-03\)$/m);
+  assert.throws(() => KS.markBillingTested(KIT_STATUS, { schema: "kit-billing-check-failure/1", vendor: "xai", tool: "api" }), /a failure report/);
+  assert.throws(() => KS.markBillingTested(KIT_STATUS, { ...result, verdicts: { total: { verdict: "undetermined", reason: "pending" } } }), /undetermined \(pending\)/);
+  assert.throws(() => KS.markBillingTested(KIT_STATUS, { ...result, vendor: "nope" }), /no billing\.nope/);
+  assert.equal(KIT_STATUS.billing.deepseek.tools.api.status, "untested", "markBillingTested changed its input");
+  assert.match(fs.readFileSync(path.join(ROOT, "docs/RELIABILITY.md"), "utf8"), /^- Mark a received result tested: `node scripts\/kit-status\.mjs --billing-tested <result\.json>`\.$/m);
 });
 
 test("harness kit: one page per adapter, linked from both indexes, with smoke, run and Status", () => {

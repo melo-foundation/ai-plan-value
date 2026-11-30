@@ -25,6 +25,7 @@ import { parseTelemetry } from "../misses/sources/telemetry.mjs";
 import { TELEMETRY as GEMINI_TEL } from "../misses/sources/gemini.mjs";
 import { TELEMETRY as QWEN_TEL } from "../misses/sources/qwen.mjs";
 import { MAX_TOKENS, directTask, toolTask } from "./tasks.mjs";
+import { classify, errorFromText } from "./errors.mjs";
 
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -96,19 +97,25 @@ async function postJson(url, headers, body, { fetchImpl = fetch, timeoutMs = 300
     try {
       json = JSON.parse(text);
     } catch {}
-    return { status: res.status, json };
+    const ra = Number(res.headers.get("retry-after"));
+    return { status: res.status, json, retryAfterS: Number.isFinite(ra) && ra > 0 ? Math.min(ra, 120) : null };
   } catch (err) {
     return { status: null, json: null, error: err?.cause?.code || err?.name || "network" };
   }
 }
 
+/** An HTTP 200 body that still carries an error (MiniMax base_resp, an error object): true. */
+const bodyError = (j) => !!(j && ((j.base_resp && Number(j.base_resp.status_code)) || (j.error && !j.choices && !j.content)));
+
 const replyText = (style, body) => (style === "anthropic" ? (body?.content || []).filter((b) => b.type === "text").map((b) => b.text).join("") : body?.choices?.[0]?.message?.content ?? "");
 
 /**
- * One direct task: TURNS calls in one conversation. Returns { calls, errors, stop? } where stop
- * is "key_rejected" on 401 / 403. retryMs: waits before retries on 429 / 5xx / network errors.
+ * One direct task: TURNS calls in one conversation. Returns { calls, errors, stop?, fail? }:
+ * stop "http_error" with fail { status, json, error } when a call failed (errors.mjs classify
+ * reads it), "no_usage" when a 200 response carried no usage field. Retries: a 429 once after
+ * Retry-After or rateMs; 5xx and network errors after each of retryMs.
  */
-export async function runApiTask(v, { baseUrl, key, model, seed, ord0 = 0, fetchImpl = fetch, retryMs = [5000, 20000, 60000] }) {
+export async function runApiTask(v, { baseUrl, key, model, seed, ord0 = 0, fetchImpl = fetch, retryMs = [5000, 20000, 60000], rateMs = 10000, onRetry = () => {} }) {
   const t = directTask(seed);
   const messages = [];
   const calls = [];
@@ -117,20 +124,34 @@ export async function runApiTask(v, { baseUrl, key, model, seed, ord0 = 0, fetch
     messages.push({ role: "user", content: t.turns[i] });
     const req = directRequest(v, { baseUrl, key, model, system: t.system, messages });
     let r;
-    for (let attempt = 0; ; attempt++) {
+    let rated = 0;
+    let other = 0;
+    for (;;) {
       r = await postJson(req.url, req.headers, req.body, { fetchImpl });
-      if (r.status === 200 && r.json) break;
-      if (r.status === 401 || r.status === 403) return { calls, errors: errors + 1, stop: "key_rejected", status: r.status };
-      const retry = r.status == null || r.status === 429 || r.status >= 500;
-      if (!retry || attempt >= retryMs.length) break;
-      await sleep(retryMs[attempt]);
+      if (r.status === 200 && r.json && !bodyError(r.json)) break;
+      if (r.status === 429 && rated < 1 && classify(v.id, r).kind === "rate") {
+        rated++;
+        const wait = r.retryAfterS != null && rateMs >= 1000 ? r.retryAfterS * 1000 : rateMs;
+        onRetry({ status: 429, waitMs: wait });
+        await sleep(wait);
+        continue;
+      }
+      if ((r.status == null || r.status >= 500) && other < retryMs.length) {
+        await sleep(retryMs[other++]);
+        continue;
+      }
+      break;
     }
-    if (!(r.status === 200 && r.json)) {
-      errors++;
-      return { calls, errors, status: r.status ?? r.error };
+    if (!(r.status === 200 && r.json && !bodyError(r.json))) {
+      markTurns(calls);
+      return { calls, errors: errors + 1, stop: "http_error", fail: { status: r.status, json: r.json, error: r.error ?? null } };
     }
     const c = callFromBody(v.style, r.json, { model, turnId: `t${seed}`, ord: ord0 + i, responseCost: v.responseCost });
-    if (c) calls.push(c);
+    if (!c) {
+      markTurns(calls);
+      return { calls, errors: errors + 1, stop: "no_usage" };
+    }
+    calls.push(c);
     messages.push({ role: "assistant", content: replyText(v.style, r.json) || "ok" });
   }
   markTurns(calls);
@@ -185,6 +206,7 @@ export const TOOL_DRIVERS = {
   "claude-code": {
     id: "claude-code",
     name: "Claude Code",
+    logName: "its transcripts",
     bin: "claude",
     keyEnv: "ANTHROPIC_API_KEY",
     /** Temp config: HOME/.claude.json lives under the temp home; transcripts under CLAUDE_CONFIG_DIR/projects. */
@@ -207,7 +229,7 @@ export const TOOL_DRIVERS = {
       const ev = jsonLines(stdout);
       const init = ev.find((e) => e.type === "system" && e.subtype === "init");
       const res = ev.filter((e) => e.type === "result").pop();
-      return { session: res?.session_id ?? init?.session_id ?? null, apiKeySource: init?.apiKeySource ?? null, toolUsd: Number.isFinite(res?.total_cost_usd) ? res.total_cost_usd : null };
+      return { session: res?.session_id ?? init?.session_id ?? null, apiKeySource: init?.apiKeySource ?? null, toolUsd: Number.isFinite(res?.total_cost_usd) ? res.total_cost_usd : null, isError: res?.is_error === true };
     },
     authOk: (t) => t.apiKeySource === "ANTHROPIC_API_KEY",
     calls(ctx) {
@@ -217,6 +239,7 @@ export const TOOL_DRIVERS = {
   gemini: {
     id: "gemini",
     name: "Gemini CLI",
+    logName: "its telemetry log",
     bin: "gemini",
     keyEnv: "GEMINI_API_KEY",
     setup(base) {
@@ -232,7 +255,7 @@ export const TOOL_DRIVERS = {
     args: ({ prompt, model }) => ["-p", prompt, "-m", model, "--output-format", "json"],
     readTurn: (stdout) => {
       const j = jsonLines(stdout).pop() || {};
-      return { session: null, authType: j.authType ?? null, toolUsd: null };
+      return { session: null, authType: j.authType ?? null, toolUsd: null, isError: !!j.error };
     },
     authOk: () => true,
     calls(ctx) {
@@ -243,6 +266,7 @@ export const TOOL_DRIVERS = {
   qwen: {
     id: "qwen",
     name: "Qwen Code",
+    logName: "its telemetry log",
     bin: "qwen",
     keyEnv: "DASHSCOPE_API_KEY",
     setup(base) {
@@ -267,7 +291,8 @@ export const TOOL_DRIVERS = {
 /**
  * One tool task: its TOOL_TURNS prompts, each a child run (Claude Code: resumed). Returns
  * { turns: [{ code, toolUsd }], stop? }: stop "not_api_key" when the tool did not use the key,
- * "tool_missing" when the binary is not found, "budget" when the budget ran out before a turn.
+ * "tool_missing" when the binary is not found, "budget" when the budget ran out before a turn,
+ * "tool_error" with exit and fail { status, json } (or null) when a turn failed.
  * calls are read by the caller from the tool's logs (driver.calls).
  */
 export async function runToolTask(d, ctx, { bin, key, model, seed, budgetLeft, log = () => {} }) {
@@ -284,7 +309,12 @@ export async function runToolTask(d, ctx, { bin, key, model, seed, budgetLeft, l
     const tr = d.readTurn(r.stdout);
     turns.push({ code: r.code, toolUsd: tr.toolUsd });
     if (!d.authOk(tr)) return { turns, stop: "not_api_key", apiKeySource: tr.apiKeySource ?? null };
-    if (r.code !== 0) log(`  turn exit ${r.code ?? r.signal}`);
+    if (r.code !== 0 || tr.isError) {
+      log(`  turn exit ${r.code ?? r.signal}`);
+      // the vendor's error as the tool printed it: classified, never printed
+      const e = errorFromText(`${r.stdout}\n${r.stderr}`);
+      return { turns, stop: "tool_error", exit: r.code ?? r.signal ?? null, fail: e ? { status: e.status, json: e.json, error: null } : null };
+    }
     session = tr.session || session;
   }
   return { turns };

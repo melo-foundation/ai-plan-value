@@ -10,6 +10,9 @@
  * Keys come from the vendor's (or tool's) environment variable only. They go to the tool child
  * in its environment, to the vendor in a request header, and nowhere else: every printed line
  * and the result file pass through the key redactor and the misses scrubber.
+ * Failures (errors.mjs): one line naming the action. Setup failures (key, admin endpoint, credit,
+ * network, tool) print no link; a failure once the vendor answered prints the failure report's
+ * link. Every finished or failed run ends per kits/status.json billing (status.mjs endingLines).
  * Test hooks: BILLING_CHECK_API_BASE (vendor API), BILLING_CHECK_BILLING_BASE (usage, cost or
  * balance endpoint), BILLING_CHECK_FAST (polls and retries in milliseconds).
  */
@@ -26,6 +29,8 @@ import * as M from "./methods.mjs";
 import { TOOL_DRIVERS, runApiTask, runToolTask } from "./drivers.mjs";
 import { MAX_TASKS, MAX_TOKENS, DEFAULT_TARGET_USD, TASKS_VERSION, TOOL_TURNS, TURNS, approxTokens, directTask } from "./tasks.mjs";
 import { VENDORS, vendorFor } from "./vendors.mjs";
+import * as E from "./errors.mjs";
+import * as S from "./status.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FAST = () => !!process.env.BILLING_CHECK_FAST;
@@ -34,10 +39,94 @@ const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const TOOL_PRIOR_INPUT = 40000;
 const TOOL_PRIOR_OUTPUT = 2000;
 
-export class CheckError extends Error {}
+/** A refusal or a setup failure (key, admin endpoint, credit, network, tool): nothing to report. `extra`: further lines. */
+export class CheckError extends Error {
+  constructor(msg, extra = []) {
+    super(msg);
+    this.extra = extra;
+  }
+}
+/** A failure once the vendor answered: a finding, printed with the failure report's link. */
+export class CheckFailure extends CheckError {
+  constructor(msg, { extra = [], report, name }) {
+    super(msg, extra);
+    this.report = report;
+    this.name_ = name;
+  }
+}
 const fail = (msg) => {
   throw new CheckError(msg);
 };
+const hostOf = (u) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return null;
+  }
+};
+
+/** The failure report: counts, the kind, the HTTP status and code, the model id. */
+function failureReport(ctx, c, reason, stage, calls) {
+  return C.finish(
+    {
+      schema: C.FAILURE_SCHEMA,
+      kit: ctx.kit,
+      kitCommit: Smoke.kitCommit(KITS_DIR),
+      date: Smoke.today(),
+      os: Smoke.osFamily(),
+      vendor: ctx.v.id,
+      tool: ctx.tool,
+      toolVersion: ctx.toolVersion ?? null,
+      model: ctx.model ?? null,
+      region: ctx.region ?? null,
+      method: ctx.method,
+      result: "fails",
+      failure: c.kind,
+      reason,
+      http: { status: c.status ?? null, code: c.code ?? null },
+      stage,
+      tasks: ctx.taskCount ?? 0,
+      calls,
+    },
+    ctx.secrets,
+  );
+}
+
+/**
+ * Stops the check on a classified failure c ({ kind, status, code }). Setup kinds throw
+ * CheckError (no link). Other kinds throw CheckFailure (the link) when the batch logged no calls
+ * or `always`; with calls logged they are kept in ctx.failure and the verdict still runs.
+ */
+async function stopOn(ctx, c, { what = "the chat request", stage = "batch", calls = 0, always = false, host = null, cleanup = () => {} } = {}) {
+  const { v } = ctx;
+  const msg = ctx.redact(E.messageOf(c, { v, keyEnv: ctx.keyEnv, model: ctx.model, priceAs: ctx.priceAs, host: host ?? hostOf(ctx.baseUrl), what, tool: ctx.driver?.name ?? null, logName: ctx.driver?.logName ?? null }));
+  const extra = [];
+  if (c.kind === "model") {
+    const ids = await E.listModels(v, { baseUrl: ctx.baseUrl, key: ctx.key });
+    if (ids) extra.push(ctx.redact(`closest ids: ${E.closestIds(ctx.model, ids).join(", ")}`));
+  }
+  if (E.isSetup(c.kind)) {
+    cleanup();
+    throw new CheckError(msg, extra);
+  }
+  if (!calls || always) {
+    cleanup();
+    throw new CheckFailure(msg, { extra, report: failureReport(ctx, c, msg, stage, calls), name: v.name });
+  }
+  ctx.failure = { kind: c.kind, status: c.status ?? null, code: c.code ?? null, reason: msg, stage };
+  ctx.stopReason = "errors";
+  ctx.failureExtra = extra;
+}
+
+/** EndpointError of a usage, cost or balance endpoint → { kind, status, code }; admin: 401 / 403 / 404 mean the admin key or account. */
+function endpointKind(ctx, err, { admin = false } = {}) {
+  if (!(err instanceof M.EndpointError)) return { kind: "http", status: null, code: null };
+  if (err.shape) return { kind: "shape", status: err.status, code: null };
+  if (err.status == null) return { kind: "network", status: null, code: E.safeCode(err.error) || "network" };
+  const c = E.classify(ctx.v.id, err);
+  if (admin && [401, 403, 404].includes(err.status) && c.kind !== "credit") return { ...c, kind: "admin" };
+  return c;
+}
 
 /** Reads one line from stdin (the console readings). */
 export function stdinAsk() {
@@ -169,6 +258,8 @@ function buildReport(ctx, batch, billed, extra) {
     unloggedBilledModels: ctx.unlogged ? Object.keys(ctx.unlogged).sort() : [],
     unloggedBilledTokens: ctx.unlogged || {},
     toolUsd: ctx.toolUsd ?? null,
+    failure: ctx.failure ?? null,
+    budgetExceeded: fin(batch.usd.total) && fin(ctx.maxUsd) && batch.usd.total > ctx.maxUsd,
     verdicts,
     definition: `verdict per token kind and for the total: billed $ vs the logged tokens at list prices; matches within ±${100 * C.TOLERANCE}% of the batch's logged $ (or the reading's rounding, two steps); billed $ from the method (usage API tokens priced at the same list prices: basis tokens; cost report, balance, console or per-response $: basis usd)`,
     ...extra,
@@ -181,6 +272,12 @@ function printAndWrite(ctx, report, file, log) {
   fs.writeFileSync(file, ctx.redact(JSON.stringify(r, null, 2)) + "\n");
   for (const l of C.lines(r)) log(ctx.redact(l));
   if (r.unloggedBilledModels?.length) log(ctx.redact(`  billed models the tool did not log: ${r.unloggedBilledModels.join(", ")}`));
+  // findings in a finished run: a failure after some calls, a budget guard that let the batch pass the cap, a billing endpoint error
+  const findings = [];
+  if (r.failure) findings.push(r.failure.reason, ...(ctx.failureExtra || []));
+  if (r.budgetExceeded) findings.push(`the budget guard let logged $${r.loggedUsd.toFixed(4)} pass --max-usd ${r.maxUsd}: send the report`);
+  if (r.billed?.error) findings.push(`${ctx.v.name} billing reading failed (${r.billed.error}): send the report`);
+  for (const f of findings) log(ctx.redact(f));
   log(`\nwrote ${file.split(os.homedir()).join("~")}`);
   if (r.verdicts.total.reason === "pending") {
     log(`The vendor has not recorded the batch yet (${ctx.v.delay}). Later, with the same keys set, run:`);
@@ -188,8 +285,7 @@ function printAndWrite(ctx, report, file, log) {
     return r;
   }
   const { url, attach } = C.issueUrl(r);
-  log(attach ? `\nOpen this link and attach ${path.basename(file)} (too long to fill in):` : "\nSend the result: open this link and press Create.");
-  log(ctx.redact(url));
+  for (const l of S.endingLines({ vendor: r.vendor, name: ctx.v.name, tool: r.tool, url: ctx.redact(url), attach, file, verdict: r.verdicts.total.verdict, finding: findings.length > 0 })) log(l);
   return r;
 }
 
@@ -227,6 +323,7 @@ function context(a, { kit, vendorId, tool, collectCmd, ask, log, collecting = fa
     ask,
     log,
     collectCmd,
+    keyEnv,
     baseUrl: process.env.BILLING_CHECK_API_BASE || base,
     billingBase: process.env.BILLING_CHECK_BILLING_BASE || v.usage?.base,
     balanceUrl: v.balance ? (process.env.BILLING_CHECK_BILLING_BASE ? `${process.env.BILLING_CHECK_BILLING_BASE}${new URL(v.balance.urls?.[region || "default"] || v.balance.url).pathname}` : v.balance.urls?.[region || "default"] || v.balance.url) : null,
@@ -261,6 +358,7 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
   ctx.cnyPerUsd = site.sources?.fxUsdCny?.cnyPerUsd ?? null;
   const provider = v.pricingProvider ?? null;
   const priceAs = typeof a["price-as"] === "string" ? a["price-as"] : null;
+  ctx.priceAs = priceAs;
   const priceOf = (c) => overrides.get(c.model) || sitePrice({ ...c, model: priceAs && c.model === ctx.model ? priceAs : c.model, provider: c.provider ?? provider });
   const mainPrice = priceOf({ model: ctx.model });
   if (!mainPrice) fail(`no list price on the site for ${ctx.model}: pass --price-as <site model id> or --price ${ctx.model}=<input>,<cached>,<output>`);
@@ -268,12 +366,19 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
   const ceiling = taskCeilingUsd(ctx.tool, mainPrice);
   if (ceiling > ctx.maxUsd) fail(`one task may cost up to $${ceiling.toFixed(2)} on ${ctx.model}, above --max-usd ${ctx.maxUsd}: raise --max-usd`);
 
-  // before
-  if (ctx.method === "c") {
+  // before: the key and endpoint check (the balance, or the usage API with the admin key); nothing spent
+  if (ctx.method === "a") {
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      await v.usage.read({ adminKey: ctx.adminKey, base: ctx.billingBase, startS: now - 120, endS: now, models: [] });
+    } catch (err) {
+      await stopOn(ctx, endpointKind(ctx, err, { admin: true }), { what: v.adminWhat || "the usage API", stage: "before", host: hostOf(ctx.billingBase) });
+    }
+  } else if (ctx.method === "c") {
     try {
       ctx.before = { ...(await M.readBalance(v.balance, { key: ctx.key, url: ctx.balanceUrl, region: ctx.region })), precision: v.balance.precision };
     } catch (err) {
-      fail(ctx.redact(`${v.name} balance: ${err.message}`));
+      await stopOn(ctx, endpointKind(ctx, err), { what: "the balance endpoint", stage: "before", host: hostOf(ctx.balanceUrl) });
     }
   } else if (ctx.method === "d") {
     const t = await ask(`Open ${v.console} and type the ${v.manual.what} shown now (e.g. 12.34):`, log);
@@ -284,6 +389,7 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
 
   // the batch
   const driver = ctx.tool === "api" ? null : TOOL_DRIVERS[ctx.tool];
+  ctx.driver = driver;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "billing-check-"));
   const cleanup = () => fs.rmSync(work, { recursive: true, force: true });
   process.once("exit", cleanup);
@@ -318,7 +424,7 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
     }
     let r;
     if (!driver) {
-      r = await runApiTask(v, { baseUrl: ctx.baseUrl, key: ctx.key, model: ctx.model, seed: i, ord0: calls.length, retryMs: fetchRetry });
+      r = await runApiTask(v, { baseUrl: ctx.baseUrl, key: ctx.key, model: ctx.model, seed: i, ord0: calls.length, retryMs: fetchRetry, rateMs: FAST() ? 1 : 10000, onRetry: ({ waitMs }) => log(`  ${v.name} rate-limited the key (HTTP 429): retrying once in ${Math.round(waitMs / 1000)} s`) });
       calls.push(...r.calls);
     } else {
       r = await runToolTask(driver, tctx, { bin: ctx.bin, key: ctx.key, model: ctx.model, seed: i, budgetLeft: () => ctx.maxUsd - spent(), log: (l) => log(ctx.redact(l)) });
@@ -330,10 +436,22 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
     const s1 = spent();
     taskUsd.push(s1 - s0);
     log(ctx.redact(`  task ${String(i).padStart(2)}  calls ${String(calls.length).padStart(3)}  logged $${s1.toFixed(4)}`));
-    if (r.stop === "key_rejected") {
-      cleanup();
-      fail(`${v.name} rejected the key in $${v.keyEnv} (HTTP ${r.status})`);
+    const stopArgs = { calls: calls.length, cleanup };
+    if (r.stop === "http_error") {
+      await stopOn(ctx, E.classify(v.id, r.fail), stopArgs);
+      break;
     }
+    if (r.stop === "no_usage") {
+      await stopOn(ctx, { kind: "no_usage", status: 200, code: null }, stopArgs);
+      break;
+    }
+    if (r.stop === "tool_error") {
+      const c = r.fail ? E.classify(v.id, r.fail) : { kind: "tool_error", status: null, code: E.safeCode(r.exit) };
+      // a tool reports no network error code, and may print an error without a status: a tool error
+      await stopOn(ctx, c.kind === "network" || (c.kind === "http" && c.status == null) ? { kind: "tool_error", status: null, code: E.safeCode(r.exit) } : c, stopArgs);
+      break;
+    }
+    if (driver && !r.stop && calls.length === 0) await stopOn(ctx, { kind: "no_calls_logged", status: null, code: null }, stopArgs);
     if (r.stop === "not_api_key") {
       cleanup();
       fail(`${driver.name} did not use the API key (apiKeySource ${r.apiKeySource ?? "none"}): nothing to compare; update ${driver.name} and run billing-check again`);
@@ -380,6 +498,7 @@ export async function collect({ file, log = console.log, ask = stdinAsk(), colle
   ctx.taskCount = r.tasks;
   ctx.toolVersion = r.toolVersion;
   ctx.toolUsd = r.toolUsd;
+  ctx.failure = r.failure ?? null;
   ctx.priceSource = r.prices?.source;
   ctx.priceAsOf = r.prices?.asOf;
   ctx.calls = [];
@@ -414,6 +533,11 @@ export async function cli(a, { kit, vendor = null, tool = null, resultsDir, coll
   } catch (e) {
     if (!(e instanceof CheckError)) throw e;
     err(`error: ${e.message}`);
+    for (const l of e.extra || []) err(l);
+    if (e instanceof CheckFailure) {
+      const { url } = C.failureIssueUrl(e.report);
+      for (const l of S.endingLines({ vendor: e.report.vendor, name: e.name_, tool: e.report.tool, url, finding: true })) log(l);
+    }
     process.exitCode = 1;
     return null;
   }

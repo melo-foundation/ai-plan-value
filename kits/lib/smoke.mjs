@@ -288,7 +288,7 @@ export function issueUrl(r, { limit = URL_LIMIT } = {}) {
 }
 
 /** kits/status.json, or KIT_STATUS_PATH (tests). */
-const STATUS_FILE = () => process.env.KIT_STATUS_PATH || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "status.json");
+export const STATUS_FILE = () => process.env.KIT_STATUS_PATH || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "status.json");
 export const ALREADY_TESTED = "This plan is already tested; no need to send the report.";
 export const SETUP_FAILED = (id) => `Setup failed at ${id}: fix it as the line above says and run smoke again; no report to send.`;
 

@@ -298,6 +298,9 @@ test("api-check, misses reported uncached: true, share and counts; temp home rem
     assert.equal(json.webSearch, "disabled");
     assert.equal(json.billing.verdict, "undetermined");
     assert.equal(json.billing.reason, "no_admin_key");
+    // kits/status.json lists OpenAI on Codex untested: the output ends with the link and the not-run-before line
+    assert.equal(r.stdout.trim().split("\n").at(-1), "This check has not run against OpenAI before: send the report.");
+    assert.match(r.stdout.trim().split("\n").at(-2), /^https:\/\/github\.com\/.*\/issues\/new\?/);
     assert.match(r.stdout, /zero-cached calls undetermined \(no_admin_key\)/);
     assert.ok(json.missShare > 0.3 && json.missShare < 0.6, `${json.missShare}`);
     assert.ok(json.apiUsd > 0);
