@@ -407,6 +407,28 @@ Yearly subsidy = subsidy × monthly price ÷ yearly price per month
 - `stats.billing.unmatched` non-empty: add records for the listed plans.
 - `stats.billing.mismatches` non-empty: recheck the official monthly price.
 
+## Billing assumptions
+
+Every API $ on the site and in the kits is a tool's logged per-call tokens × `aaPricing` list prices (uncached input, cache read, output incl. reasoning; cache writes at `cacheWritePer1M`, else Anthropic 1.25× input for 5 m and 2× for 1 h, else input). `billing-check` tests that against what the vendor bills, ±5% of the batch (`kits/lib/billing/core.mjs` `TOLERANCE`).
+
+| Vendor | Assumption | Evidence | Test status | Command |
+|---|---|---|---|---|
+| OpenAI | cache read 0.1× input (0.05× GPT-6.2 Astra / Sol, GPT-6.1 Sol / Terra); cache write 1.25× (30 m) and 2.5× (12 h) on GPT-5.6+, in place of input; reasoning as output | [pricing](https://developers.openai.com/api/docs/pricing), [prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching), 2026-11-30 | untested | `codex-quota.mjs billing-check`; `billing-check.mjs --vendor openai` |
+| Anthropic | cache read 0.1× (0.05× Opus 5.5 and Sonnet 5.5, 0.025× Fable 5.1 and 5.2); cache write 1.25× (5 m), 2× (1 h); thinking as output (unverified) | [pricing](https://platform.claude.com/docs/en/about-claude/pricing), 2026-11-30 | untested | `quota-probe.mjs billing-check` |
+| Google Gemini API | thinking as output; implicit caching only on Gemini 4, cached about 0.05× input, min 4,096 tokens; no write fee (unverified) | [pricing](https://aistudio.google.com/docs/pricing), [caching](https://aistudio.google.com/docs/caching), 2026-11-30 | untested | `harness-quota.mjs billing-check --harness gemini` |
+| Moonshot / Kimi | cache hit 0.1× input; write 1.0× (5 m), 2× (1 h) on request (the price page also says no write charge); thinking as output (unverified) | [pricing](https://platform.kimi.ai/docs/pricing/chat), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor moonshot` |
+| Z.ai / GLM | GLM-5.3 cached $0.26 vs $1.40 input (the caching guide says about 50%); no write fee stated | [pricing](https://docs.z.ai/guides/overview/pricing), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor glm` |
+| DeepSeek | prompt = cache hit + miss; no write fee; peak hours (01:00–04:00, 06:00–10:00 UTC weekdays) at 2× the off-peak list | [pricing](https://api-docs.deepseek.com/quick_start/pricing), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor deepseek` |
+| MiniMax | cache read 0.2× (M3), 0.1× (M3.1-Flash); no write price listed | [pricing](https://platform.minimax.io/docs/pricing/overview), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor minimax` |
+| Alibaba / Qwen | implicit hit 0.2× input; explicit write 1.25×, explicit hit 0.1× | [models](https://www.alibabacloud.com/help/en/model-studio/models), [context cache](https://www.alibabacloud.com/help/en/model-studio/context-cache), 2026-11-30 | untested | `harness-quota.mjs billing-check --harness qwen` |
+| xAI | cached at the cached rate (grok-4.7 $0.50 vs $2.00); no write fee; reasoning at the completion rate; long-context rate on every token past the threshold | [pricing](https://docs.x.ai/developers/pricing), [cost tracking](https://docs.x.ai/developers/cost-tracking), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor xai` |
+| Mistral | cached 0.1× input in 64-token multiples; no write fee | [pricing](https://mistral.ai/pricing), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor mistral` |
+| Xiaomi MiMo | cache hit about 0.01× input (v2.6-pro); write free for a limited time | [pay-as-you-go](https://mimo.mi.com/docs/en-US/price/pay-as-you-go), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor mimo` |
+| StepFun | hit 0.1× (step-5-preview); the miss rate includes the cache write; output includes reasoning | [pricing](https://platform.stepfun.ai/docs/en/pricing/details), 2026-11-30 | untested | `api-plan.mjs billing-check --vendor stepfun` |
+
+- Methods per vendor, endpoints and delays: `kits/lib/billing/vendors.mjs` and [kits/README.md](../kits/README.md#billing-check).
+- A result: set the row's test status to `tested <date>: <total verdict>` and add the per-kind verdicts.
+
 ## Included credits
 
 Credits and products a plan bundles outside its quota (API credits, cloud credits, storage, X Premium) are listed per plan and not counted in the subsidy or any cost.

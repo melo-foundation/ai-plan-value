@@ -1,0 +1,41 @@
+name: Billing check
+description: Send the result of a kit's billing-check command (kits/README.md#billing-check)
+title: "[billing-check] <vendor> · <tool> · <model> · <verdict>"
+labels: ["billing-check"]
+body:
+  - type: input
+    id: vendor
+    attributes:
+      label: Vendor
+      placeholder: deepseek
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Tool
+      placeholder: api
+    validations:
+      required: true
+  - type: input
+    id: method
+    attributes:
+      label: Method
+      placeholder: c
+    validations:
+      required: true
+  - type: input
+    id: verdict
+    attributes:
+      label: Verdict
+      placeholder: total matches +1.2%
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Result
+      description: Paste the JSON or attach billing-check-<vendor>-<tool>-<date>.json.
+      render: json
+    validations:
+      required: true

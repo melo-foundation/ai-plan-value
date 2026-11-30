@@ -2556,7 +2556,7 @@ test("Every kit README carries the two canonical copy-this-prompt blocks, Standa
     "\"Standard:\" line",
     "reset-time check",
     "If the kit page has a `misses` command, also run it; if it prints a link, show it to me.",
-    "7. If my plan uses Codex, ask whether I have an OpenAI API key and admin key and will spend about $1 of API credit on the Codex kit page's `api-check`; if yes, run it and show me its link.",
+    "7. If the kit page has a billing check for my tool's provider, ask whether I have an API key for that provider (and an admin key if the page asks for one) and will spend about $1 of API credit; if yes, run it and show me its link.",
     "Run the kit page's required setup check, then the smoke check",
     "Never print, log or store my keys.",
   ]) assert.ok(ref.includes(want), `prompt block lacks: ${want}`);
@@ -2661,6 +2661,38 @@ test("Kit pages with a misses command document it in a Cache misses section; kit
   assert.ok(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8").includes("Any tool: `node kits/misses.mjs --tool all` (no quota)"), "kits/README.md: no any-tool line");
   const form = fs.readFileSync(path.join(ROOT, ".github/ISSUE_TEMPLATE/cache-miss-share.yml"), "utf8");
   for (const id of ["tool", "plan", "share", "report"]) assert.match(form, new RegExp(`\\n    id: ${id}\\n`), `cache-miss-share.yml: no ${id} field`);
+});
+
+test("Kit pages document their billing check: command, keys, cost, cap, method, delay and failures; the form and the Billing assumptions table exist", () => {
+  for (const [rel, cmd, keys] of [
+    ["kits/README.md", "node kits/billing-check.mjs --vendor deepseek", ["DEEPSEEK_API_KEY", "ANTHROPIC_ADMIN_KEY"]],
+    ["kits/codex/README.md", "node kits/codex/scripts/codex-quota.mjs billing-check", ["OPENAI_API_KEY", "OPENAI_ADMIN_KEY"]],
+    ["kits/claude-code/README.md", "node kits/claude-code/scripts/quota-probe.mjs billing-check", ["ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY"]],
+    ["kits/api-plan/README.md", "node kits/api-plan/scripts/api-plan.mjs billing-check --vendor deepseek", ["DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "STEPFUN_API_KEY", "XAI_API_KEY"]],
+    ["kits/harness/README.md", "node kits/harness/scripts/harness-quota.mjs billing-check --harness gemini", ["GEMINI_API_KEY", "DASHSCOPE_API_KEY"]],
+  ]) {
+    const md = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    const at = md.search(/^## Billing check/m);
+    assert.ok(at >= 0, `${rel}: no Billing check section`);
+    const sec = md.slice(at).split(/\n## /)[0];
+    assert.ok(sec.includes(cmd), `${rel}: no ${cmd}`);
+    for (const k of keys) assert.ok(sec.includes(k), `${rel}: no ${k}`);
+    assert.match(sec, /\$0\.50|about \$1/, `${rel}: no cost`);
+    assert.match(sec, /--max-usd/, `${rel}: no cap`);
+    assert.match(sec, /[Mm]ethod/, `${rel}: no method`);
+    assert.match(sec, /minutes?|min\b|whole UTC days|undocumented/, `${rel}: no delay`);
+    assert.match(sec, /\| Message \| Do \|/, `${rel}: no failure table`);
+  }
+  const form = fs.readFileSync(path.join(ROOT, ".github/ISSUE_TEMPLATE/billing-check.yml"), "utf8");
+  for (const id of ["vendor", "tool", "method", "verdict", "report"]) assert.match(form, new RegExp(`\\n    id: ${id}\\n`), `billing-check.yml: no ${id} field`);
+  const rel = fs.readFileSync(path.join(ROOT, "docs/RELIABILITY.md"), "utf8");
+  const ba = rel.slice(rel.indexOf("\n## Billing assumptions\n")).split(/\n## /)[1];
+  assert.ok(ba, "RELIABILITY.md: no Billing assumptions section");
+  for (const v of ["OpenAI", "Anthropic", "Google Gemini API", "Moonshot / Kimi", "Z.ai / GLM", "DeepSeek", "MiniMax", "Alibaba / Qwen", "xAI", "Mistral", "Xiaomi MiMo", "StepFun"]) {
+    const row = ba.split("\n").find((l) => l.startsWith(`| ${v} |`));
+    assert.ok(row, `Billing assumptions: no ${v} row`);
+    assert.match(row, /\| (untested|tested \d{4}-\d{2}-\d{2}: [^|]+) \| `[^`]*billing-check/, `${v}: no test status or command`);
+  }
 });
 
 test("kits/README.md has a glossary with every listed term, in full sentences", () => {

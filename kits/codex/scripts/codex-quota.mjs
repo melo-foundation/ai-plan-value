@@ -41,6 +41,7 @@ import * as WT from "./weights.mjs";
 import * as MS from "./misses.mjs";
 import * as MX from "../../lib/misses/exclude.mjs";
 import * as AC from "./api-check.mjs";
+import * as BC from "../../lib/billing/core.mjs";
 import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT_CEILING_PCT, DEFAULT_PRECISION, capFor, MIN_STOP_STEPS, lowPrecisionReason, precisionText, ruleRecord, updateRule, weightsPrecisionLine } from "../../lib/stop.mjs";
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 import * as DT from "../../lib/detach.mjs";
@@ -1422,6 +1423,7 @@ async function cmdApiCheck(a) {
   }
   cleanup();
   const billing = AC.billingVerdict(summary, org, price, { chatgptLogin: stopReason === "chatgpt_login" });
+  billing.kinds = AC.kindVerdicts(summary, org, price);
   const report = MS.roundAll(MS.scrubReport(
     {
       schema: AC.API_CHECK_SCHEMA,
@@ -1464,6 +1466,7 @@ async function cmdApiCheck(a) {
   log(scrub(`\napi-check · ${stopReason} · ${report.calls} calls · ${report.turns} turns · API $${report.apiUsd.toFixed(3)} · miss share ${sh} · missesReportedUncached ${report.missesReportedUncached}`));
   if (org?.usage) log(scrub(`organization usage: uncached input ${org.usage.uncached} · requests ${org.usage.requests} · at list prices $${org.billedUsdAtList?.toFixed(3) ?? "—"}${org.costsUsd != null ? ` · costs (whole days) $${org.costsUsd.toFixed(3)}` : ""}`));
   log(scrub(AC.billingLine(billing)));
+  for (const l of BC.lines({ vendor: "openai", tool: "codex", method: "a", calls: summary.calls, loggedUsd: billing.kinds.total.loggedUsd, verdicts: billing.kinds }).slice(1)) log(scrub(l));
   if (org?.usageError || org?.costsError) log(scrub(`organization usage: ${org.usageError ?? ""} ${org.costsError ?? ""}`.trim()));
   log(`\nwrote ${file}`);
   if (stopReason === "chatgpt_login") {
@@ -1887,7 +1890,7 @@ const HELP = `codex-quota ${KIT_VERSION}
   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
   node kits/codex/scripts/codex-quota.mjs prices [--site public/data/combined.json] [--models ${PRICED_MODELS.join(",")}]
   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> [--to <date>]] [--sessions-dir <folder>] [--out <file>]
-  node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N] [--rounds N] [--no-org] [--model <slug>] [--codex <path>] [--out <file>]   (OPENAI_API_KEY, OPENAI_ADMIN_KEY)
+  node kits/codex/scripts/codex-quota.mjs api-check | billing-check [--max-usd N] [--rounds N] [--no-org] [--model <slug>] [--codex <path>] [--out <file>]   (OPENAI_API_KEY, OPENAI_ADMIN_KEY)
   node kits/codex/scripts/codex-quota.mjs start [--full] [--plan <plan>] [--model <slug>] [--no-notify] [--wait-s N] [--dry-run] [run options]   (detached: run A; --full: run A, run B, compare)
   node kits/codex/scripts/codex-quota.mjs status [<tag> | --latest]   (no calls)
 
@@ -1963,7 +1966,7 @@ async function main() {
   if (cmd === "compare") return cmdCompare(a);
   if (cmd === "weights") return cmdWeights(a);
   if (cmd === "misses") return cmdMisses(a);
-  if (cmd === "api-check") return cmdApiCheck(a);
+  if (cmd === "api-check" || cmd === "billing-check") return cmdApiCheck(a);
   if (cmd === "start") return cmdStart(a);
   if (cmd === "status") return cmdStatus(a);
   fail(`unknown command ${cmd}\n${HELP}`);

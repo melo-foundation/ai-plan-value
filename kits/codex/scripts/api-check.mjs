@@ -23,6 +23,7 @@ import * as RF from "./rollout-fit.mjs";
 import { dedupe } from "./weights.mjs";
 import * as Smoke from "../../lib/smoke.mjs";
 import { TASKS_A } from "../workload/tasks.mjs";
+import * as BC from "../../lib/billing/core.mjs";
 
 export const API_CHECK_SCHEMA = "codex-quota.api-check/2";
 /** Arm-A tasks run: the cheapest five with misses in plus-A1 (≈ $0.33 a round at list prices on GPT-6.2 Sol). */
@@ -149,6 +150,22 @@ export function billingVerdict(summary, org, price, { chatgptLogin = false } = {
   if (Math.abs(d) <= tol) return { ...out, ...billed, verdict: "uncached", reason: "billed_as_reported" };
   if (d >= Z - tol && d <= (summary.misses?.tokens ?? Z) + tol) return { ...out, ...billed, verdict: "cached", reason: "billed_below_reported" };
   return { ...out, ...billed, reason: "mismatch" };
+}
+
+/**
+ * The shared billing-check verdicts (kits/lib/billing/core.mjs) per token kind: the rollouts'
+ * uncached input, cached input and output (incl. reasoning) at list prices against the
+ * organization usage's tokens at the same prices (basis "tokens"), ±BC.TOLERANCE of the batch.
+ */
+export function kindVerdicts(summary, org, price) {
+  const t = summary.tokens;
+  const p = { input: price.input, cached: price.cachedInput, write5m: price.input, write1h: price.input, output: price.output };
+  const tokens = { uncached: t.uncached, cacheRead: t.cached, write5m: 0, write1h: 0, output: t.output, reasoning: 0, out: t.output };
+  const batch = { calls: summary.calls, unpriced: summary.unpricedCalls ? ["unpriced"] : [], byModel: {}, tokens, usd: BC.usdOf(tokens, p) };
+  if (!org?.usage) return BC.verdicts(batch, org ? { error: org.usageError || "usage_error" } : { none: true });
+  const u = org.usage;
+  const kind = (n, rate) => ({ tokens: n, usd: (n * rate) / 1e6 });
+  return BC.verdicts(batch, { kinds: { uncached: kind(u.uncached, p.input), cacheRead: kind(u.cached, p.cached), out: kind(u.output, p.output) }, requests: u.requests, basis: "tokens" });
 }
 
 /** One line for the console and the issue: the verdict, the zero-cached calls and their billed $. */
