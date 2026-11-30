@@ -303,3 +303,4 @@
 {"d":"2026-11-30","id":"Kimi Ultra|kimi-k3-1-pro","v":5.6069,"s":0.3674,"lo":3.501,"hi":8.979,"k":["S4","raw","P1","token"],"x":1}
 {"t":"deploy","d":"2026-11-30T09:32:32.083Z","counts":{"high":871,"medium":945,"low":655,"speculative":145},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
 {"t":"deploy","d":"2026-11-30T09:36:18.391Z","counts":{"high":871,"medium":945,"low":655,"speculative":145},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
+{"t":"deploy","d":"2026-11-30T09:54:26.970Z","counts":{"high":871,"medium":945,"low":655,"speculative":145},"quadFails":2,"t3":{"codex":0.6989,"antigravity-cli":0.2926,"claude-code":0.1791,"opencode":0.1741},"t3Sigma":0.15}
