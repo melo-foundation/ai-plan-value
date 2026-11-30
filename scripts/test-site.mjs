@@ -904,7 +904,6 @@ test("Every entry has rel with a valid level, finite σ terms, and a chain in st
     const r = e.rel;
     assert.ok(r, `Missing rel on ${e.id}`);
     assert.ok(REL.LEVELS.includes(r.level), `Bad rel.level on ${e.id}: ${r.level}`);
-    assert.ok(REL.LEVELS.includes(r.levelAbs), `Bad rel.levelAbs on ${e.id}: ${r.levelAbs}`);
     assert.ok(Number.isFinite(r.s) && r.s >= 0, `Bad rel.s on ${e.id}`);
     assert.ok(Number.isFinite(r.sigma) && r.sigma >= r.s - 1e-9, `Bad rel.sigma on ${e.id}`);
     assert.ok(chains[r.chain], `rel.chain ${r.chain} of ${e.id} missing from stats.chains`);
@@ -926,9 +925,7 @@ test("Chain arithmetic: rel.s² = Σ step σ²; default level and range follow �
     const sigma = REL.qsum(e.rel.s, e.rel.w.task, e.rel.c.task, e.rel.x?.task);
     assert.ok(Math.abs(sigma - e.rel.sigma) < 2e-3, `${e.id}: rel.sigma mismatch`);
     const lvl = REL.worseLevel(REL.levelFromSigma(sigma), REL.levelFromScore(e.rel.score.ii), e.rel.cap);
-    assert.equal(e.rel.levelAbs, lvl, `${e.id}: absolute level ${e.rel.levelAbs} != ${lvl}`);
-    const shown = REL.levelDisplay(e.rel.sigma, lvl, relStats.levelCutoffs);
-    assert.equal(e.rel.level, shown, `${e.id}: level ${e.rel.level} != ${shown}`);
+    assert.equal(e.rel.level, lvl, `${e.id}: level ${e.rel.level} != ${lvl}`);
     if (c.steps.some((x) => x.k === "M4" || x.k === "M5")) assert.equal(e.rel.level, "speculative", `${e.id}: M4/M5 step must be Speculative`);
     const S = e.billing === "metered" ? 1 : (e.subsidyByMode?.task ?? e.subsidyMultiple) * (e.quotaMix?.task?.f ?? 1);
     if (!e.unmetered && S > 0 && Number.isFinite(e.rel.lo)) {
@@ -941,7 +938,6 @@ test("Chain arithmetic: rel.s² = Σ step σ²; default level and range follow �
 
 test("A derived value is never above its source's level; upstream grade is a ceiling", () => {
   let checked = 0;
-  let aboveSource = 0;
   for (const e of entries) {
     const c = chains[e.rel.chain];
     const anchorId = c.anchors?.[0];
@@ -952,23 +948,15 @@ test("A derived value is never above its source's level; upstream grade is a cei
         checked++;
         const drop = c.drop || 0;
         assert.ok(e.rel.s * e.rel.s + drop >= a.rel.s * a.rel.s - 1e-6, `${e.id} σ_S ${e.rel.s} below its anchor ${a.id} ${a.rel.s}`);
-        // Absolute bands on σ_S: the cap rule never reads the relative (tercile) label.
         const lvl = (x, d = 0) => REL.levelFromSigma(Math.sqrt(x.rel.s * x.rel.s + d));
         assert.ok(LEVEL_RANK[lvl(e, drop)] >= LEVEL_RANK[lvl(a)], `${e.id} subsidy level above anchor ${a.id}`);
-        // A better tercile than the source only with a lower total σ (lower cost-metric σ on the derived row's model).
-        if (LEVEL_RANK[e.rel.level] < LEVEL_RANK[a.rel.level]) {
-          aboveSource++;
-          assert.ok(e.rel.sigma < a.rel.sigma, `${e.id} shown ${e.rel.level} above its source ${a.id} ${a.rel.level} with σ ${e.rel.sigma} ≥ ${a.rel.sigma}`);
-        }
       }
     }
     if ((e.origin === "fei2411" || e.origin === "priors-repo") && LEVEL_RANK[e.confidence] != null) {
-      assert.ok(LEVEL_RANK[e.rel.levelAbs] >= LEVEL_RANK[e.confidence], `${e.id}: absolute level ${e.rel.levelAbs} above upstream ${e.confidence}`);
+      assert.ok(LEVEL_RANK[e.rel.level] >= LEVEL_RANK[e.confidence], `${e.id}: level ${e.rel.level} above upstream ${e.confidence}`);
     }
-    if (e.rel.cap) assert.ok(LEVEL_RANK[e.rel.levelAbs] >= LEVEL_RANK[e.rel.cap], `${e.id}: absolute level ${e.rel.levelAbs} above its cap ${e.rel.cap}`);
   }
   assert.ok(checked >= 50, `Too few derived rows checked: ${checked}`);
-  console.log(`     Derived rows shown above their source (lower total σ): ${aboveSource} of ${checked}`);
 });
 
 test("Placeholder (M4) carryovers are Speculative; no ChatGPT 10x→20x or Fable 5.1→5.2 placeholder remains", () => {
@@ -1004,7 +992,7 @@ test("Expired promotions and stale quota rows are absent", () => {
   for (const e of entries) {
     const d = REL.lastDate(e.dataDate);
     const sampled = chains[e.rel.chain].steps.some((x) => ["S3", "S4", "S5", "S6", "T", "prelim"].includes(x.k));
-    if (sampled && d && REL.daysBetween(d, genDate) > 90) assert.notEqual(e.rel.levelAbs, "high", `${e.id}: data older than 90 days is High (σ ≤ 0.18)`);
+    if (sampled && d && REL.daysBetween(d, genDate) > 90) assert.notEqual(e.rel.level, "high", `${e.id}: data older than 90 days is High`);
   }
 });
 
@@ -1341,14 +1329,11 @@ test("Parser coverage: Fei derived rows resolve an anchor; no silent carry", () 
 
 test("Level counts and UI wiring (Min confidence, Cost, Fable cap, glyphs)", () => {
   const counts = { high: 0, medium: 0, low: 0, speculative: 0 };
-  const countsAbs = { high: 0, medium: 0, low: 0, speculative: 0 };
   for (const e of entries) counts[e.rel.level]++;
-  for (const e of entries) countsAbs[e.rel.levelAbs]++;
   assert.deepEqual(counts, relStats.counts, "stats.reliability.counts out of sync");
-  assert.deepEqual(countsAbs, relStats.countsAbs, "stats.reliability.countsAbs out of sync");
-  if (countsAbs.speculative > entries.length * 0.08) console.warn(`WARN  Speculative ${countsAbs.speculative} > 8% of entries`);
-  if (countsAbs.high < entries.length * 0.3) console.warn(`WARN  σ ≤ 0.18 on ${countsAbs.high} < 30% of entries`);
-  console.log(`     Levels: ${JSON.stringify(counts)}; absolute: ${JSON.stringify(countsAbs)}`);
+  if (counts.speculative > entries.length * 0.08) console.warn(`WARN  Speculative ${counts.speculative} > 8% of entries`);
+  if (counts.high < entries.length * 0.3) console.warn(`WARN  High ${counts.high} < 30% of entries`);
+  console.log(`     Levels: ${JSON.stringify(counts)}`);
   for (const id of ["minConf", "costView", "fableCap", "relLegend"]) assert.ok(html.includes(`id="${id}"`), `Missing #${id}`);
   for (const id of ["hideEstimated", "showTier-high", "estFootnote"]) assert.ok(!html.includes(`id="${id}"`), `Old control #${id} still present`);
   const opts = (id) => [...(html.match(new RegExp(`<select id="${id}"[\\s\\S]*?</select>`))?.[0] || "").matchAll(/<option value="(\w+)"/g)].map((m) => m[1]);
@@ -1364,63 +1349,6 @@ test("Level counts and UI wiring (Min confidence, Cost, Fable cap, glyphs)", () 
   for (const [k, v] of [["0", "high"], ["h", "medium"], ["hm", "low"], ["hml", "speculative"]]) {
     assert.ok(appJs.includes(`${k === "0" ? "0" : k}: "${v}"`), `Legacy est=${k} → ${v} mapping missing`);
   }
-});
-
-test("Relative levels: High / Medium / Low split the rows that are not Speculative into thirds of σ; cut-offs stored", () => {
-  const cut = relStats.levelCutoffs;
-  assert.ok(cut && Number.isFinite(cut.high) && Number.isFinite(cut.medium) && cut.high <= cut.medium, `levelCutoffs ${JSON.stringify(cut)}`);
-  assert.equal(cut.date, genDate, "levelCutoffs.date");
-  const pop = entries.filter((e) => e.rel.levelAbs !== "speculative");
-  assert.equal(cut.population, pop.length, "levelCutoffs.population");
-  const sig = pop.map((e) => REL.r4(e.rel.sigma)).sort((a, b) => a - b);
-  const n = sig.length;
-  assert.equal(cut.high, sig[Math.ceil(n / 3) - 1], "high cut-off is the σ of the ⌈n/3⌉-th row");
-  assert.equal(cut.medium, sig[Math.ceil((2 * n) / 3) - 1], "medium cut-off is the σ of the ⌈2n/3⌉-th row");
-  const hi = pop.filter((e) => e.rel.level === "high").length;
-  const hm = hi + pop.filter((e) => e.rel.level === "medium").length;
-  // Ties go to the better level: each cumulative count overshoots its third by at most the rows tied at its cut-off − 1.
-  const tied = (v) => sig.filter((x) => Math.abs(x - v) < 1e-9).length;
-  assert.ok(hi >= Math.ceil(n / 3) && hi - Math.ceil(n / 3) <= tied(cut.high) - 1, `High ${hi} of ${n} (tied at ${cut.high}: ${tied(cut.high)})`);
-  assert.ok(hm >= Math.ceil((2 * n) / 3) && hm - Math.ceil((2 * n) / 3) <= tied(cut.medium) - 1, `High+Medium ${hm} of ${n} (tied at ${cut.medium}: ${tied(cut.medium)})`);
-  for (const e of pop) {
-    const s = REL.r4(e.rel.sigma);
-    const want = s <= cut.high ? "high" : s <= cut.medium ? "medium" : "low";
-    assert.equal(e.rel.level, want, `${e.id}: σ ${s} shown ${e.rel.level}`);
-  }
-  for (const m of ["task", "agent", "cursor", "turn", "tokens"]) {
-    const c = cut.byMode?.[m];
-    assert.ok(c && c.population > 0 && c.high <= c.medium, `levelCutoffs.byMode.${m} ${JSON.stringify(c)}`);
-  }
-  assert.deepEqual(cut.byMode.task, { high: cut.high, medium: cut.medium, population: cut.population }, "byMode.task = the default cut-offs");
-  console.log(`     σ cut-offs: High ≤ ${cut.high}, Medium ≤ ${cut.medium}, ${n} rows`);
-});
-
-test("Relative levels: Speculative stays absolute (σ > 0.7, score error > 5 pts, M4 / M5 / stale)", () => {
-  for (const e of entries) {
-    assert.equal(e.rel.level === "speculative", e.rel.levelAbs === "speculative", `${e.id}: shown ${e.rel.level}, absolute ${e.rel.levelAbs}`);
-    if (e.rel.sigma > REL.LEVEL_SIGMA.low + 1e-9 || e.rel.cap === "speculative") assert.equal(e.rel.level, "speculative", `${e.id}: must be Speculative`);
-  }
-  // Cut-offs never lift a Speculative row; ties go to the better level.
-  const cut = { high: 0.2, medium: 0.4 };
-  assert.equal(REL.levelDisplay(0.1, "speculative", cut), "speculative");
-  assert.equal(REL.levelDisplay(0.2, "medium", cut), "high");
-  assert.equal(REL.levelDisplay(0.2001, "high", cut), "medium");
-  assert.equal(REL.levelDisplay(0.4, "low", cut), "medium");
-  assert.equal(REL.levelDisplay(0.41, "medium", cut), "low");
-  assert.deepEqual(REL.levelCutoffs([0.3, 0.1, 0.2, 0.2, 0.5, 0.6]), { high: 0.2, medium: 0.3, population: 6 });
-});
-
-test("Calibration, upstream floors and caps read σ or the absolute level, never the relative label", () => {
-  // Ledger cells carry σ only; the deploy line counts absolute levels.
-  const cell = REL.historyCell("p|m", 10, 0.3, ["S4"], true, "2026-11-30");
-  assert.deepEqual(Object.keys(cell).sort(), ["d", "hi", "id", "k", "lo", "s", "v", "x"]);
-  const refresh = fs.readFileSync(path.join(ROOT, "scripts", "refresh-data.mjs"), "utf8");
-  assert.match(refresh, /t: "deploy",[\s\S]{0,300}counts: levelCountsAbs,/, "deploy line must count absolute levels");
-  // applyFloor raises σ to the grade's floor and caps with the absolute grade.
-  const ch = REL.applyFloor(REL.makeChain({ steps: [{ k: "S1", s: 0.03, t: "x" }] }), "medium", "Fei");
-  assert.ok(Math.abs(ch.s - REL.UPSTREAM_FLOOR.medium) < 1e-3 && ch.cap === "medium", `applyFloor ${JSON.stringify(ch)}`);
-  // The page keeps Range points on σ ≤ 0.18, not on the High label.
-  assert.match(appJs, /costView === "range" && r\.levelAbs !== "high"/, "Range point rule must read levelAbs");
 });
 
 // 13. Site: phone card table, self-hosted font, T3 Hours/mo, drawer provenance
@@ -2102,9 +2030,6 @@ test("App: each cost metric uses its own API cost, subsidy factor and σ; headin
       const rl = e.rel;
       const sigma = Math.hypot(rl.s, rl.w?.[m] ?? 0, rl.c?.[m] ?? 0, rl.x?.[m] ?? 0);
       assert.ok(near(r.sigma, sigma, 1e-9), `${m}: ${e.id} σ ${r.sigma} != ${sigma}`);
-      // Shown level: this metric's σ terciles; Speculative and the absolute level follow σ bands.
-      assert.equal(r.level, REL.levelDisplay(sigma, r.levelAbs, relStats.levelCutoffs.byMode[m]), `${m}: ${e.id} level ${r.level}`);
-      if (m === "task") assert.deepEqual([r.level, r.levelAbs], [e.rel.level, e.rel.levelAbs], `task: ${e.id} page level != build level`);
     }
     assert.ok(priced >= 50, `${m}: only ${priced} subscription rows priced`);
     app.render();
@@ -2354,7 +2279,7 @@ test("Methodology: sections, collapsed trust-level details, glyph table, plain l
   }
   const legend = html.match(/<p id="relLegend"[\s\S]*?<\/p>/)?.[0] || "";
   // The legend explains each mark in a full sentence (terse "◐ medium" labels were flagged as a regression twice)
-  for (const phrase of ["next to a circle: the plan's subsidy was worked out from a related plan or model", "before a score: the benchmark didn't run this reasoning level", "Usually within 1–3 points", "High confidence: the most certain third", "Medium confidence: the middle third", "Low confidence: the least certain third", "Speculative:", "more than 2.5× higher or lower", "Hidden by default"])
+  for (const phrase of ["next to a circle: the plan's subsidy was worked out from a related plan or model", "before a score: the benchmark didn't run this reasoning level", "Usually within 1–3 points", "High confidence:", "usually within 25%", "Medium confidence:", "−40% to +70%", "Low confidence:", "2.5× higher or lower", "Speculative:", "Hidden by default"])
     assert.ok(legend.includes(phrase), `Legend lost its description: "${phrase}"`);
   assert.deepEqual([...legend.matchAll(/<span class="tier-glyph">([^<]+)<\/span>/g)].map((m) => m[1]), [...app.LEVELS].map((l) => app.LEVEL_GLYPH[l]), "Legend glyph order");
   for (const l of ["low", "speculative"]) assert.match(rows.find((r) => r[4] === l)[3], /Hidden by default/, `${l} row must say Hidden by default`);
@@ -2367,10 +2292,6 @@ test("Methodology: sections, collapsed trust-level details, glyph table, plain l
   // renderMeta fills the Rows column from stats.reliability.counts
   app.renderMeta();
   for (const l of app.LEVELS) assert.equal(app.$(`relCount-${l}`).textContent, relStats.counts[l].toLocaleString(), `relCount-${l}`);
-  assert.equal(app.$("relCutHigh").textContent, String(relStats.levelCutoffs.high), "relCutHigh");
-  assert.equal(app.$("relCutMedium").textContent, String(relStats.levelCutoffs.medium), "relCutMedium");
-  // No absolute band survives in the level descriptions.
-  for (const t of [legend, levelsTable]) for (const old of ["within 25%", "−40% to +70%", "up to 2.5×"]) assert.ok(!t.includes(old), `absolute band "${old}" still in the level text`);
 });
 
 // Minimal CSS reader: top-level and @media rules with their declarations (comments stripped).
@@ -3356,7 +3277,7 @@ test("Own measurement: Range widens in agent and turn by the miss step and spans
       assert.ok(near(width, REL.qsum(without, rl.x?.[m]), 1e-6), `${m}: ${r.id} range σ ${width}`);
       if (MISS_MODES.includes(m)) assert.ok(width > without + 1e-4, `${m}: ${r.id} range not widened (${width} vs ${without})`);
       else assert.ok(near(width, without, 1e-9), `${m}: ${r.id} range widened without a miss step`);
-      if (r.levelAbs !== "high") assert.equal(app.realCostText(r), `${app.fmtUsd(r.relLo)}–${app.fmtUsd(r.relHi).replace(/^\$/, "")}`, `${m}: ${r.id} Range text`);
+      if (r.level !== "high") assert.equal(app.realCostText(r), `${app.fmtUsd(r.relLo)}–${app.fmtUsd(r.relHi).replace(/^\$/, "")}`, `${m}: ${r.id} Range text`);
     }
   }
 });
@@ -3739,12 +3660,6 @@ test("Models leaving a plan (data/discontinued.json) say so, keep their confiden
       if (name) assert.ok(!md.split("\n").some((l) => /^\| \d+ \| Google AI/.test(l) && l.includes(`| ${name} |`)), `${name} still the model to measure first`);
     }
   }
-});
-
-test("Most needed reads the absolute level: swapping every relative label changes nothing", () => {
-  const swapped = structuredClone(dataset);
-  for (const e of swapped.entries) if (e.rel.level !== "speculative") e.rel.level = e.rel.level === "high" ? "low" : "high";
-  assert.equal(MN.renderNeeded(swapped), MN.renderNeeded(dataset), "Most needed depends on the relative level");
 });
 
 test("Most needed: plans with a kit link to it; the rest say No kit yet", () => {

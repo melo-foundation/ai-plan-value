@@ -225,10 +225,10 @@
         <p id="relLegend" class="footnote rel-legend">
           <span><b>†</b> next to a circle: the plan's subsidy was worked out from a related plan or model, not measured on this plan.</span>
           <span><b>~</b> before a score: the benchmark didn't run this reasoning level, so the score is estimated from the model's measured levels. Usually within 1–3 points.</span>
-          <span><span class="tier-glyph">●</span> High confidence: the most certain third of the rows that are not speculative.</span>
-          <span><span class="tier-glyph">◐</span> Medium confidence: the middle third.</span>
-          <span><span class="tier-glyph">○</span> Low confidence: the least certain third. Hidden by default.</span>
-          <span><span class="tier-glyph">◌</span> Speculative: a rough guess, such as assuming a new model behaves like an older one, or a real cost that could be more than 2.5× higher or lower. Hidden by default.</span>
+          <span><span class="tier-glyph">●</span> High confidence: published by the vendor or measured on several accounts. The real cost is usually within 25% of the number shown.</span>
+          <span><span class="tier-glyph">◐</span> Medium confidence: one good measurement, or a close estimate. Usually within −40% to +70%.</span>
+          <span><span class="tier-glyph">○</span> Low confidence: estimated from other plans or models, or from a tweet or screenshot. Could be up to 2.5× higher or lower. Hidden by default.</span>
+          <span><span class="tier-glyph">◌</span> Speculative: a rough guess, such as assuming a new model behaves like an older one. Hidden by default.</span>
           <span class="rel-legend-hint">Hover a model name, or tap ▸ next to a plan, to see where its numbers come from.</span>
         </p>
       </main>
@@ -421,10 +421,10 @@
           <table class="method-table method-levels">
             <thead><tr><th></th><th>Level</th><th>What it means</th><th>Rows</th></tr></thead>
             <tbody>
-              <tr><td class="tier-glyph">●</td><td>High</td><td>The most certain third of the rows that are not speculative.</td><td id="relCount-high">—</td></tr>
-              <tr><td class="tier-glyph">◐</td><td>Medium</td><td>The middle third.</td><td id="relCount-medium">—</td></tr>
-              <tr><td class="tier-glyph">○</td><td>Low</td><td>The least certain third. Hidden by default.</td><td id="relCount-low">—</td></tr>
-              <tr><td class="tier-glyph">◌</td><td>Speculative</td><td>A rough guess, such as assuming a new model behaves like the old one, or a real cost that could be more than 2.5× higher or lower. Hidden by default.</td><td id="relCount-speculative">—</td></tr>
+              <tr><td class="tier-glyph">●</td><td>High</td><td>Published by the vendor or measured on several accounts. The true cost is usually within 25% of the number shown.</td><td id="relCount-high">—</td></tr>
+              <tr><td class="tier-glyph">◐</td><td>Medium</td><td>One good measurement, or a close estimate. Usually within −40% to +70%.</td><td id="relCount-medium">—</td></tr>
+              <tr><td class="tier-glyph">○</td><td>Low</td><td>Estimated from other plans or models, or from a tweet or screenshot. Could be up to 2.5× higher or lower. Hidden by default.</td><td id="relCount-low">—</td></tr>
+              <tr><td class="tier-glyph">◌</td><td>Speculative</td><td>A rough guess, such as assuming a new model behaves like the old one. Hidden by default.</td><td id="relCount-speculative">—</td></tr>
             </tbody>
           </table>
           <p><code>†</code> next to a circle: the plan's subsidy was worked out from a related plan or model. <code>~</code> before a score: estimated from the model's measured reasoning levels, usually within 1–3 points.</p>
@@ -433,8 +433,7 @@
             <div class="method-formulas">
               <div><code>σ</code> = sd of ln(real cost); <code>σ² = Σ step σ²</code> over subsidy chain, token mix and cost metric</div>
               <div><code>Range</code> = real cost × e<sup>±1.28σ</sup></div>
-              <div><code>Level</code> = third of σ among the rows that are not Speculative; AA task cost: High σ ≤ <span id="relCutHigh">—</span>, Medium σ ≤ <span id="relCutMedium">—</span>, over <span id="relCutRows">—</span> rows</div>
-              <div><code>Speculative</code> = σ &gt; 0.7, score error &gt; ±5 pts, a successor or another model's multiple assumed, or data from before a quota change</div>
+              <div><code>Level</code> = worst of cost σ, score error (±1.5 / 3 / 5 pts) and the upstream grade</div>
             </div>
             <p>The step values below are starting estimates, refined as measurements arrive. Steps are treated as independent of each other.</p>
             <p>Claude's usage limit may count cached tokens differently from API prices. No correction is applied until our own quota measurements confirm it; that uncertainty is already in Claude rows' ranges.</p>

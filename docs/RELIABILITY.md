@@ -4,47 +4,14 @@ Every row carries `σ`, the standard deviation of ln(real cost). The build write
 
 ## Levels
 
-Two levels per row: the shown level (`rel.level`) and the absolute level (`rel.levelAbs`).
+| Level | Glyph | σ | 80% of values within | Score error | Shown by default |
+|---|---|---|---|---|---|
+| High | ● | ≤ 0.18 | ×1.25 | ≤ 1.5 pts | yes |
+| Medium | ◐ | ≤ 0.40 | ×1.7 | ≤ 3 pts | yes |
+| Low | ○ | ≤ 0.70 | ×2.5 | ≤ 5 pts | yes, faded |
+| Speculative | ◌ | > 0.70 | beyond ×2.5 | > 5 pts | no |
 
-### Shown level
-
-| Level | Glyph | Rule | Shown by default |
-|---|---|---|---|
-| High | ● | σ ≤ high cut-off | yes |
-| Medium | ◐ | σ ≤ medium cut-off | yes |
-| Low | ○ | σ > medium cut-off | no |
-| Speculative | ◌ | absolute level Speculative | no |
-
-- Cut-offs: terciles of total σ (rounded to 4 places) over every row whose absolute level is not Speculative, subscription and metered. High cut-off = σ of the ⌈n/3⌉-th row in ascending order; medium cut-off = σ of the ⌈2n/3⌉-th row.
-- Ties at a cut-off go to the better level.
-- Computed at each build in `scripts/refresh-data.mjs` after every σ is final, per cost metric.
-- Stored in `stats.reliability.levelCutoffs`: `high`, `medium`, `population`, `date` for the default metric (AA task); `byMode[metric]` with `high`, `medium`, `population` for each cost metric. The page applies `byMode` of the active metric to its own σ; Yearly billing (+ `rel.y`) and the active benchmark use the same cut-offs.
-- 2026-11-30: high 0.150, medium 0.3672, population 2471.
-
-### Absolute level
-
-| Level | σ | 80% of values within | Score error |
-|---|---|---|---|
-| High | ≤ 0.18 | ×1.25 | ≤ 1.5 pts |
-| Medium | ≤ 0.40 | ×1.7 | ≤ 3 pts |
-| Low | ≤ 0.70 | ×2.5 | ≤ 5 pts |
-| Speculative | > 0.70 | beyond ×2.5 | > 5 pts |
-
-Absolute level = the worst of: the cost level from σ, the score level from the active benchmark's error, and the upstream grade (Fei2411 / Priors `high`, `medium`, `low`). A row with an M4 or M5 step, or data predating a listed quota change, is Speculative.
-
-### Which level each use reads
-
-| Use | Reads |
-|---|---|
-| Glyph, tooltip first line, Min confidence filter, faded rows, banner and footer counts, Methodology row counts (`stats.reliability.counts`, `countsByMode`), kit reports quoting the site level | shown level |
-| Speculative (hidden by default) | absolute level |
-| Upstream floor (`UPSTREAM_FLOOR`) and grade cap (`rel.cap`) | σ_S and absolute level |
-| Derived value never above its source | σ_S and absolute level |
-| Range: a point when σ ≤ 0.18 | absolute level |
-| Calibration ledger cells (`historyCell`), coverage (`CALIBRATION_*`) | σ |
-| Ledger deploy line `counts`, `stats.reliability.countsAbs` | absolute level |
-| Most needed `low` share ([kits/NEEDED.md](../kits/NEEDED.md): "with a range wider than ×1.7") | absolute level |
-| Sort order, best picks in the bar chart | real cost and score only; no level |
+Row level = the worst of: the cost level from σ, the score level from the active benchmark's error, and the upstream grade (Fei2411 / Priors `high`, `medium`, `low`). A row with an M4 or M5 step, or data predating a listed quota change, is Speculative.
 
 ## Combination
 
@@ -407,7 +374,7 @@ Ledger: `data/reliability/history.jsonl`, one JSON object per line.
 | Line | Fields | Written when |
 |---|---|---|
 | cell | `d` date, `id` (`plan\|model[\|offpeak]`), `v` subsidy, `s` σ_S, `lo` / `hi` 80% range of the subsidy, `k` chain step kinds, `x` 1 derived / 0 direct | derived cell new or changed (value ±0.5%, σ ±0.005, kinds); direct cell right after a derived line |
-| deploy | `t: "deploy"`, `d`, `counts` (absolute levels), `quadFails`, `t3` (harness ratios, n ≥ 3), `t3Sigma` | every recorded run |
+| deploy | `t: "deploy"`, `d`, `counts`, `quadFails`, `t3` (harness ratios, n ≥ 3), `t3Sigma` | every recorded run |
 
 - Recorded when `GITHUB_ACTIONS=true` or with `node scripts/refresh-data.mjs --record-history`. Other runs read the ledger only.
 - CI: the deploy workflow appends this run's new lines to the latest `main` in a separate worktree and pushes `Record reliability history … [skip ci]` (needs `contents: write`). A failed push logs a warning and the deploy continues; that run's lines are lost.
@@ -548,7 +515,7 @@ Fable on Claude Pro / Max / Ultra: `capShare` 0.5, `subsidyReadings { shared, ow
 |---|---|
 | `~` before a value | derived cell: subsidy with a transfer step, estimated cost, or estimated score |
 | ● ◐ ○ ◌ after the model name | row level; tooltip lists level, the 80% likely range of real cost, subsidy chain (with token mix and Agent SDK client factors), cost source, score error |
-| faded row | shown level Low or Speculative |
+| faded row | Low or Speculative |
 
 ## Settings
 
@@ -559,7 +526,7 @@ Fable on Claude Pro / Max / Ultra: `capShare` 0.5, `subsidyReadings { shared, ow
 | Fable use | With other models (`shared`), Fable only (`own`) | With other models |
 | Billing | Monthly, Yearly | Monthly |
 
-The bar chart and the table both show rows at or above the Min confidence setting (shown level). Range shows `$lo–hi` for rows with σ > 0.18 (absolute level below High).
+The bar chart and the table both show rows at or above the Min confidence setting. Range shows `$lo–hi` for Medium, Low and Speculative rows.
 
 ## URL parameters
 
@@ -575,7 +542,7 @@ The bar chart and the table both show rows at or above the Min confidence settin
 
 ## Data
 
-- `entry.rel`: `level` (shown), `levelAbs`, `sigma`, `lo`, `hi` (AA task cost, Intelligence Index, Shared); `s`; `w` and `c` per cost metric; `x` per cost metric (metric-only subsidy steps); `score { ii, agent }`; `cap`; `chain`; `flags`; `sd` (subsidy derived); `ce` (metrics with an estimated cost); `cl` (cost source labels).
+- `entry.rel`: `level`, `sigma`, `lo`, `hi` (AA task cost, Intelligence Index, Shared); `s`; `w` and `c` per cost metric; `x` per cost metric (metric-only subsidy steps); `score { ii, agent }`; `cap`; `chain`; `flags`; `sd` (subsidy derived); `ce` (metrics with an estimated cost); `cl` (cost source labels).
 - `entry.quotaMix[metric]`: `{ f, lo, hi }` on corrected Claude rows.
 - `entry.clientFactor[metric]`: `{ f, lo, hi, k }`; the page multiplies the subsidy by `f`.
 - `entry.subsidyByMode[metric]`: measured subsidy per cost metric on own-measurement rows; the page uses it instead of `subsidyMultiple`. `entry.cacheMiss[metric]`: `{ f, lo, hi, top, source, share, uncached, fallback }` on agent and turn; `entry.rel.d[metric]`: ln shift of the range centre. `entry.ownMeasurement`: `[{ file, workload, modes, subsidy, ci95, pp }]`. `stats.reliability.ownMeasurements`: files read, cells applied.
@@ -584,11 +551,11 @@ The bar chart and the table both show rows at or above the Min confidence settin
 - `stats.includedCredits`: row counts per status, `unmatched` plans, `subsidyUnchanged`.
 - `stats.billing`: row counts per status, `unmatched` plans, `mismatches` (stored vs official monthly price).
 - `stats.chains[id]`: `steps [{k, s, t}]`, `lines` (nearest step first), `anchors`, `flags`.
-- `stats.reliability`: σ tables, `sigmaBuckets`, absolute thresholds (`levelSigma`, `levelScorePts`), `levelCutoffs`, `counts` (shown), `countsAbs`, `countsByMode` (shown), `consistency`, `unresolved`, `priorsSkipped`, `droppedRows`, `t3Harness`, `t3HarnessFit`, `sdkClient`, `calibration`, `lastDeploy`, `history`.
+- `stats.reliability`: σ tables, `sigmaBuckets`, thresholds, `counts`, `countsByMode`, `consistency`, `unresolved`, `priorsSkipped`, `droppedRows`, `t3Harness`, `t3HarnessFit`, `sdkClient`, `calibration`, `lastDeploy`, `history`.
 
 ## Tests
 
-`node scripts/test-site.mjs` fails when: an entry lacks `rel`; Σ step σ² ≠ rel.s²; a derived subsidy is above its anchor's absolute level, a row's absolute level is above its upstream grade, or a derived row is shown above its source without a lower total σ; the shown levels are not thirds of σ (each cut-off may overshoot by its tied rows − 1), or `levelCutoffs` is missing; shown Speculative ≠ absolute Speculative; Most needed changes when the shown levels change; an M4/M5 row is not Speculative; an expired promotion or pre-change row is listed; a failed quad or pool check has no cell to measure or still changes a range; the Priors `plans: []` records are missing; Neon is not pooled; Kimi K3.1 Pro ≠ K3 × 0.667; Fable readings are inconsistent; the Claude mix correction does not match the flag; `t3Harness` has < 5 Codex or Claude Code pairs; > 5% of Fei derived rows are unresolved; a subscription row lacks `priceUsdMonthly`; a yearly price exceeds the monthly one; a plan × model shows twice in Monthly or Yearly; the yearly subsidy ≠ subsidy × monthly ÷ yearly; a plan has no billing record; a subscription row lacks `includedCreditsStatus`; a listed credit lacks a URL or check date; Claude Max ≠ $100 or Claude Ultra ≠ $200 API credits; a subsidy changes with `includedCredits`; a plan has no included-credits record; an `unknown` record lacks a valid `reason` or `tried` date; a `listed` or `official` record lacks a URL or check date; the page-watch baseline is malformed or misses a table URL; the watch step is missing, not scheduled-only, before the tests or without `continue-on-error`; the page diff misreports readable / changed / stopped.
+`node scripts/test-site.mjs` fails when: an entry lacks `rel`; Σ step σ² ≠ rel.s²; a derived subsidy is above its anchor's level or a row above its upstream grade; an M4/M5 row is not Speculative; an expired promotion or pre-change row is listed; a failed quad or pool check has no cell to measure or still changes a range; the Priors `plans: []` records are missing; Neon is not pooled; Kimi K3.1 Pro ≠ K3 × 0.667; Fable readings are inconsistent; the Claude mix correction does not match the flag; `t3Harness` has < 5 Codex or Claude Code pairs; > 5% of Fei derived rows are unresolved; a subscription row lacks `priceUsdMonthly`; a yearly price exceeds the monthly one; a plan × model shows twice in Monthly or Yearly; the yearly subsidy ≠ subsidy × monthly ÷ yearly; a plan has no billing record; a subscription row lacks `includedCreditsStatus`; a listed credit lacks a URL or check date; Claude Max ≠ $100 or Claude Ultra ≠ $200 API credits; a subsidy changes with `includedCredits`; a plan has no included-credits record; an `unknown` record lacks a valid `reason` or `tried` date; a `listed` or `official` record lacks a URL or check date; the page-watch baseline is malformed or misses a table URL; the watch step is missing, not scheduled-only, before the tests or without `continue-on-error`; the page diff misreports readable / changed / stopped.
 
 Tests that need history print `SKIP` until the ledger has the data:
 
