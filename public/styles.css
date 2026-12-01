@@ -1428,8 +1428,25 @@ tbody tr:hover {
   width: min(1040px, calc(100vw - 28px));
 }
 
+/* Only the body scrolls: the dialog is a column capped by the viewport, the body takes what the title bar leaves.
+   A body cap on its own (100vh - 60px) left the dialog itself 20px too tall at 864px, with a second scrollbar. */
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: calc(100dvh - 16px);
+}
+.dialog[open] > .dialog-titlebar {
+  flex: 0 0 auto;
+}
+.dialog[open] > .dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 #methodDialog .method-body {
-  max-height: calc(100vh - 60px);
+  max-height: none;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .bar-meta {
