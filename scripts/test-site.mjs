@@ -615,7 +615,8 @@ test("Each model has one creator and each creator one colour", () => {
   const multiColor = [...colorsByCreator].filter(([, v]) => v.size > 1).map(([k, v]) => `${k}: ${[...v].join("/")}`);
   assert.deepEqual(multiColor, [], "creators with several colours");
   const argon = entries.filter((e) => e.baseModelId === "gemini-4-argon");
-  assert.ok(argon.length && argon.every((e) => e.modelCreator === "Google"), "Gemini 4 Argon is Google's on every plan");
+  // Argon left Google AI plans on 2026-11-30 (data/discontinued.json); any rows left elsewhere are still Google's.
+  assert.ok(argon.every((e) => e.modelCreator === "Google"), "Gemini 4 Argon is Google's on every plan");
 });
 
 // 2. Dataset size & uniqueness

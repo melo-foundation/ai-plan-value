@@ -23,7 +23,7 @@ const opt = (f) => {
 };
 const prompt = opt("-p");
 if (prompt == null) process.exit(42);
-const model = process.env.FAKE_MODEL || opt("-m") || "gemini-3.8-flash";
+const model = process.env.FAKE_MODEL || opt("-m") || "gemini-4-neon";
 const price = JSON.parse(process.env.FAKE_PRICE || '{"input":0.75,"cachedInput":0.075,"output":3.75}');
 const beta = Number(process.env.FAKE_BETA || 0.05);
 const calls = Number(process.env.FAKE_CALLS || 5);

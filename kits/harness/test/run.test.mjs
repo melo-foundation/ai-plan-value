@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { TASKS_A } from "../../codex/workload/tasks.mjs";
 import { drive, fakeGeminiInstall, fakeGrokInstall, tmpdir } from "./helpers.mjs";
+import GEMINI from "../scripts/adapters/gemini.mjs";
+const GEMINI_DEFAULT = GEMINI.models.default;
 
 const codes = (r) => r.flags.map((f) => f.code);
 const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
@@ -18,10 +20,26 @@ function setup(name, harness, meterStart) {
   const meter = path.join(root, "meter.json");
   fs.writeFileSync(meter, JSON.stringify({ used: meterStart, n: 0 }));
   const scratch = path.join(root, "scratch");
-  const env = { HARNESS_QUOTA_SCRATCH: scratch, FAKE_METER: meter };
+  const env = { HARNESS_QUOTA_SCRATCH: scratch, FAKE_METER: meter, ...(harness === "gemini" ? { FAKE_PRICE: JSON.stringify(geminiDefaultPrice()) } : {}) };
   const result = (tag) => JSON.parse(fs.readFileSync(path.join(scratch, "results", `${tag}.json`), "utf8"));
   const resultText = (tag) => fs.readFileSync(path.join(scratch, "results", `${tag}.json`), "utf8");
   return { root, bin, meter, env, scratch, result, resultText };
+}
+
+/** Meter scale for the Gemini tests: they were sized for $0.75 / $3.75 per 1M (input / output); a dearer default
+ * model moves the fake meter faster per call, so $ per point scales by the same blended ratio. */
+const GEMINI_K = (() => {
+  const p = geminiDefaultPrice();
+  return (3 * p.input + p.output) / (3 * 0.75 + 3.75);
+})();
+
+/** The site's list price of the Gemini adapter's default model, so the fake meter and the kit price calls alike. */
+function geminiDefaultPrice() {
+  const site = JSON.parse(fs.readFileSync(new URL("../../../public/data/combined.json", import.meta.url), "utf8"));
+  const id = GEMINI_DEFAULT.replace(/\./g, "-");
+  const p = site.entries.find((e) => e.baseModelId === id && e.aaPricing)?.aaPricing;
+  assert.ok(p, `no site price for ${id}`);
+  return { input: p.inputPer1M, cachedInput: p.cacheHitPer1M ?? p.inputPer1M, output: p.outputPer1M };
 }
 
 const common = ["--idle-min", "0", "--force"];
@@ -122,7 +140,7 @@ test("manual: 'stop' at the first reading ends the run without tasks", async () 
 
 test("gemini, manual meter: per-call tokens from the telemetry file; daily meter on the weekly basis (× 7 × 4)", async () => {
   const s = setup("gemini-manual", "gemini", 3.2);
-  const r = await drive(["run", "--harness", "gemini", "--plan", "Google AI Pro", "--bin", s.bin, "--tag", "mm", "--every", "2", "--max-pct", "15", "--gemini-sandbox", "sandbox-exec", ...common], { env: { ...s.env, FAKE_BETA: "0.05" }, meter: s.meter });
+  const r = await drive(["run", "--harness", "gemini", "--plan", "Google AI Pro", "--bin", s.bin, "--tag", "mm", "--every", "2", "--max-pct", "15", "--gemini-sandbox", "sandbox-exec", ...common], { env: { ...s.env, FAKE_BETA: String(0.05 * GEMINI_K) }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("mm");
   assert.ok(!codes(res).includes("tokens_per_task"), JSON.stringify(res.flags));
@@ -131,7 +149,7 @@ test("gemini, manual meter: per-call tokens from the telemetry file; daily meter
   assert.match(res.meter.note, /× 7 × 4/);
   assert.match(res.subsidy.definition, /daily \$\/pp × 28/);
   assert.ok(res.flags.some((f) => f.code === "window_converted" && f.severity === "warning"), JSON.stringify(res.flags));
-  assert.ok(within(res.fit.usdPerPp.est, 0.05, 0.2), String(res.fit.usdPerPp.est));
+  assert.ok(within(res.fit.usdPerPp.est, 0.05 * GEMINI_K, 0.2), String(res.fit.usdPerPp.est));
   assert.equal(res.planFeeUsd, 19.99);
   assertClean(s.resultText("mm"), s.root);
 });
@@ -151,12 +169,13 @@ test("gemini: no telemetry file → tokens from --output-format json stats, flag
 
 test("gemini, --auto-meter through the installed CLI's core package (quota probe)", async () => {
   const s = setup("gemini-auto", "gemini", 3.2);
-  const r = await drive(["run", "--harness", "gemini", "--plan", "Google AI Pro", "--bin", s.bin, "--tag", "ma", "--auto-meter", "--max-pct", "10", "--gemini-sandbox", "sandbox-exec", ...common], { env: { ...s.env, FAKE_BETA: "0.3" }, meter: s.meter });
+  const r = await drive(["run", "--harness", "gemini", "--plan", "Google AI Pro", "--bin", s.bin, "--tag", "ma", "--auto-meter", "--max-pct", "10", "--gemini-sandbox", "sandbox-exec", ...common], { env: { ...s.env, FAKE_BETA: String(0.3 * GEMINI_K) }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   assert.equal(r.prompts.length, 0, r.stdout);
   const res = s.result("ma");
   assert.equal(res.meter.mode, "auto");
-  assert.ok(within(res.fit.usdPerPp.est, 0.3, 0.1) && res.fit.usdPerPp.ci95[0] <= 0.3 && 0.3 <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
+  const b = 0.3 * GEMINI_K;
+  assert.ok(within(res.fit.usdPerPp.est, b, 0.1) && res.fit.usdPerPp.ci95[0] <= b && b <= res.fit.usdPerPp.ci95[1], JSON.stringify(res.fit.usdPerPp));
   // the daily meter on the site's weekly basis is an upper bound: the only warning besides
   // concurrent_process (a fake harness from another test file running in parallel)
   assert.deepEqual(res.flags.filter((f) => f.severity !== "info" && f.code !== "concurrent_process").map((f) => f.code), ["window_converted"], JSON.stringify(res.flags));

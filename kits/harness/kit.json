@@ -25,7 +25,7 @@
       "readme": "kits/harness/gemini.md",
       "harness": "Gemini CLI",
       "plans": ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"],
-      "defaultModel": "gemini-3.8-flash",
+      "defaultModel": "gemini-4-neon",
       "mode": "semi-manual",
       "meter": "manual",
       "autoMeter": "undocumented",

@@ -31,7 +31,7 @@ None.
 
 | Option | Values | Default |
 |---|---|---|
-| `--model` | `gemini-3.8-flash`; Gemini 4 model ids unverified | `gemini-3.8-flash` |
+| `--model` | `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`; ids unverified for the CLI: a wrong id fails the smoke check at the model | `gemini-4-neon` |
 | `--effort` | none | none |
 | `--window` | `daily` | `daily` |
 | `--bin` | path | `gemini` |

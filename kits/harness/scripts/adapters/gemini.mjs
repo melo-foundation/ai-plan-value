@@ -171,7 +171,8 @@ export default {
   },
   sandboxKind,
 
-  models: { default: "gemini-3.8-flash" },
+  // Gemini 3.8 Flash left Google AI plans on 2026-11-30 (data/discontinued.json); Gemini 4 Neon is the Antigravity default too.
+  models: { default: "gemini-4-neon" },
   siteModelId: dotsToHyphens,
   sameModel: (rec, exp) => dotsToHyphens(rec).replace(/-preview$/, "") === dotsToHyphens(exp).replace(/-preview$/, ""),
   efforts: null,
