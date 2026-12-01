@@ -395,6 +395,7 @@ function modelsFor(plan, kitModels, first, dataset, chains) {
   return {
     models: list.map((m) => ({ id: m.id, name: nameOf.get(m.base) || m.id, ...(own.has(m.base) ? { ownLimit: true } : {}) })),
     model: def,
+    ...(firstOf ? { mostNeeded: firstOf.id } : {}),
   };
 }
 

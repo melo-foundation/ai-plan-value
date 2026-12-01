@@ -3831,7 +3831,7 @@ test("Most needed: plans with a kit link to it; the rest say No kit yet", () => 
   for (const r of rows) {
     const f = MN.familyOf(r.plan);
     // a plan with a kit also links the site's Contribute dialog, preselected on the plan (and its default model)
-    const contribute = `${reEsc(` · [Contribute](${MN.CONTRIBUTE_URL}${MN.planSlug(r.plan)}`)}(&model=[^)\\s]+)?\\)`;
+    const contribute = `${reEsc(` · [Contribute](${MN.CONTRIBUTE_URL}${MN.planSlug(r.plan)}`)}\\)`;
     if (f?.kit) {
       linked++;
       assert.match(r.kit, new RegExp(`^${reEsc(`[Kit: ${f.kit.name}](${f.kit.href})`)}( · untested)?${contribute}$`), `${r.plan}: kit cell ${r.kit}`);
@@ -4154,11 +4154,11 @@ test("Contribute: combined.json lists every plan with a kit, in Most needed orde
     assert.equal(Boolean(p.steps.full), p.full, `${p.plan}: full flag and Full steps disagree`);
   }
   assert.equal(new Set(CONTRIB.plans.map((p) => p.slug)).size, CONTRIB.plans.length, "two plans share a slug");
-  // the rows of kits/NEEDED.md link the same slugs, with the plan's default model
+  // the rows of kits/NEEDED.md link the same slugs and no model: the dialog's default entry decides
   for (const r of neededRows(MN.renderNeeded(dataset))) {
-    const m = /\[Contribute\]\(https:\/\/melo-foundation\.github\.io\/ai-plan-value\/\?contribute=([\w-]+)&model=([^)\s]+)\)$/.exec(r.kit);
+    const m = /\[Contribute\]\(https:\/\/melo-foundation\.github\.io\/ai-plan-value\/\?contribute=([\w-]+)\)$/.exec(r.kit);
     if (!MN.statusKeyFor(r.plan)) assert.ok(!/Contribute/.test(r.kit), `${r.plan}: no kit, but a Contribute link`);
-    else assert.ok(m && m[1] === contribPlan(r.plan)?.slug && decodeURIComponent(m[2]) === contribPlan(r.plan).model, `${r.plan}: Contribute link ${r.kit}`);
+    else assert.ok(m && m[1] === contribPlan(r.plan)?.slug, `${r.plan}: Contribute link ${r.kit}`);
   }
 });
 
@@ -4187,7 +4187,12 @@ test("Contribute: opens from the header button, the Methodology link, ?contribut
   for (const p of [CONTRIB.plans.at(-1), contribPlan("ChatGPT Plus")]) {
     const one = contribApp(`?contribute=${p.slug}`);
     assert.equal(one.$("contributePlan").value, p.plan, `?contribute=${p.slug} does not preselect it`);
-    assert.equal(one.$("contributeModel").value, p.model, `${p.slug}: not the default model`);
+    // The separate default entry ("Most needed", or "Kit default") is selected; the text uses the plan's default model.
+    assert.equal(one.$("contributeModel").value, "", `${p.slug}: the default entry is not selected`);
+    assert.match(one.$("contributeModel").innerHTML, p.mostNeeded ? /^<option value="">Most needed<\/option>/ : /^<option value="">Kit default<\/option>/, `${p.slug}: default entry label`);
+    const def = p.models.find((x) => x.id === p.model);
+    assert.ok(one.$("contributeText").value.includes(`Model: ${def.name} `), `${p.slug}: text does not use the default model`);
+    assert.ok(!/[?&]model=/.test(one.location.search), `${p.slug}: the default entry pins a model in the link`);
     assert.ok(one.$("contributeText").value.startsWith(`Plan: ${p.plan}. `), `${p.slug}: text is for another plan`);
   }
   // plan and model round-trip through the URL
@@ -4201,7 +4206,7 @@ test("Contribute: opens from the header button, the Methodology link, ?contribut
   assert.equal(back.$("contributePlan").value, plus.plan);
   assert.equal(back.$("contributeModel").value, other.id);
   // a model the kit does not list: the default
-  assert.equal(contribApp(`?contribute=${plus.slug}&model=no-such-model`).$("contributeModel").value, plus.model);
+  assert.equal(contribApp(`?contribute=${plus.slug}&model=no-such-model`).$("contributeModel").value, "");
   // unknown slug: the most needed plan
   assert.equal(contribApp("?contribute=no-such-plan").$("contributePlan").value, CONTRIB.plans[0].plan);
   // before the data arrives: a short loading state

@@ -2121,9 +2121,11 @@ function renderContribute() {
   contrib.slug = p.slug;
   if (!p.full) contrib.size = "standard";
   const m = contributeModel(p);
-  sel.innerHTML = p.models.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  // First option: the plan's default model (Most needed's pick, prompt step 2), chosen unless a model is picked.
+  const picked = p.models.some((x) => x.id === contrib.model) ? contrib.model : "";
+  sel.innerHTML = `<option value="">${p.mostNeeded ? "Most needed" : "Kit default"}</option>` + p.models.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
   sel.disabled = false;
-  sel.value = m.id;
+  sel.value = picked;
   $("contributeFormatPrompt").checked = contrib.format === "prompt";
   $("contributeFormatSteps").checked = contrib.format === "steps";
   $("contributeSizeStandard").checked = contrib.size === "standard";

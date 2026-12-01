@@ -466,12 +466,11 @@ export function rankPlans(dataset, status = loadStatus()) {
 }
 
 /**
- * The Contribute dialog's link for a plan: `?contribute=<slug>`, plus `&model=<id>` (the dialog's
- * default model) when dataset.contribute has the plan.
+ * The Contribute dialog's link for a plan: `?contribute=<slug>`, no model, so the dialog opens on its
+ * default entry ("Most needed") and resolves it when the link is opened.
  */
 export function contributeLink(dataset, plan) {
-  const model = (dataset.contribute?.plans || []).find((p) => p.plan === plan)?.model;
-  return `${CONTRIBUTE_URL}${planSlug(plan)}${model ? `&model=${encodeURIComponent(model)}` : ""}`;
+  return `${CONTRIBUTE_URL}${planSlug(plan)}`;
 }
 
 export function renderNeeded(dataset) {
