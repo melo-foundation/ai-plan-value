@@ -1981,14 +1981,22 @@ function contributeSteps(p = contributePlan(), o = contrib) {
   return out;
 }
 
-/** { text, ends, size } of the prompt for plan p: the plan, model, tool and kit line above the canonical block. */
+/** The canonical block's placeholder lines, filled for plan p, model m: plan, tool, model, then kit (and billing). */
+function fillPrompt(block, p, m, billing) {
+  const extra = [`Kit: ${p.kit}`, ...(billing ? [`Billing check: yes, run it (${p.billing.keys}, about $1 of API credit).`] : [])];
+  return block
+    .replace(/^Plan: <[^>\n]*>$/m, `Plan: ${p.plan}`)
+    .replace(/^Tool on that plan: <[^>\n]*>$/m, `Tool on that plan: ${p.tool}`)
+    .replace(/^Model: <[^>\n]*>$/m, `Model: ${m.id} (${m.name})\n${extra.join("\n")}`);
+}
+
+/** { text, ends, size } of the prompt for plan p: the canonical block with its plan, tool and model lines filled. */
 function contributeOutput(p = contributePlan(), o = contrib) {
   if (!p) return { text: "", ends: "", size: "standard" };
   const size = contributeSize(p, o);
   const m = contributeModel(p, o);
-  const head = [`Plan: ${p.plan}. Model: ${m.name} (--model ${m.id}). Tool: ${p.tool}. Kit: ${p.kit}.`];
-  if (o.billing && p.billing) head.push(`Billing check: yes, run it (${p.billing.keys}, about $1 of API credit).`);
-  return { text: `${head.join("\n")}\n\n${state.dataset.contribute.prompts[size]}`, ends: contributeEnds(p, { ...o, format: "prompt" }), size };
+  const text = fillPrompt(state.dataset.contribute.prompts[size], p, m, o.billing && p.billing);
+  return { text, ends: contributeEnds(p, { ...o, format: "prompt" }), size };
 }
 
 // ---- Plan picker: a combobox (text input + listbox) that filters the plans as you type ----

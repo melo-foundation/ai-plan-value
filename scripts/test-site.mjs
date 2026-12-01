@@ -4191,9 +4191,9 @@ test("Contribute: opens from the header button, the Methodology link, ?contribut
     assert.equal(one.$("contributeModel").value, "", `${p.slug}: the default entry is not selected`);
     assert.match(one.$("contributeModel").innerHTML, /^<option value="">Most needed<\/option>/, `${p.slug}: default entry label`);
     const def = p.models.find((x) => x.id === p.model);
-    assert.ok(one.$("contributeText").value.includes(`Model: ${def.name} `), `${p.slug}: text does not use the default model`);
+    assert.ok(one.$("contributeText").value.includes(`\nModel: ${def.id} (${def.name})\n`), `${p.slug}: text does not use the default model`);
     assert.ok(!/[?&]model=/.test(one.location.search), `${p.slug}: the default entry pins a model in the link`);
-    assert.ok(one.$("contributeText").value.startsWith(`Plan: ${p.plan}. `), `${p.slug}: text is for another plan`);
+    assert.ok(one.$("contributeText").value.includes(`\nPlan: ${p.plan}\n`), `${p.slug}: text is for another plan`);
   }
   // plan and model round-trip through the URL
   const plus = contribPlan("ChatGPT Plus");
@@ -4278,7 +4278,7 @@ test("Contribute: the plan combobox keyboard: arrows, Enter, Esc", () => {
   assert.equal(app.contrib.slug, glm[1].slug, "Enter does not pick the active plan");
   assert.equal(input.value, glm[1].plan);
   assert.equal(app.$("contributePlanList").hidden, true, "the list stays open after Enter");
-  assert.ok(app.$("contributeText").value.startsWith(`Plan: ${glm[1].plan}. `), "the text does not follow the picked plan");
+  assert.ok(app.$("contributeText").value.includes(`\nPlan: ${glm[1].plan}\n`), "the text does not follow the picked plan");
   assert.match(app.location.search, new RegExp(`contribute=${glm[1].slug}`));
   // Esc closes the list and restores the name; a second Esc is left to the dialog
   input.value = "kimi";
@@ -4349,8 +4349,8 @@ test("Contribute: the generated --model follows the Model choice, in the prompt 
       sel.value = m.id;
       sel.fire("change", { target: sel });
       assert.equal(app.contrib.model, m.id);
-      const line = app.$("contributeText").value.split("\n")[0];
-      assert.equal(line, `Plan: ${p.plan}. Model: ${m.name} (--model ${m.id}). Tool: ${p.tool}. Kit: ${p.kit}.`, `${p.plan}: plan line`);
+      const lines = app.$("contributeText").value.split("\n");
+      assert.ok(lines.includes(`Plan: ${p.plan}`) && lines.includes(`Model: ${m.id} (${m.name})`) && lines.includes(`Kit: ${p.kit}`), `${p.plan}: filled plan / model / kit lines`);
       const cmds = app.contributeSteps(p, contribOpts({ model: m.id, format: "steps" })).flatMap((s) => s.commands);
       const withModel = cmds.filter((c) => /--model /.test(c));
       assert.ok(withModel.length >= (MN.statusKeyFor(p.plan).kit === "claude-code" ? 1 : 2), `${p.plan}: --model on ${withModel.length} commands`);
@@ -4376,7 +4376,7 @@ const contribPromptBlocks = () => {
   return { standard: inner(b.std), full: inner(b.full) };
 };
 
-test("Contribute: Prompt for an AI is the plan line above the canonical Standard or Full block, byte for byte", () => {
+test("Contribute: Prompt for an AI is the canonical Standard or Full block with its plan, tool and model lines filled", () => {
   const canon = contribPromptBlocks();
   assert.deepEqual(CONTRIB.prompts, canon, "combined.json prompts differ from the kits/README.md blocks");
   for (const rel of KIT_READMES) {
@@ -4387,11 +4387,17 @@ test("Contribute: Prompt for an AI is the plan line above the canonical Standard
   for (const p of CONTRIB.plans) {
     for (const size of p.full ? ["standard", "full"] : ["standard"]) {
       const { text } = contribText(app, p, { size });
-      const at = text.indexOf("\n\n");
-      assert.equal(text.slice(at + 2), canon[size], `${p.plan} ${size}: the canonical block is altered`);
       const m = p.models.find((x) => x.id === p.model);
-      assert.deepEqual(text.slice(0, at).split("\n"), [`Plan: ${p.plan}. Model: ${m.name} (--model ${m.id}). Tool: ${p.tool}. Kit: ${p.kit}.`], `${p.plan}: head lines`);
-      assert.ok(!/You run on|You, the AI tool/.test(text.slice(0, at)), `${p.plan}: a run-on line (the canonical step 3 asks it)`);
+      // no placeholder left; the filled lines in place of the placeholders; everything else byte for byte
+      assert.ok(!/<[^>\n]*(plan name|e\.g\.|model id)[^>\n]*>/.test(text), `${p.plan} ${size}: a placeholder is left`);
+      const filled = [`Plan: ${p.plan}`, `Tool on that plan: ${p.tool}`, `Model: ${m.id} (${m.name})`, `Kit: ${p.kit}`];
+      for (const l of filled) assert.ok(text.split("\n").includes(l), `${p.plan} ${size}: missing "${l}"`);
+      const back = text
+        .replace(`\nPlan: ${p.plan}\n`, "\nPlan: <plan name, e.g. ChatGPT Plus>\n")
+        .replace(`\nTool on that plan: ${p.tool}\n`, "\nTool on that plan: <e.g. Codex CLI>\n")
+        .replace(`\nModel: ${m.id} (${m.name})\nKit: ${p.kit}\n`, '\nModel: <model id, or "default">\n');
+      assert.equal(back, canon[size], `${p.plan} ${size}: the canonical block is altered beyond its placeholders`);
+      assert.ok(!/You run on|You, the AI tool/.test(text), `${p.plan}: a run-on line (the canonical step 3 asks it)`);
     }
     if (!p.full) assert.equal(contribText(app, p, { size: "full" }).size, "standard", `${p.plan}: Full offered without Full steps`);
   }
@@ -4401,7 +4407,8 @@ test("Contribute: Prompt for an AI is the plan line above the canonical Standard
   assert.equal(one.$("contributeSizeFull").disabled, true);
   one.$("contributeSizeFull").checked = true; one.$("contributeSizeFull").value = "full";
   one.$("contributeSizeFull").fire("change");
-  assert.ok(one.$("contributeText").value.endsWith(canon.standard), "Claude Ultra Full gives the Full block");
+  const tail = (b) => b.slice(b.indexOf("\n\n"));
+  assert.ok(one.$("contributeText").value.endsWith(tail(canon.standard)), "Claude Ultra Full gives the Full block");
 });
 
 /** Command lines of a kit page: indented code, fenced (not ```text) lines and inline `node kits/…` / `KEY=…` spans. */
