@@ -32,6 +32,7 @@ const goneFromPlan = (e, today = new Date().toISOString().slice(0, 10)) =>
 import { applyBillingPeriods } from "./billing-periods.mjs";
 import { applyIncludedCredits } from "./included-credits.mjs";
 import { writeNeeded, NEEDED_PATH } from "./measurement-needs.mjs";
+import { buildContribute } from "./contribute.mjs";
 import * as AAS from "./aa-snapshot.mjs";
 
 // Claude quota token weighting (docs/QUOTA-WEIGHTS.md): a Claude first-party subsidy is rescaled from
@@ -5638,6 +5639,14 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     },
     entries: expandedEntries,
   };
+
+  // The site's Contribute dialog: plans with a kit, their commands and the prompts, from the kit pages.
+  // A kit page that lost a line the builder reads leaves the section out; never fails the refresh.
+  try {
+    payload.contribute = buildContribute(payload);
+  } catch (err) {
+    log(`contribute section not built: ${err?.message || err}`);
+  }
 
   fs.mkdirSync(path.dirname(OUTPUT_PATH), { recursive: true });
   const tmpPath = `${OUTPUT_PATH}.tmp`;

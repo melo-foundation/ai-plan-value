@@ -2106,7 +2106,7 @@ function loadApp(search = "", { phone = false, data = null } = {}) {
   const ctx = vm.createContext(g);
   vm.runInContext(appJs.replace(/\bimport\.meta\.url\b/g, JSON.stringify("http://localhost/app.js?v=test")), ctx, { filename: "public/app.js" });
   const api = vm.runInContext(
-    "({ state, render, renderMeta, subsidySources, realCostText, getAllEntriesResolved, getFilteredRows, chartBars, relTooltip, plainSource, renderProvenance, fmtUsd, syncUrlFromState, pairedBench, pairedCost, COST_MODES, BENCHMARKS, LEVELS, LEVEL_LABEL, LEVEL_GLYPH, LEVEL_RANK, TABLE_PAGE })",
+    "({ state, render, renderMeta, subsidySources, realCostText, getAllEntriesResolved, getFilteredRows, chartBars, relTooltip, plainSource, renderProvenance, fmtUsd, syncUrlFromState, pairedBench, pairedCost, COST_MODES, BENCHMARKS, LEVELS, LEVEL_LABEL, LEVEL_GLYPH, LEVEL_RANK, TABLE_PAGE, contrib, contributeOutput, renderContribute, openContribute })",
     ctx
   );
   const app = { ...api, $: document.getElementById, document, location, localStorage: g.localStorage, created, keydown: (props) => (docListeners.keydown || []).forEach((f) => f({ repeat: false, ...props })) };
@@ -3713,7 +3713,7 @@ test("Methodology names our ChatGPT Plus measurement and links the kit", () => {
   const dlg = html.match(/<dialog id="methodDialog"[\s\S]*?<\/dialog>/)?.[0] || "";
   assert.ok(/Subsidies: Real API Pricing, Priors and <span id="methodOwnMeasurement">our own measurements<\/span>/.test(dlg), "Methodology lacks the measurement sentence");
   assert.ok(
-    dlg.includes('Have some spare inference this week? Consider contributing by using our <a href="https://github.com/melo-foundation/ai-plan-value/tree/main/kits" target="_blank" rel="noopener noreferrer">subsidy measuring kit</a>.'),
+    dlg.includes('Have some spare inference this week? Consider contributing by using our <a id="contributeLink" href="https://github.com/melo-foundation/ai-plan-value/tree/main/kits" target="_blank" rel="noopener noreferrer">subsidy measuring kit</a>.'),
     "Methodology lacks the kit line"
   );
 });
@@ -3826,15 +3826,18 @@ test("Models leaving a plan (data/discontinued.json) say so, keep their confiden
 test("Most needed: plans with a kit link to it; the rest say No kit yet", () => {
   const rows = neededRows(fs.readFileSync(NEEDED_FILE, "utf8"));
   let linked = 0;
+  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const r of rows) {
     const f = MN.familyOf(r.plan);
+    // a plan with a kit also links the site's Contribute dialog, preselected on the plan
+    const contribute = reEsc(` · [Contribute](${MN.CONTRIBUTE_URL}${MN.planSlug(r.plan)})`);
     if (f?.kit) {
       linked++;
-      assert.match(r.kit, new RegExp(`^${`[Kit: ${f.kit.name}](${f.kit.href})`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( · untested)?$`), `${r.plan}: kit cell ${r.kit}`);
+      assert.match(r.kit, new RegExp(`^${reEsc(`[Kit: ${f.kit.name}](${f.kit.href})`)}( · untested)?${contribute}$`), `${r.plan}: kit cell ${r.kit}`);
       assert.ok(fs.existsSync(path.join(ROOT, "kits", f.kit.href)), `${f.kit.href} does not exist`);
     } else if (MN.kitRegistry().some((k) => k.re.test(r.plan))) {
       linked++;
-      const m = /^\[Kit: [^\]]+\]\(([^)]+)\)( · untested)?$/.exec(r.kit);
+      const m = new RegExp(`^\\[Kit: [^\\]]+\\]\\(([^)]+)\\)( · untested)?${contribute}$`).exec(r.kit);
       assert.ok(m, `${r.plan}: kit cell ${r.kit}`);
       assert.ok(fs.existsSync(path.join(ROOT, "kits", m[1])), `${m[1]} does not exist`);
     } else if (f?.notNeeded) assert.match(r.kit, /^Not needed/, `${r.plan}: kit cell ${r.kit}`);
@@ -4060,7 +4063,8 @@ test("harness kit: one page per adapter, linked from both indexes, with smoke, r
 });
 
 test("kit status: NEEDED.md kit cells say untested exactly for untested adapters", () => {
-  const rows = neededRows(fs.readFileSync(NEEDED_FILE, "utf8"));
+  // the Contribute link to the site's dialog follows the kit link and its untested mark
+  const rows = neededRows(fs.readFileSync(NEEDED_FILE, "utf8")).map((r) => ({ ...r, kit: r.kit.replace(/ · \[Contribute\]\([^)]*\)$/, "") }));
   let checked = 0;
   for (const r of rows) {
     const k = MN.statusKeyFor(r.plan);
@@ -4106,6 +4110,342 @@ test("smoke: every kit README starts with the smoke check and states its cost", 
     const firstSection = md.indexOf("\n## ");
     assert.ok(firstSection === -1 || at < firstSection, `${rel}: smoke line is not before the first section`);
     if (cmd) assert.ok(md.slice(at, at + 400).includes(cmd), `${rel}: no ${cmd} after the smoke line`);
+  }
+});
+
+// ---- Contribute a measurement (public/app.js, data from scripts/contribute.mjs) ----
+// CI tests the file the refresh has just written. Locally the committed combined.json may predate the
+// section: build it from the kit pages the same way.
+if (process.env.CI) assert.ok(dataset.contribute, "combined.json has no contribute section (scripts/contribute.mjs)");
+const CONTRIB = (dataset.contribute ||= (await import("./contribute.mjs")).buildContribute(dataset));
+const contribApp = (search = "") => loadApp(search, { data: dataset });
+const contribOptions = (app) => [...app.$("contributePlan").innerHTML.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)].map((m) => ({ slug: m[1], label: m[2].replace(/&amp;/g, "&") }));
+/** The text for plan p with choices o (defaults: AI tool on this plan, Standard, no billing check). */
+const contribText = (app, p, o = {}) => app.contributeOutput(p, { run: "ai", on: "this", size: "standard", billing: false, ...o });
+
+test("Contribute: combined.json lists every plan with a kit, in Most needed order, with unique slugs", () => {
+  assert.ok(CONTRIB && Array.isArray(CONTRIB.plans), "combined.json has no contribute section (scripts/contribute.mjs)");
+  const want = MN.rankPlans(dataset).plans.filter((p) => MN.statusKeyFor(p.plan)).map((p) => p.plan);
+  assert.deepEqual(CONTRIB.plans.map((p) => p.plan), want, "plans differ from the Most needed order of plans with a kit");
+  assert.ok(want.length >= 30, `only ${want.length} plans`);
+  for (const p of CONTRIB.plans) {
+    assert.ok(MN.statusKeyFor(p.plan), `${p.plan} has no kit`);
+    assert.equal(p.slug, MN.planSlug(p.plan), `${p.plan}: slug`);
+    assert.match(p.slug, /^[a-z0-9]+(-[a-z0-9]+)*$/, `${p.plan}: slug ${p.slug}`);
+    assert.ok(fs.existsSync(path.join(ROOT, p.kit)), `${p.plan}: kit ${p.kit} does not exist`);
+    assert.ok(p.terminal.standard.length >= 4, `${p.plan}: no Standard commands`);
+    assert.equal(Boolean(p.terminal.full), p.full, `${p.plan}: full flag and Full commands disagree`);
+  }
+  assert.equal(new Set(CONTRIB.plans.map((p) => p.slug)).size, CONTRIB.plans.length, "two plans share a slug");
+  // the rows of kits/NEEDED.md link the same slugs
+  for (const r of neededRows(MN.renderNeeded(dataset))) {
+    const m = /\[Contribute\]\(https:\/\/melo-foundation\.github\.io\/ai-plan-value\/\?contribute=([\w-]+)\)$/.exec(r.kit);
+    if (!MN.statusKeyFor(r.plan)) assert.ok(!m, `${r.plan}: no kit, but a Contribute link`);
+    else assert.ok(m && CONTRIB.plans.some((p) => p.slug === m[1] && p.plan === r.plan), `${r.plan}: Contribute link ${r.kit}`);
+  }
+});
+
+test("Contribute: the dialog opens from the Methodology link, ?contribute and ?contribute=<slug>", () => {
+  const app = contribApp();
+  assert.equal(app.$("contributeDialog").open, false, "open without being asked");
+  app.$("methodDialog").open = true;
+  app.$("contributeLink").fire("click");
+  assert.equal(app.$("contributeDialog").open, true, "the spare-inference link does not open it");
+  assert.equal(app.$("methodDialog").open, false, "Methodology stays open under it");
+  assert.equal(app.$("contributePlan").value, CONTRIB.plans[0].slug, "the most needed plan is not preselected");
+  assert.match(app.location.search, /(\?|&)contribute=/, "the URL does not carry the open dialog");
+  app.$("closeContributeBtn").fire("click");
+  assert.equal(app.$("contributeDialog").open, false);
+
+  const bare = contribApp("?contribute");
+  assert.equal(bare.$("contributeDialog").open, true, "?contribute does not open it");
+  assert.equal(bare.$("contributePlan").value, CONTRIB.plans[0].slug);
+  for (const p of [CONTRIB.plans.at(-1), CONTRIB.plans.find((x) => x.plan === "ChatGPT Plus")]) {
+    const one = contribApp(`?contribute=${p.slug}`);
+    assert.equal(one.$("contributeDialog").open, true, `?contribute=${p.slug} does not open it`);
+    assert.equal(one.$("contributePlan").value, p.slug, `?contribute=${p.slug} does not preselect it`);
+    assert.ok(one.$("contributeText").value.startsWith(`Plan: ${p.plan}. `), `${p.slug}: text is for another plan`);
+    one.syncUrlFromState();
+    assert.match(one.location.search, new RegExp(`(\\?|&)contribute=${p.slug}(&|$)`), "the URL drops the plan");
+  }
+  // unknown slug: the most needed plan; the plan select drives the text
+  const odd = contribApp("?contribute=no-such-plan");
+  assert.equal(odd.$("contributePlan").value, CONTRIB.plans[0].slug);
+  const sel = odd.$("contributePlan");
+  sel.value = CONTRIB.plans[2].slug;
+  sel.fire("change");
+  assert.ok(odd.$("contributeText").value.startsWith(`Plan: ${CONTRIB.plans[2].plan}. `), "changing the plan does not change the text");
+  // before the data arrives: a short loading state
+  const early = loadApp("?contribute=chatgpt-plus");
+  assert.match(early.$("contributePlan").innerHTML, /<option value="">Loading…<\/option>/);
+  assert.equal(early.$("contributeCopyBtn").disabled, true);
+});
+
+test("Contribute: each option is a plain plan name with a kit, no rank, kit or tested text", () => {
+  const app = contribApp("?contribute");
+  const opts = contribOptions(app);
+  assert.deepEqual(opts.map((o) => o.label), CONTRIB.plans.map((p) => p.plan), "options differ from the plans");
+  assert.deepEqual(opts.map((o) => o.slug), CONTRIB.plans.map((p) => p.slug));
+  const toolNames = new Set(CONTRIB.plans.map((p) => p.tool));
+  for (const o of opts) {
+    assert.ok(MN.statusKeyFor(o.label), `${o.label} has no kit`);
+    assert.ok(!/\b(un)?tested\b|\bkit\b|^#?\d+[.)]?\s|·|—|\(\d+\)$/i.test(o.label), `option "${o.label}" is not a plain plan name`);
+    for (const t of toolNames) assert.ok(!o.label.includes(` ${t}`) || o.label.startsWith(t), `option "${o.label}" names the tool ${t}`);
+  }
+  // nothing next to the select either: the Plan row is the label and the select
+  const row = html.match(/<label class="settings-heading" for="contributePlan">Plan<\/label>\s*<select id="contributePlan" class="select">[^]*?<\/select>\s*<\/div>/);
+  assert.ok(row, "the Plan row holds more than its label and select");
+});
+
+const contribPromptBlocks = () => {
+  const b = promptBlocks(fs.readFileSync(path.join(ROOT, "kits/README.md"), "utf8"), "kits/README.md");
+  const inner = (t) => t.slice("```text\n".length, -"```\n".length);
+  return { standard: inner(b.std), full: inner(b.full) };
+};
+
+test("Contribute: AI tool text is the plan line above the canonical Standard or Full block, byte for byte", () => {
+  const canon = contribPromptBlocks();
+  assert.deepEqual(CONTRIB.prompts, canon, "combined.json prompts differ from the kits/README.md blocks");
+  // the four other READMEs carry the same blocks (the byte-identical test above), so one copy is every copy
+  for (const rel of KIT_READMES) {
+    const b = promptBlocks(fs.readFileSync(path.join(ROOT, rel), "utf8"), rel);
+    assert.ok(b.std.includes(canon.standard) && b.full.includes(canon.full), `${rel}: blocks differ`);
+  }
+  const app = contribApp();
+  for (const p of CONTRIB.plans) {
+    for (const size of p.full ? ["standard", "full"] : ["standard"]) {
+      for (const on of ["this", "other"]) {
+        const { text } = contribText(app, p, { size, on });
+        const [head, rest] = [text.slice(0, text.indexOf("\n\n")), text.slice(text.indexOf("\n\n") + 2)];
+        assert.equal(rest, canon[size], `${p.plan} ${size}: the canonical block is altered`);
+        const lines = head.split("\n");
+        assert.equal(lines[0], `Plan: ${p.plan}. Tool: ${p.tool}. Model: default. Kit: ${p.kit}.`, `${p.plan}: first line`);
+        assert.equal(lines[1], on === "this" ? `You run on: ${p.plan}, the plan being measured.` : "You run on: another subscription.", `${p.plan}: second line`);
+        assert.equal(lines.length, 2, `${p.plan}: extra lines without a billing check`);
+      }
+    }
+    if (!p.full) assert.equal(contribText(app, p, { size: "full" }).size, "standard", `${p.plan}: Full offered without Full commands`);
+  }
+  // the dialog: Full is disabled where the kit has no Full measurement
+  const ultra = CONTRIB.plans.find((p) => p.plan === "Claude Ultra");
+  assert.ok(ultra && !ultra.full, "Claude Ultra offers Full (its page: Standard only)");
+  const one = contribApp(`?contribute=${ultra.slug}`);
+  assert.equal(one.$("contributeSizeFull").disabled, true);
+  one.$("contributeSizeFull").checked = true;
+  one.$("contributeSizeFull").fire("change");
+  assert.ok(one.$("contributeText").value.endsWith(canon.standard), "Claude Ultra Full gives the Full block");
+});
+
+/** Command lines of a kit page: indented code, fenced (not ```text) lines and inline `node kits/…` / `KEY=…` spans. */
+function kitPageCommands(md) {
+  const out = new Set();
+  let fence = null;
+  for (const line of md.split("\n")) {
+    const f = /^\s*```(\w*)/.exec(line);
+    if (f) {
+      fence = fence == null ? f[1] : null;
+      continue;
+    }
+    if (fence != null) {
+      if (fence !== "text" && line.trim()) out.add(line.trim());
+      continue;
+    }
+    if (/^ {4,}\S/.test(line)) out.add(line.trim());
+    for (const m of line.matchAll(/`((?:node kits\/|[A-Z][A-Z0-9_]+=)[^`]+)`/g)) out.add(m[1].trim());
+  }
+  return out;
+}
+/** A command with its per-plan values masked: plan, provider, model, harness, vendor, key variables and values. */
+const maskCmd = (c) =>
+  c
+    .replace(/ --region \S+/g, "")
+    .replace(/--plan "[^"]*"/g, '--plan "*"')
+    .replace(/--plan (?!")\S+/g, "--plan *")
+    .replace(/--(provider|model|harness|vendor) \S+/g, "--$1 *")
+    .replace(/\b[A-Z][A-Z0-9_]+=\S+/g, "*=*");
+
+test("Contribute: terminal commands are the kit pages' lines with the plan's values", () => {
+  const app = contribApp();
+  const kitJson = JSON.parse(fs.readFileSync(path.join(ROOT, "kits/harness/kit.json"), "utf8"));
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const index = read("kits/README.md");
+  let checked = 0;
+  for (const p of CONTRIB.plans) {
+    const key = MN.statusKeyFor(p.plan);
+    const rels = ["kits/README.md", `kits/${key.kit}/README.md`];
+    if (key.kit === "harness") rels.push(kitJson.harnesses.find((h) => h.id === key.id).readme);
+    const md = rels.map(read).join("\n");
+    const page = new Set([...rels.flatMap((r) => [...kitPageCommands(read(r))])].map(maskCmd));
+    const variants = (m) => {
+      const out = [m];
+      // Codex Pro: "On Pro, add your tier, e.g. `--plan pro-20x`" (run, check, compare)
+      if (key.kit === "codex" && /add your tier/.test(md)) out.push(m.replace(/ --plan \*$/, ""));
+      // Harness Full: "For the full measurement, run it again with `--arm B`."
+      if (key.kit === "harness" && /run it again with `--arm B`/.test(md)) out.push(m.replace(/ --arm B$/, ""));
+      // API plan Full on --api anthropic: "also run `--arm write`", fitted with the other arms
+      if (key.kit === "api-plan" && /also run `--arm write`/.test(md)) out.push(m.replace(/--arm write$/, "--arm cache").replace("<write tag>,", ""));
+      return out;
+    };
+    for (const size of p.full ? ["standard", "full"] : ["standard"]) {
+      const { text } = contribText(app, p, { run: "terminal", size });
+      assert.equal(text, `${p.terminal[size].join("\n")}\n`, `${p.plan} ${size}: text is not the plan's commands`);
+      const lines = p.terminal[size];
+      // download first (Claude Code: its terminal setup first), the send link last
+      assert.ok(lines.includes("cd ai-plan-value-main") && index.includes(lines[lines.indexOf("cd ai-plan-value-main") - 1]), `${p.plan}: no download`);
+      for (const l of lines) {
+        if (l.startsWith("# ")) {
+          const url = /^# Send: (\S+)$/.exec(l)?.[1];
+          assert.ok(url && md.includes(`(${url})`) && l === lines.at(-1), `${p.plan}: comment line ${l}`);
+          continue;
+        }
+        assert.ok(variants(maskCmd(l)).some((v) => page.has(v)), `${p.plan} ${size}: "${l}" is not a line of ${rels.join(", ")}`);
+        checked++;
+      }
+      // the plan's own values
+      const planArgs = lines.map((l) => /--plan (?:"([^"]*)"|(\S+))/.exec(l)).filter(Boolean).map((m) => m[1] ?? m[2]);
+      assert.ok(planArgs.length >= 1, `${p.plan}: no --plan`);
+      for (const a of planArgs) {
+        const want =
+          key.kit === "codex" ? KS.codexIdForPlan(p.plan) : key.kit === "claude-code" ? key.id : key.kit === "harness" ? p.plan : null;
+        if (want) assert.equal(a, want, `${p.plan}: --plan ${a}`);
+        else assert.ok(MN.planGroup(a) === p.plan, `${p.plan}: --plan ${a}`);
+      }
+      if (key.kit === "harness") for (const l of lines.filter((x) => x.includes("--harness "))) assert.match(l, new RegExp(`--harness ${key.id} `), `${p.plan}: ${l}`);
+      if (key.kit === "api-plan") for (const l of lines.filter((x) => x.includes("--provider "))) assert.match(l, new RegExp(`--provider ${key.id} `), `${p.plan}: ${l}`);
+      // smoke before the first measurement run
+      const smoke = lines.findIndex((l) => / smoke |probe --ping$/.test(l));
+      const run = lines.findIndex((l) => / run /.test(l));
+      assert.ok(smoke >= 0 && run > smoke, `${p.plan}: smoke check is not before the run`);
+    }
+    if (p.full) {
+      const full = p.terminal.full.join("\n");
+      if (key.kit === "codex") assert.match(full, /run --arm B[\s\S]*compare --latest/, `${p.plan}: Full lacks run B and compare`);
+      if (key.kit === "harness") assert.match(full, /--arm B$/m, `${p.plan}: Full lacks arm B`);
+      if (key.kit === "api-plan") assert.match(full, /--arm reasoning[\s\S]*weights --runs/, `${p.plan}: Full lacks the token-weight set`);
+      if (key.kit === "claude-code") assert.match(full, /--bar 5h --class interactive/, `${p.plan}: Full lacks the 5h-bar run`);
+    }
+  }
+  assert.ok(checked > 200, `only ${checked} command lines checked`);
+  // spot checks against the pages' own examples
+  const plus = CONTRIB.plans.find((p) => p.plan === "ChatGPT Plus");
+  assert.ok(plus.terminal.standard.includes("node kits/codex/scripts/codex-quota.mjs smoke --plan plus"));
+  assert.ok(plus.terminal.standard.includes("node kits/codex/scripts/codex-quota.mjs run --arm A"));
+  const pro = CONTRIB.plans.find((p) => p.plan === "ChatGPT Pro 20x");
+  assert.ok(pro.terminal.full.includes("node kits/codex/scripts/codex-quota.mjs compare --latest --plan pro-20x"));
+  const glm = CONTRIB.plans.find((p) => p.plan === "GLM Coding Lite ¥118");
+  assert.ok(glm.terminal.standard.includes('node kits/api-plan/scripts/api-plan.mjs run --provider glm --model glm-5.3 --plan "GLM Coding Lite ¥118 (mixed)"'), "GLM: not the page's own run line");
+});
+
+test("Contribute: the billing check row and line appear only for kits with a billing check", () => {
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  let withBilling = 0;
+  for (const p of CONTRIB.plans) {
+    const key = MN.statusKeyFor(p.plan);
+    const app = contribApp(`?contribute=${p.slug}`);
+    assert.equal(app.$("contributeBillingRow").hidden, !p.billing, `${p.plan}: billing row ${p.billing ? "hidden" : "shown"}`);
+    const ai = contribText(app, p, { billing: true }).text;
+    const term = contribText(app, p, { run: "terminal", billing: true }).text;
+    if (!p.billing) {
+      assert.ok(!/Billing check/.test(ai) && !/billing-check/.test(term), `${p.plan}: billing check text without a billing check`);
+      continue;
+    }
+    withBilling++;
+    assert.ok(read(`kits/${key.kit}/README.md`).includes("## Billing check"), `${p.plan}: its kit page has no billing check`);
+    assert.ok(p.billing.keys && p.billing.keys.length <= 40 && !/[.!?]$/.test(p.billing.keys), `${p.plan}: keys value "${p.billing.keys}"`);
+    assert.equal(app.$("contributeKeys").textContent, p.billing.keys);
+    assert.ok(ai.split("\n\n")[0].split("\n").includes(`Billing check: yes, run it (${p.billing.keys}, about $1 of API credit).`), `${p.plan}: no billing line in the AI text`);
+    assert.ok(term.split("\n").includes(p.billing.command), `${p.plan}: no billing command in the terminal text`);
+    assert.ok(!contribText(app, p).text.includes("Billing check:") && !contribText(app, p, { run: "terminal" }).text.includes(p.billing.command), `${p.plan}: billing text while unticked`);
+    // the tick box drives it
+    app.$("contributeBilling").checked = true;
+    app.$("contributeBilling").fire("change");
+    assert.ok(app.$("contributeText").value.includes("Billing check: yes, run it"), `${p.plan}: ticking the box adds nothing`);
+  }
+  assert.ok(withBilling > 0 && withBilling < CONTRIB.plans.length, `${withBilling} plans with a billing check`);
+  for (const [plan, keys] of [["ChatGPT Plus", "OpenAI key + admin key"], ["Claude Max", "Anthropic key + admin key"]]) assert.equal(CONTRIB.plans.find((p) => p.plan === plan)?.billing?.keys, keys, plan);
+  assert.equal(CONTRIB.plans.find((p) => p.plan === "SuperGrok")?.billing, null, "Grok Build has no billing check on its page");
+});
+
+test("Contribute: the value line is the worst-case end for the size, from the kit pages", () => {
+  const app = contribApp();
+  const plan = (name) => CONTRIB.plans.find((p) => p.plan === name);
+  // Codex Plus: Values 3 h 15 min (A) / 5 h 30 min (A and B), plus 5 h / 10 h of 5-hour pauses
+  assert.equal(contribText(app, plan("ChatGPT Plus"), { run: "terminal" }).ends, "Ends within ~9 h");
+  assert.equal(contribText(app, plan("ChatGPT Plus"), { run: "terminal", size: "full" }).ends, "Ends within ~16 h");
+  assert.equal(contribText(app, plan("ChatGPT Pro 20x")).ends, "Ends within ~4 h");
+  // start stops each run at --max-hours (Claude Code 10); a hand-started run has no time on the page
+  assert.equal(contribText(app, plan("Claude Max")).ends, "Ends within ~10 h");
+  assert.equal(contribText(app, plan("Claude Max"), { size: "full" }).ends, "Ends within ~20 h");
+  assert.equal(contribText(app, plan("Claude Max"), { run: "terminal" }).ends, "End time unknown");
+  assert.equal(contribText(app, plan("Google AI Pro")).ends, "Ends within ~4 h");
+  // a typed-in meter: start does not run it
+  assert.equal(contribText(app, plan("SuperGrok")).ends, "End time unknown");
+  for (const p of CONTRIB.plans) for (const s of ["standard", "full"]) for (const k of ["run", "start"]) {
+    const v = p.ends[k]?.[s];
+    assert.ok(v == null || (Number.isInteger(v) && v > 0 && v <= 24 * 60), `${p.plan} ${k} ${s}: ${v}`);
+  }
+  const one = contribApp(`?contribute=${plan("Claude Max").slug}`);
+  assert.equal(one.$("contributeEnds").textContent, "Ends within ~10 h");
+  one.$("contributeRunTerminal").checked = true;
+  one.$("contributeRunTerminal").fire("change");
+  assert.equal(one.$("contributeOnRow").hidden, true, "AI tool on shows for My terminal");
+  assert.equal(one.$("contributeEnds").textContent, "End time unknown");
+});
+
+test("Contribute: the dialog has labels, values and options only: no intro, no help text, no sentences", () => {
+  const dlg = html.match(/<dialog id="contributeDialog"[\s\S]*?<\/dialog>/)?.[0] || "";
+  assert.ok(dlg, "no contributeDialog");
+  assert.match(dlg, /<h2 id="contributeTitle">Contribute a measurement<\/h2>/);
+  assert.match(dlg, /aria-labelledby="contributeTitle"/);
+  assert.ok(!/<p\b|intro-text|help-tip|help-pop|\btitle="/.test(dlg), "intro paragraph, help tip or tooltip in the dialog");
+  const texts = [...dlg.replace(/<option[^>]*>[^<]*<\/option>/g, "").matchAll(/>([^<>]+)</g)].map((m) => m[1].trim()).filter(Boolean);
+  const attrs = [...dlg.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
+  for (const t of [...texts, ...attrs]) {
+    assert.ok(!/\b(lets? you|enables?|allows?|teach|marks?|this will|you can|click|choose|select the|pick the|used to|helps?)\b/i.test(t), `explanatory prose in the dialog: "${t}"`);
+    assert.ok(t.split(/\s+/).filter((w) => w !== "·").length <= 5, `"${t}" is a sentence, not a label or value`);
+    assert.ok(!/[a-z]\.$/.test(t), `"${t}" reads as a sentence`);
+  }
+  assert.deepEqual(
+    texts,
+    ["Contribute a measurement", "Close", "Plan", "Run from", "An AI coding tool", "My terminal", "AI tool on", "This plan", "Another plan", "Size", "Standard · ≤5% of a month", "Full · ≤10%", "Billing check", "~$1 API credit", "Copy"],
+    "dialog text changed: keep it to labels, values and options"
+  );
+  // every control has a label tied to it
+  for (const id of ["contributeRunAi", "contributeRunTerminal", "contributeOnThis", "contributeOnOther", "contributeSizeStandard", "contributeSizeFull", "contributeBilling"]) {
+    assert.ok(new RegExp(`<label[^>]*>\\s*<input type="(radio|checkbox)" id="${id}"`).test(dlg), `${id} is not inside a label`);
+  }
+  for (const g of ["contributeRun", "contributeOn", "contributeSize"]) assert.ok(dlg.includes(`role="radiogroup" aria-labelledby="${g}-label"`) && dlg.includes(`id="${g}-label"`), `${g}: unlabelled radio group`);
+  assert.match(dlg, /<label class="settings-heading" for="contributePlan">Plan<\/label>/);
+  assert.match(dlg, /<textarea id="contributeText"[^>]*readonly[^>]*aria-label="Text to paste"/);
+  assert.match(dlg, /id="contributeCopied"[^>]*role="status"/, "the Copied note is not announced");
+  // live strings the code writes into the dialog are values or two-or-three-word states
+  const body = appJs.slice(appJs.indexOf("function contributeOutput"), appJs.indexOf("// ?contribute opens"));
+  for (const s of ["Loading…", "No kits yet", "Copied", "Copy failed: press Ctrl+C", "End time unknown", "Ends within ~"]) assert.ok(appJs.includes(s), `no "${s}"`);
+  assert.ok(!/textContent = `[^`]*\b(lets? you|enables?|allows?)\b/.test(body), "explanatory prose written by the code");
+});
+
+test("Contribute: Copy uses the clipboard API with a select-the-text fallback and says Copied", () => {
+  const body = appJs.slice(appJs.indexOf('$("contributeCopyBtn").addEventListener'), appJs.indexOf("// ?contribute opens"));
+  assert.match(body, /navigator\.clipboard\.writeText\(text\)/);
+  assert.match(body, /ta\.select\?\.\(\)/);
+  assert.match(body, /execCommand\?\.\("copy"\)/);
+  assert.match(body, /showCopied\(ok \? "Copied" : "Copy failed: press Ctrl\+C"\)/);
+  assert.match(appJs, /setTimeout\(\(\) => \{\s*el\.textContent = "";\s*\}, 2000\)/, "Copied does not clear");
+});
+
+test("Contribute: full-screen on phones, wraps on narrow screens, themed by variables (blackout, ultrablackout)", () => {
+  for (const [prop, v] of [["width", "100vw"], ["max-width", "100vw"], ["height", "100dvh"], ["max-height", "100dvh"], ["margin", "0"]]) assert.equal(cssDecl(PHONE, "#contributeDialog", prop), v, `#contributeDialog ${prop}`);
+  assert.equal(cssDecl(null, "#contributeDialog", "width"), "min(760px, calc(100vw - 28px))");
+  assert.equal(cssDecl(null, ".contribute-body .settings-head-row", "flex-wrap"), "wrap");
+  assert.equal(cssDecl(null, ".contribute-text", "width"), "100%");
+  for (const prop of ["color", "background", "border-top"]) assert.match(cssDecl(null, ".contribute-text", prop) || "", /var\(--/, `.contribute-text ${prop} is not a theme variable`);
+  assert.match(cssDecl(null, ".contribute-text", "font") || "", /monospace/);
+  for (const q of ["?blackout", "?ultrablackout"]) {
+    const app = loadApp(`${q}&contribute=chatgpt-plus`, { data: dataset });
+    assert.equal(app.$("contributeDialog").open, true, `${q}: dialog not open`);
+    app.syncUrlFromState();
+    assert.match(app.location.search, new RegExp(`${q.slice(1)}(&|$)`), `${q} dropped`);
+    assert.match(app.location.search, /contribute=chatgpt-plus/, `${q}: contribute dropped`);
   }
 });
 

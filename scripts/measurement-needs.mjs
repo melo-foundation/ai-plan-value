@@ -149,6 +149,20 @@ export function kitText(plan, status = loadStatus()) {
   return f?.note ? `No kit yet (${f.note})` : "No kit yet";
 }
 
+/** The site's Contribute dialog, preselecting a plan: `?contribute=<planSlug(plan)>`. */
+export const CONTRIBUTE_URL = "https://melo-foundation.github.io/ai-plan-value/?contribute=";
+
+/** URL slug of a plan: "ChatGPT Pro 20x" → "chatgpt-pro-20x", "Cursor Pro+" → "cursor-pro-plus". */
+export const planSlug = (plan) =>
+  String(plan)
+    .replace(/阿里云百炼/g, "bailian")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\+/g, "-plus")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
 /** Peak / mixed / Day variants share one plan; off-peak rows are already dropped. */
 export const planGroup = (plan) => plan.replace(/\s*\((peak|mixed|Day)\)$/, "");
 
@@ -432,7 +446,7 @@ export function renderNeeded(dataset) {
     "",
     "| # | Plan | Harness | What's wrong | Measure first | Kit |",
     "|---|---|---|---|---|---|",
-    ...listed.map((p, i) => `| ${i + 1} | ${mdCell(p.plan)} | ${mdCell(p.harness)} | ${mdCell(p.reasons.join("; "))} | ${mdCell(p.first)} | ${p.kit} |`),
+    ...listed.map((p, i) => `| ${i + 1} | ${mdCell(p.plan)} | ${mdCell(p.harness)} | ${mdCell(p.reasons.join("; "))} | ${mdCell(p.first)} | ${p.kit}${statusKeyFor(p.plan) ? ` · [Contribute](${CONTRIBUTE_URL}${planSlug(p.plan)})` : ""} |`),
     "",
   ];
   if (priced.length) lines.push(`Known from the price, no measurement needed: ${priced.map(mdCell).join(", ")}.`, "");

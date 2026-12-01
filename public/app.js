@@ -94,6 +94,10 @@ const state = {
   sortDir: "asc",
 };
 
+// Contribute dialog choices. slug: the plan (null: the first, most needed); run: ai | terminal;
+// on: this | other (the AI tool's own plan); size: standard | full; billing: tick box.
+const contrib = { slug: null, run: "ai", on: "this", size: "standard", billing: false };
+
 // Cost metric is independent of the Min benchmark: any score filter pairs with any cost basis.
 const COST_MODES = {
   task: { unit: "task", heading: "Best Real Cost per Task", maxLabel: "Max cost/task:", vol: "Tasks/mo" },
@@ -1438,7 +1442,8 @@ function syncUrlFromState() {
       params.set("sort", `${state.sortKey}:${state.sortDir}`);
     }
 
-    const qs = params.toString().replace(/(^|&)((?:ultra)?blackout)=(?=&|$)/, "$1$2");
+    if ($("contributeDialog")?.open) params.set("contribute", contrib.slug || "");
+    const qs = params.toString().replace(/(^|&)((?:ultra)?blackout|contribute)=(?=&|$)/g, "$1$2");
     const nextSearch = qs ? `?${qs}` : "";
     if (window.location.search !== nextSearch) {
       window.history.replaceState(
@@ -1488,6 +1493,7 @@ function render() {
     : "";
   syncRadioPairs();
   if ($("billingYearly")) $("billingYearly").checked = state.billing === "yearly";
+  if ($("contributeDialog")?.open) renderContribute();
   syncUrlFromState();
 }
 
@@ -1929,6 +1935,153 @@ dialog.addEventListener("click", (e) => {
   if (e.target === dialog) dialog.close();
 });
 
+// ---- Contribute a measurement: the text a contributor pastes, from combined.json `contribute` (scripts/contribute.mjs) ----
+const contributeDialog = $("contributeDialog");
+const contributePlans = () => state.dataset?.contribute?.plans || [];
+const contributePlan = () => {
+  const plans = contributePlans();
+  return plans.find((p) => p.slug === contrib.slug) || plans[0] || null;
+};
+
+/** { text, ends, size } for plan p and choices o: the canonical prompt with the plan made explicit, or the kit's commands. */
+function contributeOutput(p = contributePlan(), o = contrib) {
+  if (!p) return { text: "", ends: "", size: "standard" };
+  const size = o.size === "full" && p.full && p.terminal.full ? "full" : "standard";
+  const billing = o.billing && p.billing;
+  let text;
+  if (o.run === "terminal") {
+    const lines = [...p.terminal[size]];
+    if (billing) {
+      const send = lines.findIndex((l) => l.startsWith("# "));
+      lines.splice(send < 0 ? lines.length : send, 0, p.billing.command);
+    }
+    text = `${lines.join("\n")}\n`;
+  } else {
+    const head = [
+      `Plan: ${p.plan}. Tool: ${p.tool}. Model: default. Kit: ${p.kit}.`,
+      o.on === "this" ? `You run on: ${p.plan}, the plan being measured.` : "You run on: another subscription.",
+    ];
+    if (billing) head.push(`Billing check: yes, run it (${p.billing.keys}, about $1 of API credit).`);
+    text = `${head.join("\n")}\n\n${state.dataset.contribute.prompts[size]}`;
+  }
+  // The AI tool on the measured plan launches `start`, which stops each run at its time cap.
+  const mins = o.run === "ai" && o.on === "this" ? (p.ends.start?.[size] ?? p.ends.run[size]) : p.ends.run[size];
+  return { text, ends: mins == null ? "End time unknown" : `Ends within ~${Math.ceil(mins / 60)} h`, size };
+}
+
+function renderContribute() {
+  const sel = $("contributePlan");
+  const plans = contributePlans();
+  const p = contributePlan();
+  if (!p) {
+    sel.innerHTML = `<option value="">${state.dataset ? "No kits yet" : "Loading…"}</option>`;
+    sel.disabled = true;
+    $("contributeText").value = "";
+    $("contributeEnds").textContent = "";
+    $("contributeCopyBtn").disabled = true;
+    $("contributeBillingRow").hidden = true;
+    return;
+  }
+  sel.innerHTML = plans.map((x) => `<option value="${esc(x.slug)}">${esc(x.plan)}</option>`).join("");
+  sel.disabled = false;
+  contrib.slug = p.slug;
+  sel.value = p.slug;
+  if (!p.full) contrib.size = "standard";
+  $("contributeRunAi").checked = contrib.run === "ai";
+  $("contributeRunTerminal").checked = contrib.run === "terminal";
+  $("contributeOnRow").hidden = contrib.run !== "ai";
+  $("contributeOnThis").checked = contrib.on === "this";
+  $("contributeOnOther").checked = contrib.on === "other";
+  $("contributeSizeStandard").checked = contrib.size === "standard";
+  $("contributeSizeFull").checked = contrib.size === "full";
+  $("contributeSizeFull").disabled = !p.full;
+  $("contributeSizeFullOpt").classList.toggle("is-disabled", !p.full);
+  $("contributeBillingRow").hidden = !p.billing;
+  $("contributeBilling").checked = Boolean(contrib.billing && p.billing);
+  $("contributeKeys").textContent = p.billing ? p.billing.keys : "";
+  const out = contributeOutput(p);
+  $("contributeText").value = out.text;
+  $("contributeEnds").textContent = out.ends;
+  $("contributeCopyBtn").disabled = false;
+}
+
+function openContribute(slug = null) {
+  if (slug) contrib.slug = slug;
+  $("contributeCopied").textContent = "";
+  renderContribute();
+  if (!contributeDialog.open) contributeDialog.showModal();
+  syncUrlFromState();
+}
+
+$("contributeLink")?.addEventListener("click", (e) => {
+  e.preventDefault();
+  if (dialog.open) dialog.close();
+  openContribute();
+});
+$("closeContributeBtn").addEventListener("click", () => contributeDialog.close());
+contributeDialog.addEventListener("click", (e) => {
+  if (e.target === contributeDialog) contributeDialog.close();
+});
+contributeDialog.addEventListener("close", () => syncUrlFromState());
+$("contributePlan").addEventListener("change", (e) => {
+  contrib.slug = e.target.value || null;
+  $("contributeCopied").textContent = "";
+  renderContribute();
+  syncUrlFromState();
+});
+for (const [id, key] of [
+  ["contributeRunAi", "run"],
+  ["contributeRunTerminal", "run"],
+  ["contributeOnThis", "on"],
+  ["contributeOnOther", "on"],
+  ["contributeSizeStandard", "size"],
+  ["contributeSizeFull", "size"],
+]) {
+  $(id).addEventListener("change", (e) => {
+    if (!e.target.checked) return;
+    contrib[key] = e.target.value;
+    $("contributeCopied").textContent = "";
+    renderContribute();
+  });
+}
+$("contributeBilling").addEventListener("change", (e) => {
+  contrib.billing = e.target.checked;
+  $("contributeCopied").textContent = "";
+  renderContribute();
+});
+
+let contributeCopiedTimer = 0;
+function showCopied(text) {
+  const el = $("contributeCopied");
+  el.textContent = text;
+  clearTimeout(contributeCopiedTimer);
+  contributeCopiedTimer = setTimeout(() => {
+    el.textContent = "";
+  }, 2000);
+}
+$("contributeCopyBtn").addEventListener("click", async () => {
+  const ta = $("contributeText");
+  const text = ta.value;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showCopied("Copied");
+    return;
+  } catch {
+    // no clipboard API (plain http, older browsers): select the text and try the legacy copy
+  }
+  ta.focus();
+  ta.select?.();
+  let ok = false;
+  try {
+    ok = document.execCommand?.("copy") === true;
+  } catch {
+    ok = false;
+  }
+  showCopied(ok ? "Copied" : "Copy failed: press Ctrl+C");
+});
+
+
 $("refreshBtn").addEventListener("click", async () => {
   const btn = $("refreshBtn");
   const label = $("refreshLabel");
@@ -1973,6 +2126,11 @@ syncControlsFromState();
 initTheme();
 loadData();
 loadStarCount();
+// ?contribute opens the Contribute dialog; ?contribute=<plan slug> preselects the plan.
+{
+  const params = new URLSearchParams(location.search);
+  if (params.has("contribute")) openContribute(params.get("contribute") || null);
+}
 
 // Easter egg: Shift pressed 5 times in a row shows a fake "Modernizing your UI with AI…" progress card, then
 // slopifies the page with Slopstrap (public/vendor/slopstrap), plays a party blower, fires canvas-confetti and
