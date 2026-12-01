@@ -2034,6 +2034,7 @@ function renderCombo() {
   combo.active = Math.max(0, Math.min(combo.active, shown.length - 1));
   list.hidden = !combo.open;
   input.setAttribute("aria-expanded", String(combo.open));
+  if (combo.open) placeComboList();
   list.innerHTML = shown.length
     ? shown
         .map(
@@ -2048,6 +2049,27 @@ function renderCombo() {
     document.getElementById(id)?.scrollIntoView?.({ block: "nearest" });
   } else input.removeAttribute("aria-activedescendant");
 }
+
+/** The list floats against the viewport, so the dialog body's scroll box can't clip it: below the input,
+ * or above it when there is more room there. */
+function placeComboList() {
+  const input = $("contributePlan");
+  const list = $("contributePlanList");
+  const r = input.getBoundingClientRect?.();
+  if (!r || !r.width) return;
+  const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+  const below = vh - r.bottom - 8;
+  const above = r.top - 8;
+  const up = below < 160 && above > below;
+  list.style.position = "fixed";
+  list.style.left = `${r.left}px`;
+  list.style.width = `${r.width}px`;
+  list.style.maxHeight = `${Math.max(120, Math.min(260, up ? above : below))}px`;
+  list.style.top = up ? "" : `${r.bottom + 2}px`;
+  list.style.bottom = up ? `${vh - r.top + 2}px` : "";
+}
+window.addEventListener?.("resize", () => combo.open && placeComboList());
+document.addEventListener?.("scroll", () => combo.open && placeComboList(), true);
 
 function openCombo() {
   if ($("contributePlan").disabled) return;
@@ -2121,9 +2143,9 @@ function renderContribute() {
   contrib.slug = p.slug;
   if (!p.full) contrib.size = "standard";
   const m = contributeModel(p);
-  // First option: the plan's default model (Most needed's pick, prompt step 2), chosen unless a model is picked.
+  // First option: the plan's most needed model the kit can measure, chosen unless a model is picked.
   const picked = p.models.some((x) => x.id === contrib.model) ? contrib.model : "";
-  sel.innerHTML = `<option value="">${p.mostNeeded ? "Most needed" : "Kit default"}</option>` + p.models.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  sel.innerHTML = `<option value="">Most needed</option>` + p.models.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
   sel.disabled = false;
   sel.value = picked;
   $("contributeFormatPrompt").checked = contrib.format === "prompt";

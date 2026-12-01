@@ -4187,9 +4187,9 @@ test("Contribute: opens from the header button, the Methodology link, ?contribut
   for (const p of [CONTRIB.plans.at(-1), contribPlan("ChatGPT Plus")]) {
     const one = contribApp(`?contribute=${p.slug}`);
     assert.equal(one.$("contributePlan").value, p.plan, `?contribute=${p.slug} does not preselect it`);
-    // The separate default entry ("Most needed", or "Kit default") is selected; the text uses the plan's default model.
+    // The separate default entry "Most needed" is selected; the text uses the plan's most needed model.
     assert.equal(one.$("contributeModel").value, "", `${p.slug}: the default entry is not selected`);
-    assert.match(one.$("contributeModel").innerHTML, p.mostNeeded ? /^<option value="">Most needed<\/option>/ : /^<option value="">Kit default<\/option>/, `${p.slug}: default entry label`);
+    assert.match(one.$("contributeModel").innerHTML, /^<option value="">Most needed<\/option>/, `${p.slug}: default entry label`);
     const def = p.models.find((x) => x.id === p.model);
     assert.ok(one.$("contributeText").value.includes(`Model: ${def.name} `), `${p.slug}: text does not use the default model`);
     assert.ok(!/[?&]model=/.test(one.location.search), `${p.slug}: the default entry pins a model in the link`);
@@ -4321,10 +4321,11 @@ test("Contribute: models per plan come from the kit's own list or the site, defa
       assert.ok(m.name && !/--/.test(m.name), `${p.plan}: ${m.id} has no display name`);
     }
     if (key.kit === "codex") for (const m of p.models) assert.ok(entries.some((e) => e.baseModelId === siteBase(m.id) && e.aaPricing), `${p.plan}: ${m.id} has no site price`);
-    // default: the model Most needed names when the kit lists it, else the kit's default; never a separate-limit model
+    // default ("Most needed"): the first model in Most needed's own order the kit lists, else the kit's default;
+    // never a separate-limit model
     const r = byPlan.get(p.plan);
     const listed = r && !r.priced && (r.score > 0 || r.fails.length);
-    const named = listed && r.firstBase ? p.models.find((m) => siteBase(m.id) === r.firstBase) : null;
+    const named = listed ? (r.firstOrder || []).map((b) => p.models.find((m) => siteBase(m.id) === b && !m.ownLimit)).find(Boolean) || null : null;
     const kitDefault = key.kit === "api-plan" ? [...md.matchAll(/^\| `(\w+)` \| [^|]+ \| [^|]+ \| `([^`]+)` \|/gm)].find((m) => m[1] === key.id)[2] : /`([^`]+)` \|\s*$/.exec(row)[1];
     assert.equal(p.model, named ? named.id : kitDefault, `${p.plan}: default model`);
     if (named) assert.equal(p.models[0].id, named.id, `${p.plan}: the Most needed model is not listed first`);

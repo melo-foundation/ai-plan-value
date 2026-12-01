@@ -374,7 +374,7 @@ const baseName = (display) => String(display || "").replace(/\s*\((none|non-reas
  * The plan's model list: [{ id, name }] in the dialog's order, and the default id.
  * ids: the kit's `--model` values; name: the site's display name of the model (else the id).
  */
-function modelsFor(plan, kitModels, first, dataset, chains) {
+function modelsFor(plan, kitModels, first, dataset, chains, order = []) {
   const all = dataset.entries || [];
   const nameOf = new Map();
   for (const e of all) if (e.baseModelId && !nameOf.has(e.baseModelId)) nameOf.set(e.baseModelId, baseName(e.modelDisplay));
@@ -391,11 +391,17 @@ function modelsFor(plan, kitModels, first, dataset, chains) {
   const firstOf = list.find((m) => m.base === first && !own.has(m.base));
   const rank = (m) => (m === firstOf ? 0 : sigma.has(m.base) ? 1 : 2);
   list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? sigma.get(b.base) - sigma.get(a.base) : 0) || a.i - b.i);
-  const def = firstOf ? firstOf.id : kitModels.def;
+  // Most needed: the first model in Most needed's own order (its "measure first" rule) that the kit lists,
+  // else the kit's default.
+  const nextNeeded = (order || []).map((b) => list.find((m) => m.base === b && !own.has(m.base))).find(Boolean);
+  const def = firstOf ? firstOf.id : nextNeeded ? nextNeeded.id : kitModels.def;
+  // the model "Most needed" resolves to leads the list
+  const at = list.findIndex((m) => m.id === def);
+  if (at > 0) list.unshift(...list.splice(at, 1));
   return {
     models: list.map((m) => ({ id: m.id, name: nameOf.get(m.base) || m.id, ...(own.has(m.base) ? { ownLimit: true } : {}) })),
     model: def,
-    ...(firstOf ? { mostNeeded: firstOf.id } : {}),
+    mostNeeded: def,
   };
 }
 
@@ -420,7 +426,7 @@ export function buildContribute(dataset) {
     if (!k) throw new Error(`no wizard data for kit ${key.kit}`);
     // the model Most needed names: only for plans its table lists (renderNeeded)
     const listed = !r.priced && (r.score > 0 || r.fails.length);
-    const m = modelsFor(r.plan, k.models, listed ? r.firstBase : null, dataset, chains);
+    const m = modelsFor(r.plan, k.models, listed ? r.firstBase : null, dataset, chains, listed ? r.firstOrder : []);
     const pre = [...(k.before || []), download, ...k.setup];
     plans.push({
       plan: r.plan,

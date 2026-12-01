@@ -2380,8 +2380,9 @@ html.ultrablackout[data-theme="dark"] input[type="checkbox"]:checked {
 }
 
 .combo-list {
+  /* app.js sets position: fixed and the box from the input, so the dialog's scroll box can't clip it */
   position: absolute;
-  z-index: 5;
+  z-index: 50;
   left: 0;
   right: 0;
   top: 100%;

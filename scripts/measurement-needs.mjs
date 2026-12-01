@@ -412,6 +412,8 @@ export function rankPlans(dataset, status = loadStatus()) {
     const fb = [...planFails.keys()].filter((b) => !own.has(b)).sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1))[0];
     if (fb) first = cells.find((c) => c.base === fb) || { base: fb, name: planFails.get(fb) };
     first = first || eligible.find(weak) || eligible[0] || null;
+    // the same rule as an ordered list, for kits that can't measure the first one (the Contribute dialog)
+    const firstOrder = [...new Set([...(fb ? [fb] : []), ...eligible.filter(weak).map((c) => c.base), ...eligible.map((c) => c.base)])];
     // the cell the reasons describe: the model to measure first, else what it would have been
     const about = first || cells.find(weak) || cells[0];
 
@@ -454,6 +456,7 @@ export function rankPlans(dataset, status = loadStatus()) {
       score,
       first: first ? first.name : null,
       firstBase: first ? first.base : null,
+      firstOrder,
       reasons,
       fails: [...planFails.values()].sort(),
       neverMeasured,
