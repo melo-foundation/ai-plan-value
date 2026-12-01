@@ -409,6 +409,8 @@ Vendor-stated plan rules: no σ step, nothing for a kit to test.
 |---|---|---|---|---|
 | Fable cap share (`FABLE_CAP_SHARE`) | Claude Max, Claude Ultra × Claude Fable 5.1 | 10 | Fable 5.1 uses at most 50% of the weekly limit; Fei2411's Fable-only reading × 2 = whole-week reading | [support.claude.com 15424964](https://support.claude.com/en/articles/15424964) |
 
+Models with a limit of their own (`separateLimit` in `scripts/measurement-needs.mjs`: a `capShare`, an M5 step, a non-Gemini model on a Google AI plan) are never Most needed's model to measure first or the Contribute dialog's default; a plan with no other model falls back to the kit's default model.
+
 ## Calibration
 
 Ledger: `data/reliability/history.jsonl`, one JSON object per line.

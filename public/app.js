@@ -94,9 +94,11 @@ const state = {
   sortDir: "asc",
 };
 
-// Contribute dialog choices. slug: the plan (null: the first, most needed); run: ai | terminal;
-// on: this | other (the AI tool's own plan); size: standard | full; billing: tick box.
-const contrib = { slug: null, run: "ai", on: "this", size: "standard", billing: false };
+// Contribute dialog choices. slug: the plan (null: the first, most needed); model: the --model id
+// (null: the plan's default); format: prompt | steps; size: standard | full; billing: tick box;
+// step: 0 the choices, 1..n a step of "Steps to follow". Which subscription the AI tool runs on is not asked
+// here: the canonical prompt's step 3 asks it and branches on the answer.
+const contrib = { slug: null, model: null, format: "prompt", size: "standard", billing: false, step: 0 };
 
 // Cost metric is independent of the Min benchmark: any score filter pairs with any cost basis.
 const COST_MODES = {
@@ -1442,7 +1444,12 @@ function syncUrlFromState() {
       params.set("sort", `${state.sortKey}:${state.sortDir}`);
     }
 
-    if ($("contributeDialog")?.open) params.set("contribute", contrib.slug || "");
+    if ($("contributeDialog")?.open) {
+      params.set("contribute", contrib.slug || "");
+      if (contrib.model) params.set("model", contrib.model);
+      if (contrib.format === "steps") params.set("format", "steps");
+      if (contrib.format === "steps" && contrib.step > 0) params.set("step", String(contrib.step));
+    }
     const qs = params.toString().replace(/(^|&)((?:ultra)?blackout|contribute)=(?=&|$)/g, "$1$2");
     const nextSearch = qs ? `?${qs}` : "";
     if (window.location.search !== nextSearch) {
@@ -1935,63 +1942,190 @@ dialog.addEventListener("click", (e) => {
   if (e.target === dialog) dialog.close();
 });
 
-// ---- Contribute a measurement: the text a contributor pastes, from combined.json `contribute` (scripts/contribute.mjs) ----
+// ---- Contribute a measurement: the prompt or the steps for a plan, from combined.json `contribute` (scripts/contribute.mjs) ----
 const contributeDialog = $("contributeDialog");
 const contributePlans = () => state.dataset?.contribute?.plans || [];
 const contributePlan = () => {
   const plans = contributePlans();
   return plans.find((p) => p.slug === contrib.slug) || plans[0] || null;
 };
+/** The picked model of plan p: contrib.model when the kit lists it, else the plan's default (prompt step 2). */
+const contributeModel = (p = contributePlan(), o = contrib) => (p ? p.models.find((m) => m.id === o.model) || p.models.find((m) => m.id === p.model) || p.models[0] : null);
+const contributeSize = (p, o = contrib) => (o.size === "full" && p.full && p.steps.full ? "full" : "standard");
+const fillModel = (line, m) => line.replaceAll("{model}", m.id);
 
-/** { text, ends, size } for plan p and choices o: the canonical prompt with the plan made explicit, or the kit's commands. */
+/** Worst-case end text. Prompt: the kit's `start` time (an AI tool on the plan launches start), else the hand-started run's. Steps: the hand-started run's. */
+function contributeEnds(p, o = contrib) {
+  const size = contributeSize(p, o);
+  const m = contributeModel(p, o);
+  const e = p.ends.byModel?.[m.id] || p.ends;
+  const mins = o.format === "steps" ? e.run[size] : (e.start?.[size] ?? e.run[size]);
+  return mins == null ? "End time unknown" : `Ends within ~${Math.ceil(mins / 60)} h`;
+}
+
+/**
+ * The steps of plan p for choices o: [{ title, commands, value?, send? }]. The kit's steps for the
+ * size with the model filled in, the billing check when ticked, then "Send the result" when the
+ * kit has an issue form.
+ */
+function contributeSteps(p = contributePlan(), o = contrib) {
+  if (!p) return [];
+  const m = contributeModel(p, o);
+  const out = p.steps[contributeSize(p, o)].map((s) => ({
+    title: s.title,
+    commands: s.commands.map((c) => fillModel(c, m)),
+    value: s.ends ? contributeEnds(p, { ...o, format: "steps" }) : s.value ? `Expected: ${s.value}` : null,
+  }));
+  if (o.billing && p.billing) out.push({ title: "Billing check", commands: [p.billing.command], value: null });
+  if (p.send) out.push({ title: "Send the result", commands: [], value: null, send: p.send });
+  return out;
+}
+
+/** { text, ends, size } of the prompt for plan p: the plan, model, tool and kit line above the canonical block. */
 function contributeOutput(p = contributePlan(), o = contrib) {
   if (!p) return { text: "", ends: "", size: "standard" };
-  const size = o.size === "full" && p.full && p.terminal.full ? "full" : "standard";
-  const billing = o.billing && p.billing;
-  let text;
-  if (o.run === "terminal") {
-    const lines = [...p.terminal[size]];
-    if (billing) {
-      const send = lines.findIndex((l) => l.startsWith("# "));
-      lines.splice(send < 0 ? lines.length : send, 0, p.billing.command);
-    }
-    text = `${lines.join("\n")}\n`;
-  } else {
-    const head = [
-      `Plan: ${p.plan}. Tool: ${p.tool}. Model: default. Kit: ${p.kit}.`,
-      o.on === "this" ? `You run on: ${p.plan}, the plan being measured.` : "You run on: another subscription.",
-    ];
-    if (billing) head.push(`Billing check: yes, run it (${p.billing.keys}, about $1 of API credit).`);
-    text = `${head.join("\n")}\n\n${state.dataset.contribute.prompts[size]}`;
+  const size = contributeSize(p, o);
+  const m = contributeModel(p, o);
+  const head = [`Plan: ${p.plan}. Model: ${m.name} (--model ${m.id}). Tool: ${p.tool}. Kit: ${p.kit}.`];
+  if (o.billing && p.billing) head.push(`Billing check: yes, run it (${p.billing.keys}, about $1 of API credit).`);
+  return { text: `${head.join("\n")}\n\n${state.dataset.contribute.prompts[size]}`, ends: contributeEnds(p, { ...o, format: "prompt" }), size };
+}
+
+// ---- Plan picker: a combobox (text input + listbox) that filters the plans as you type ----
+/** Lowercase words of a plan name or query, punctuation dropped: "Cursor Pro+" → "cursor pro". */
+const comboWords = (s) =>
+  String(s)
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+/** Plans whose name holds every query word, in Most needed order; spaces optional ("pro20" finds "Pro 20x"). */
+function contributeMatches(query, plans = contributePlans()) {
+  const words = comboWords(query).split(" ").filter(Boolean);
+  if (!words.length) return plans;
+  return plans.filter((p) => {
+    const spaced = comboWords(p.plan);
+    const compact = spaced.replace(/ /g, "");
+    return words.every((w) => spaced.includes(w) || compact.includes(w));
+  });
+}
+// open: listbox shown; query: the typed text (null: not filtering, every plan); active: highlighted index
+const combo = { open: false, query: null, active: 0 };
+const comboList = () => contributeMatches(combo.query ?? "");
+
+function renderCombo() {
+  const input = $("contributePlan");
+  const list = $("contributePlanList");
+  const p = contributePlan();
+  if (!p) {
+    combo.open = false;
+    input.value = state.dataset ? "No kits yet" : "Loading…";
+    input.disabled = true;
+    list.hidden = true;
+    list.innerHTML = "";
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    return;
   }
-  // The AI tool on the measured plan launches `start`, which stops each run at its time cap.
-  const mins = o.run === "ai" && o.on === "this" ? (p.ends.start?.[size] ?? p.ends.run[size]) : p.ends.run[size];
-  return { text, ends: mins == null ? "End time unknown" : `Ends within ~${Math.ceil(mins / 60)} h`, size };
+  input.disabled = false;
+  if (combo.query == null && input.value !== p.plan) input.value = p.plan;
+  const shown = comboList();
+  combo.active = Math.max(0, Math.min(combo.active, shown.length - 1));
+  list.hidden = !combo.open;
+  input.setAttribute("aria-expanded", String(combo.open));
+  list.innerHTML = shown.length
+    ? shown
+        .map(
+          (x, i) =>
+            `<li id="contributeOpt-${esc(x.slug)}" role="option" class="combo-opt${i === combo.active ? " is-active" : ""}" data-slug="${esc(x.slug)}" aria-selected="${x.slug === p.slug}">${esc(x.plan)}</li>`
+        )
+        .join("")
+    : `<li class="combo-empty" role="option" aria-disabled="true" aria-selected="false">No match</li>`;
+  if (combo.open && shown.length) {
+    const id = `contributeOpt-${shown[combo.active].slug}`;
+    input.setAttribute("aria-activedescendant", id);
+    document.getElementById(id)?.scrollIntoView?.({ block: "nearest" });
+  } else input.removeAttribute("aria-activedescendant");
+}
+
+function openCombo() {
+  if ($("contributePlan").disabled) return;
+  combo.open = true;
+  if (combo.query == null) combo.active = Math.max(0, comboList().findIndex((x) => x.slug === contrib.slug));
+  renderCombo();
+}
+
+/** Close the listbox; the input shows the selected plan again. */
+function closeCombo() {
+  combo.open = false;
+  combo.query = null;
+  renderCombo();
+}
+
+/** Pick a plan from the listbox; the model goes back to the plan's default. */
+function pickContributePlan(slug) {
+  if (!contributePlans().some((p) => p.slug === slug)) return;
+  if (slug !== contrib.slug) contrib.model = null;
+  contrib.slug = slug;
+  contrib.step = 0;
+  combo.open = false;
+  combo.query = null;
+  $("contributeCopied").textContent = "";
+  renderContribute();
+  syncUrlFromState();
+}
+
+function renderContributeStep(p) {
+  const steps = contributeSteps(p);
+  const n = steps.length;
+  contrib.step = Math.max(1, Math.min(contrib.step, n));
+  const s = steps[contrib.step - 1];
+  $("contributeStepTitle").textContent = `Step ${contrib.step} of ${n} · ${s.title}`;
+  $("contributeStepCmds").innerHTML = s.commands
+    .map(
+      (c, i) =>
+        `<div class="contribute-cmd"><code class="contribute-cmd-text">${esc(c)}</code><button class="btn btn-sm" type="button" data-copy="${i}"${s.commands.length > 1 ? ` aria-label="Copy command ${i + 1}"` : ""}>Copy</button></div>`
+    )
+    .join("");
+  $("contributeStepCmds").hidden = !s.commands.length;
+  $("contributeStepValue").textContent = s.value || "";
+  $("contributeStepValue").hidden = !s.value;
+  const send = $("contributeSendLink");
+  send.hidden = !s.send;
+  if (s.send) send.setAttribute("href", s.send);
+  $("contributeNextBtn").textContent = contrib.step === n ? "Done" : "Next";
+  $("contributeStepCopied").textContent = "";
 }
 
 function renderContribute() {
-  const sel = $("contributePlan");
-  const plans = contributePlans();
   const p = contributePlan();
+  renderCombo();
+  const steps = Boolean(p) && contrib.format === "steps" && contrib.step > 0;
+  const shown = !$("contributeStepScreen").hidden;
+  $("contributeChoices").hidden = steps;
+  $("contributeStepScreen").hidden = !steps;
+  // a step screen that appears (e.g. ?step=N once the data arrives) takes the focus
+  if (steps && !shown && contributeDialog.open) setTimeout(() => $("contributeStepTitle").focus?.(), 0);
+  const sel = $("contributeModel");
   if (!p) {
-    sel.innerHTML = `<option value="">${state.dataset ? "No kits yet" : "Loading…"}</option>`;
+    sel.innerHTML = "";
     sel.disabled = true;
     $("contributeText").value = "";
     $("contributeEnds").textContent = "";
     $("contributeCopyBtn").disabled = true;
+    $("contributeStartBtn").disabled = true;
     $("contributeBillingRow").hidden = true;
     return;
   }
-  sel.innerHTML = plans.map((x) => `<option value="${esc(x.slug)}">${esc(x.plan)}</option>`).join("");
-  sel.disabled = false;
   contrib.slug = p.slug;
-  sel.value = p.slug;
   if (!p.full) contrib.size = "standard";
-  $("contributeRunAi").checked = contrib.run === "ai";
-  $("contributeRunTerminal").checked = contrib.run === "terminal";
-  $("contributeOnRow").hidden = contrib.run !== "ai";
-  $("contributeOnThis").checked = contrib.on === "this";
-  $("contributeOnOther").checked = contrib.on === "other";
+  const m = contributeModel(p);
+  sel.innerHTML = p.models.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  sel.disabled = false;
+  sel.value = m.id;
+  $("contributeFormatPrompt").checked = contrib.format === "prompt";
+  $("contributeFormatSteps").checked = contrib.format === "steps";
   $("contributeSizeStandard").checked = contrib.size === "standard";
   $("contributeSizeFull").checked = contrib.size === "full";
   $("contributeSizeFull").disabled = !p.full;
@@ -1999,17 +2133,34 @@ function renderContribute() {
   $("contributeBillingRow").hidden = !p.billing;
   $("contributeBilling").checked = Boolean(contrib.billing && p.billing);
   $("contributeKeys").textContent = p.billing ? p.billing.keys : "";
-  const out = contributeOutput(p);
-  $("contributeText").value = out.text;
-  $("contributeEnds").textContent = out.ends;
+  const prompt = contrib.format === "prompt";
+  $("contributeText").hidden = !prompt;
+  $("contributeText").value = prompt ? contributeOutput(p).text : "";
+  $("contributeEnds").textContent = contributeEnds(p);
+  $("contributeCopyBtn").hidden = !prompt;
   $("contributeCopyBtn").disabled = false;
+  $("contributeStartBtn").hidden = prompt;
+  $("contributeStartBtn").disabled = false;
+  if (steps) renderContributeStep(p);
 }
 
-function openContribute(slug = null) {
+/** Go to step n (0: the choices); focus moves to the step's title, which announces "Step n of m". */
+function goContributeStep(n) {
+  contrib.step = n;
+  renderContribute();
+  syncUrlFromState();
+  if (n > 0) $("contributeStepTitle").focus?.();
+}
+
+function openContribute(slug = null, opts = {}) {
   if (slug) contrib.slug = slug;
+  if (opts.model) contrib.model = opts.model;
+  if (opts.format === "steps" || opts.format === "prompt") contrib.format = opts.format;
+  contrib.step = contrib.format === "steps" && opts.step > 0 ? Math.floor(opts.step) : 0;
   $("contributeCopied").textContent = "";
   renderContribute();
   if (!contributeDialog.open) contributeDialog.showModal();
+  if (contrib.step > 0 && !$("contributeStepScreen").hidden) $("contributeStepTitle").focus?.();
   syncUrlFromState();
 }
 
@@ -2018,69 +2169,154 @@ $("contributeLink")?.addEventListener("click", (e) => {
   if (dialog.open) dialog.close();
   openContribute();
 });
-$("closeContributeBtn").addEventListener("click", () => contributeDialog.close());
+$("contributeBtn").addEventListener("click", () => openContribute());
+/** After the dialog closes (Close, Done, the backdrop, Esc): back to the choices, the URL without it. */
+function contributeClosed() {
+  combo.open = false;
+  combo.query = null;
+  contrib.step = 0;
+  syncUrlFromState();
+}
+function closeContribute() {
+  contributeDialog.close();
+  contributeClosed();
+}
+$("closeContributeBtn").addEventListener("click", closeContribute);
 contributeDialog.addEventListener("click", (e) => {
-  if (e.target === contributeDialog) contributeDialog.close();
+  if (e.target === contributeDialog) closeContribute();
 });
-contributeDialog.addEventListener("close", () => syncUrlFromState());
-$("contributePlan").addEventListener("change", (e) => {
-  contrib.slug = e.target.value || null;
+contributeDialog.addEventListener("close", contributeClosed);
+
+// Plan combobox: type to filter, arrows move, Enter picks, Esc closes the list (a second Esc closes the dialog)
+const planInput = $("contributePlan");
+planInput.addEventListener("focus", () => {
+  planInput.select?.();
+  openCombo();
+});
+planInput.addEventListener("click", () => {
+  if (!combo.open) openCombo();
+});
+planInput.addEventListener("input", (e) => {
+  combo.query = e.target.value;
+  combo.open = true;
+  combo.active = 0;
+  renderCombo();
+});
+planInput.addEventListener("keydown", (e) => {
+  const shown = comboList();
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!combo.open) return openCombo();
+    if (!shown.length) return;
+    combo.active = (combo.active + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+    renderCombo();
+  } else if (e.key === "Home" || e.key === "End") {
+    if (!combo.open || !shown.length) return;
+    e.preventDefault();
+    combo.active = e.key === "Home" ? 0 : shown.length - 1;
+    renderCombo();
+  } else if (e.key === "Enter") {
+    if (!combo.open) return;
+    e.preventDefault();
+    if (shown[combo.active]) pickContributePlan(shown[combo.active].slug);
+  } else if (e.key === "Escape") {
+    if (!combo.open && combo.query == null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeCombo();
+  } else if (e.key === "Tab") {
+    if (combo.open) closeCombo();
+  }
+});
+planInput.addEventListener("blur", () => {
+  if (combo.open || combo.query != null) closeCombo();
+});
+const planList = $("contributePlanList");
+// mousedown keeps the focus in the input, so blur does not close the list before the click lands
+planList.addEventListener("mousedown", (e) => e.preventDefault());
+planList.addEventListener("click", (e) => {
+  const li = e.target.closest?.("[data-slug]");
+  if (li?.dataset?.slug) pickContributePlan(li.dataset.slug);
+});
+
+$("contributeModel").addEventListener("change", (e) => {
+  contrib.model = e.target.value || null;
+  contrib.step = 0;
   $("contributeCopied").textContent = "";
   renderContribute();
   syncUrlFromState();
 });
 for (const [id, key] of [
-  ["contributeRunAi", "run"],
-  ["contributeRunTerminal", "run"],
-  ["contributeOnThis", "on"],
-  ["contributeOnOther", "on"],
+  ["contributeFormatPrompt", "format"],
+  ["contributeFormatSteps", "format"],
   ["contributeSizeStandard", "size"],
   ["contributeSizeFull", "size"],
 ]) {
   $(id).addEventListener("change", (e) => {
     if (!e.target.checked) return;
     contrib[key] = e.target.value;
+    contrib.step = 0;
     $("contributeCopied").textContent = "";
     renderContribute();
+    syncUrlFromState();
   });
 }
 $("contributeBilling").addEventListener("change", (e) => {
   contrib.billing = e.target.checked;
+  contrib.step = 0;
   $("contributeCopied").textContent = "";
   renderContribute();
 });
+$("contributeStartBtn").addEventListener("click", () => goContributeStep(1));
+$("contributeBackBtn").addEventListener("click", () => goContributeStep(contrib.step - 1));
+$("contributeNextBtn").addEventListener("click", () => {
+  if (contrib.step >= contributeSteps().length) closeContribute();
+  else goContributeStep(contrib.step + 1);
+});
 
-let contributeCopiedTimer = 0;
-function showCopied(text) {
-  const el = $("contributeCopied");
+const copiedTimers = {};
+function showCopied(id, text) {
+  const el = $(id);
   el.textContent = text;
-  clearTimeout(contributeCopiedTimer);
-  contributeCopiedTimer = setTimeout(() => {
+  clearTimeout(copiedTimers[id]);
+  copiedTimers[id] = setTimeout(() => {
     el.textContent = "";
   }, 2000);
 }
-$("contributeCopyBtn").addEventListener("click", async () => {
-  const ta = $("contributeText");
-  const text = ta.value;
+/** Copy text: the clipboard API, else select `el`'s text and try the legacy copy. */
+async function copyText(text, el, statusId) {
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    showCopied("Copied");
+    showCopied(statusId, "Copied");
     return;
   } catch {
     // no clipboard API (plain http, older browsers): select the text and try the legacy copy
   }
-  ta.focus();
-  ta.select?.();
+  if (el?.select) {
+    el.focus();
+    el.select();
+  } else if (el && window.getSelection) {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(r);
+  }
   let ok = false;
   try {
     ok = document.execCommand?.("copy") === true;
   } catch {
     ok = false;
   }
-  showCopied(ok ? "Copied" : "Copy failed: press Ctrl+C");
+  showCopied(statusId, ok ? "Copied" : "Copy failed: press Ctrl+C");
+}
+$("contributeCopyBtn").addEventListener("click", () => copyText($("contributeText").value, $("contributeText"), "contributeCopied"));
+$("contributeStepCmds").addEventListener("click", (e) => {
+  const btn = e.target.closest?.("[data-copy]");
+  if (!btn) return;
+  const cmd = contributeSteps()[contrib.step - 1]?.commands[Number(btn.dataset.copy)];
+  copyText(cmd, btn.parentElement?.querySelector("code"), "contributeStepCopied");
 });
-
 
 $("refreshBtn").addEventListener("click", async () => {
   const btn = $("refreshBtn");
@@ -2129,7 +2365,9 @@ loadStarCount();
 // ?contribute opens the Contribute dialog; ?contribute=<plan slug> preselects the plan.
 {
   const params = new URLSearchParams(location.search);
-  if (params.has("contribute")) openContribute(params.get("contribute") || null);
+  if (params.has("contribute")) {
+    openContribute(params.get("contribute") || null, { model: params.get("model"), format: params.get("format"), step: Number(params.get("step")) || 0 });
+  }
 }
 
 // Easter egg: Shift pressed 5 times in a row shows a fake "Modernizing your UI with AI…" progress card, then

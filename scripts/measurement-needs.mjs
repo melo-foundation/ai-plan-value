@@ -163,6 +163,26 @@ export const planSlug = (plan) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+/** Measure first cell of a plan whose every model has a limit of its own. */
+export const KIT_DEFAULT_TEXT = "Kit's default model";
+
+/**
+ * Why a model on a plan has a limit of its own, or null. Such a model draws a dedicated cap, not the
+ * plan's main allowance the kits measure, so it is never the model to measure first (nor the
+ * Contribute dialog's default); it still counts in the plan's scores. Detected from the dataset:
+ * - capShare: a vendor-stated share of the limit (Claude Fable on Claude plans, FABLE_CAP_SHARE in
+ *   scripts/refresh-data.mjs, support.claude.com article 15424964);
+ * - an M5 chain step: a model with its own weight or cap, valued by another model's multiple;
+ * - Google AI plans, a non-Gemini model: Antigravity meters the Gemini Models pool; Claude and GPT
+ *   models draw the separate "Claude and GPT models" pool (kits/harness/antigravity.md, Meter).
+ */
+export function separateLimit(e, chain = null) {
+  if (e.capShare != null) return "vendor-stated cap share";
+  if ((chain?.steps || []).some((s) => s.k === "M5")) return "own cap (M5 step)";
+  if (/^Google AI\b/.test(e.plan || "") && !/^gemini-/.test(e.baseModelId || "")) return "Claude and GPT models pool";
+  return null;
+}
+
 /** Peak / mixed / Day variants share one plan; off-peak rows are already dropped. */
 export const planGroup = (plan) => plan.replace(/\s*\((peak|mixed|Day)\)$/, "");
 
@@ -306,6 +326,15 @@ export function rankPlans(dataset, status = loadStatus()) {
     fails.get(plan).set(base, name);
   }
 
+  // Models with a limit of their own on a plan (plan group → base ids): never the model to measure first.
+  const ownLimit = new Map();
+  for (const e of all) {
+    if (!isDefaultVisible(e) || !separateLimit(e, chains[e.rel?.chain])) continue;
+    const p = planGroup(e.plan);
+    if (!ownLimit.has(p)) ownLimit.set(p, new Set());
+    ownLimit.get(p).add(e.baseModelId || e.modelId);
+  }
+
   // Cells.
   const plans = new Map();
   for (const e of all) {
@@ -374,14 +403,17 @@ export function rankPlans(dataset, status = loadStatus()) {
         (neverMeasured ? NEVER_MEASURED : 0)
     );
 
-    // Model to measure first: a disagreement cell, else the heaviest weak cell, else the heaviest cell.
+    // Model to measure first: a disagreement cell, else the heaviest weak cell, else the heaviest cell,
+    // leaving out models with a limit of their own (separateLimit). None left: null, the kit's default model.
     const weak = (c) => !c.priced && (c.low || c.borrowed || c.old || !c.direct);
+    const own = ownLimit.get(P.plan) || new Set();
+    const eligible = cells.filter((c) => !own.has(c.base));
     let first = null;
-    if (planFails.size) {
-      const fb = [...planFails.keys()].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1))[0];
-      first = cells.find((c) => c.base === fb) || { name: planFails.get(fb) };
-    }
-    first = first || cells.find(weak) || cells[0];
+    const fb = [...planFails.keys()].filter((b) => !own.has(b)).sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1))[0];
+    if (fb) first = cells.find((c) => c.base === fb) || { base: fb, name: planFails.get(fb) };
+    first = first || eligible.find(weak) || eligible[0] || null;
+    // the cell the reasons describe: the model to measure first, else what it would have been
+    const about = first || cells.find(weak) || cells[0];
 
     const reasons = [];
     const n = cells.length;
@@ -405,12 +437,12 @@ export function rankPlans(dataset, status = loadStatus()) {
     } else if (noMeasurement && official) reasons.push("no measurement, official quota table only");
     else if (noMeasurement && !bor.length) reasons.push("no measurement");
     if (bor.length && !neverMeasured) {
-      const c = first.borrowed ? first : bor[0];
+      const c = about.borrowed ? about : bor[0];
       const from = `${borrowedFrom(c.chain, entityName, P.plan)}${basis(c) ? ` (${basis(c)})` : ""}`;
       reasons.push(bor.length === n ? `borrowed from ${from}` : `${bor.length} of ${n} models borrowed; ${c.name} from ${from}`);
     }
-    if (!neverMeasured && first.chain && !first.borrowed && first.measured && (first.low || first.old || n === 1)) {
-      reasons.push(n === 1 ? basis(first) : `${first.name}: ${basis(first)}`);
+    if (!neverMeasured && about.chain && !about.borrowed && about.measured && (about.low || about.old || n === 1)) {
+      reasons.push(n === 1 ? basis(about) : `${about.name}: ${basis(about)}`);
     }
     count("low", "low confidence");
     count("old", "older than 60 days");
@@ -420,7 +452,8 @@ export function rankPlans(dataset, status = loadStatus()) {
       harness: P.harness,
       priced: false,
       score,
-      first: first.name,
+      first: first ? first.name : null,
+      firstBase: first ? first.base : null,
       reasons,
       fails: [...planFails.values()].sort(),
       neverMeasured,
@@ -430,6 +463,15 @@ export function rankPlans(dataset, status = loadStatus()) {
 
   out.sort((a, b) => b.score - a.score || (a.plan < b.plan ? -1 : a.plan > b.plan ? 1 : 0));
   return { refT, plans: out };
+}
+
+/**
+ * The Contribute dialog's link for a plan: `?contribute=<slug>`, plus `&model=<id>` (the dialog's
+ * default model) when dataset.contribute has the plan.
+ */
+export function contributeLink(dataset, plan) {
+  const model = (dataset.contribute?.plans || []).find((p) => p.plan === plan)?.model;
+  return `${CONTRIBUTE_URL}${planSlug(plan)}${model ? `&model=${encodeURIComponent(model)}` : ""}`;
 }
 
 export function renderNeeded(dataset) {
@@ -444,9 +486,11 @@ export function renderNeeded(dataset) {
     "",
     "Pick a plan you pay for, measure the model in **Measure first** if the kit's page lists it (otherwise the kit's default model), and send the result with the [Quota measurement](https://github.com/melo-foundation/ai-plan-value/issues/new?template=quota-measurement.yml) issue form. Methods per plan: [METHODS.md](METHODS.md).",
     "",
+    "**Measure first** never names a model with a limit of its own, such as Claude Fable on Claude plans (50% of the weekly limit).",
+    "",
     "| # | Plan | Harness | What's wrong | Measure first | Kit |",
     "|---|---|---|---|---|---|",
-    ...listed.map((p, i) => `| ${i + 1} | ${mdCell(p.plan)} | ${mdCell(p.harness)} | ${mdCell(p.reasons.join("; "))} | ${mdCell(p.first)} | ${p.kit}${statusKeyFor(p.plan) ? ` · [Contribute](${CONTRIBUTE_URL}${planSlug(p.plan)})` : ""} |`),
+    ...listed.map((p, i) => `| ${i + 1} | ${mdCell(p.plan)} | ${mdCell(p.harness)} | ${mdCell(p.reasons.join("; "))} | ${mdCell(p.first ?? KIT_DEFAULT_TEXT)} | ${p.kit}${statusKeyFor(p.plan) ? ` · [Contribute](${contributeLink(dataset, p.plan)})` : ""} |`),
     "",
   ];
   if (priced.length) lines.push(`Known from the price, no measurement needed: ${priced.map(mdCell).join(", ")}.`, "");
@@ -462,6 +506,8 @@ export function writeNeeded(dataset, file = NEEDED_PATH) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dataset = JSON.parse(fs.readFileSync(DATA_PATH, "utf8"));
+  // a combined.json from before the Contribute section: build it for the links' model
+  if (!dataset.contribute) dataset.contribute = (await import("./contribute.mjs")).buildContribute(dataset);
   if (process.argv.includes("--stdout")) process.stdout.write(renderNeeded(dataset));
   else {
     writeNeeded(dataset);

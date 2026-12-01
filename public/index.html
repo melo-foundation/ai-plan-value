@@ -55,6 +55,10 @@
             <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.3 6.2a1.8 1.8 0 1 1 2.7 1.5c-.6.4-1 .8-1 1.5v.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.8" r=".9" fill="currentColor"/></svg>
             <span>Methodology</span>
           </button>
+          <button id="contributeBtn" class="btn" type="button">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.8v6.4M4.8 8h6.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>Contribute</span>
+          </button>
           <button id="refreshBtn" class="btn" type="button" hidden>
             <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span id="refreshLabel">Refresh</span>
@@ -484,48 +488,62 @@
         <button id="closeContributeBtn" class="btn btn-sm" type="button">Close</button>
       </div>
       <div class="dialog-body contribute-body">
-        <div class="settings-section">
-          <div class="settings-head-row">
-            <label class="settings-heading" for="contributePlan">Plan</label>
-            <select id="contributePlan" class="select"><option value="">Loading…</option></select>
+        <div id="contributeChoices" class="contribute-screen">
+          <div class="settings-section">
+            <div class="settings-head-row">
+              <label class="settings-heading" for="contributePlan" id="contributePlan-label">Plan</label>
+              <div class="combo">
+                <input id="contributePlan" class="search-input combo-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="contributePlanList" autocomplete="off" autocapitalize="off" spellcheck="false" value="Loading…" disabled />
+                <ul id="contributePlanList" class="combo-list" role="listbox" aria-labelledby="contributePlan-label" hidden></ul>
+              </div>
+            </div>
+            <div class="settings-head-row">
+              <label class="settings-heading" for="contributeModel">Model</label>
+              <select id="contributeModel" class="select" disabled></select>
+            </div>
+            <div class="settings-head-row">
+              <span class="settings-heading" id="contributeFormat-label">Format</span>
+              <span class="radio-pair" role="radiogroup" aria-labelledby="contributeFormat-label">
+                <label class="radio-opt"><input type="radio" id="contributeFormatPrompt" name="contributeFormat" value="prompt" checked /><span>Prompt for an AI</span></label>
+                <label class="radio-opt"><input type="radio" id="contributeFormatSteps" name="contributeFormat" value="steps" /><span>Steps to follow</span></label>
+              </span>
+            </div>
+            <div class="settings-head-row">
+              <span class="settings-heading" id="contributeSize-label">Size</span>
+              <span class="radio-pair" role="radiogroup" aria-labelledby="contributeSize-label">
+                <label class="radio-opt"><input type="radio" id="contributeSizeStandard" name="contributeSize" value="standard" checked /><span>Standard · ≤5% of a month</span></label>
+                <label class="radio-opt" id="contributeSizeFullOpt"><input type="radio" id="contributeSizeFull" name="contributeSize" value="full" /><span>Full · ≤10%</span></label>
+              </span>
+            </div>
+            <div class="settings-head-row" id="contributeBillingRow" hidden>
+              <label class="settings-heading" for="contributeBilling">Billing check</label>
+              <span class="contribute-billing">
+                <label class="settings-check"><input type="checkbox" id="contributeBilling" /><span>~$1 API credit</span></label>
+                <span id="contributeKeys" class="dialog-note"></span>
+              </span>
+            </div>
           </div>
-          <div class="settings-head-row">
-            <span class="settings-heading" id="contributeRun-label">Run from</span>
-            <span class="radio-pair" role="radiogroup" aria-labelledby="contributeRun-label">
-              <label class="radio-opt"><input type="radio" id="contributeRunAi" name="contributeRun" value="ai" checked /><span>An AI coding tool</span></label>
-              <label class="radio-opt"><input type="radio" id="contributeRunTerminal" name="contributeRun" value="terminal" /><span>My terminal</span></label>
-            </span>
-          </div>
-          <div class="settings-head-row" id="contributeOnRow">
-            <span class="settings-heading" id="contributeOn-label">AI tool on</span>
-            <span class="radio-pair" role="radiogroup" aria-labelledby="contributeOn-label">
-              <label class="radio-opt"><input type="radio" id="contributeOnThis" name="contributeOn" value="this" checked /><span>This plan</span></label>
-              <label class="radio-opt"><input type="radio" id="contributeOnOther" name="contributeOn" value="other" /><span>Another plan</span></label>
-            </span>
-          </div>
-          <div class="settings-head-row">
-            <span class="settings-heading" id="contributeSize-label">Size</span>
-            <span class="radio-pair" role="radiogroup" aria-labelledby="contributeSize-label">
-              <label class="radio-opt"><input type="radio" id="contributeSizeStandard" name="contributeSize" value="standard" checked /><span>Standard · ≤5% of a month</span></label>
-              <label class="radio-opt" id="contributeSizeFullOpt"><input type="radio" id="contributeSizeFull" name="contributeSize" value="full" /><span>Full · ≤10%</span></label>
-            </span>
-          </div>
-          <div class="settings-head-row" id="contributeBillingRow" hidden>
-            <label class="settings-heading" for="contributeBilling">Billing check</label>
-            <span class="contribute-billing">
-              <label class="settings-check"><input type="checkbox" id="contributeBilling" /><span>~$1 API credit</span></label>
-              <span id="contributeKeys" class="dialog-note"></span>
-            </span>
+          <div class="settings-section">
+            <textarea id="contributeText" class="contribute-text" readonly rows="14" spellcheck="false" aria-label="Prompt to paste"></textarea>
+            <div class="settings-head-row">
+              <span id="contributeEnds" class="contribute-ends"></span>
+              <span class="dialog-titlebar-actions">
+                <span id="contributeCopied" class="dialog-note" role="status" aria-live="polite"></span>
+                <button id="contributeCopyBtn" class="btn btn-sm" type="button">Copy</button>
+                <button id="contributeStartBtn" class="btn btn-sm" type="button" hidden>Start</button>
+              </span>
+            </div>
           </div>
         </div>
-        <div class="settings-section">
-          <textarea id="contributeText" class="contribute-text" readonly rows="14" spellcheck="false" aria-label="Text to paste"></textarea>
-          <div class="settings-head-row">
-            <span id="contributeEnds" class="contribute-ends"></span>
-            <span class="dialog-titlebar-actions">
-              <span id="contributeCopied" class="dialog-note" role="status" aria-live="polite"></span>
-              <button id="contributeCopyBtn" class="btn btn-sm" type="button">Copy</button>
-            </span>
+        <div id="contributeStepScreen" class="contribute-screen" hidden>
+          <h3 id="contributeStepTitle" class="contribute-step-title" tabindex="-1" aria-live="polite"></h3>
+          <div id="contributeStepCmds" class="contribute-cmds"></div>
+          <div id="contributeStepValue" class="contribute-ends" hidden></div>
+          <a id="contributeSendLink" class="btn contribute-send" href="https://github.com/melo-foundation/ai-plan-value/issues" target="_blank" rel="noopener noreferrer" hidden>Open issue form</a>
+          <div class="contribute-nav">
+            <button id="contributeBackBtn" class="btn btn-sm" type="button">Back</button>
+            <span id="contributeStepCopied" class="dialog-note" role="status" aria-live="polite"></span>
+            <button id="contributeNextBtn" class="btn btn-sm" type="button">Next</button>
           </div>
         </div>
       </div>

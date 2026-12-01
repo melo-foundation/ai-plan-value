@@ -2330,7 +2330,8 @@ html.ultrablackout[data-theme="dark"] input[type="checkbox"]:checked {
     box-shadow: none;
   }
   #contributeDialog .settings-head-row > .radio-pair,
-  #contributeDialog .settings-head-row > .select {
+  #contributeDialog .settings-head-row > .select,
+  #contributeDialog .settings-head-row > .combo {
     flex: 1 1 100%;
   }
   #contributeDialog .radio-opt {
@@ -2341,4 +2342,147 @@ html.ultrablackout[data-theme="dark"] input[type="checkbox"]:checked {
   .contribute-text {
     min-height: 40dvh;
   }
+  .combo-opt,
+  .combo-empty {
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    font-size: 15px;
+  }
+  .contribute-nav .btn {
+    min-width: 88px;
+    justify-content: center;
+  }
+}
+
+/* Contribute: the screens (choices; one step of "Steps to follow") */
+.contribute-screen:not([hidden]) {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+#contributeModel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Plan picker: text input over a listbox */
+.combo {
+  position: relative;
+  flex: 0 1 340px;
+  min-width: 0;
+}
+
+.combo-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.combo-list {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  top: 100%;
+  margin: 2px 0 0;
+  padding: 2px 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--shell-bg);
+  color: var(--fg);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+
+.combo-opt,
+.combo-empty {
+  padding: 4px 8px;
+  font-size: 13px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.combo-opt[aria-selected="true"] {
+  font-weight: bold;
+}
+
+.combo-opt.is-active {
+  background: var(--link);
+  color: #fff;
+}
+
+.combo-empty {
+  color: var(--muted);
+  cursor: default;
+}
+
+html.ultrablackout[data-theme="dark"] .combo-opt.is-active {
+  background-color: #fff !important;
+  color: #000 !important;
+}
+
+html.ultrablackout[data-theme="dark"] .combo-list {
+  border-color: #fff;
+}
+
+/* One step: title, commands each with Copy, a value, Back / Next */
+.contribute-step-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: bold;
+  color: var(--panel-head-fg);
+}
+
+.contribute-step-title:focus {
+  outline: none;
+}
+
+.contribute-step-title:focus-visible {
+  outline: 1px dotted var(--muted);
+  outline-offset: 2px;
+}
+
+.contribute-cmds {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.contribute-cmd {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.contribute-cmd-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  padding: 6px 8px;
+  font: 12px/1.45 "DejaVu Sans Mono", Consolas, Menlo, monospace;
+  color: var(--fg);
+  background: var(--shell-bg);
+  border-top: 1px solid var(--shell-border);
+  border-left: 1px solid var(--shell-border);
+  border-right: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--panel-border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.contribute-send {
+  justify-self: start;
+  text-decoration: none;
+}
+
+.contribute-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }
