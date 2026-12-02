@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-11-28",
+  "generated": "2026-12-02",
   "pages": {
     "https://bigmodel.cn/glm-coding": {
       "state": "ok",
@@ -16,7 +16,7 @@
     },
     "https://claude.com/pricing": {
       "state": "ok",
-      "hash": "5a6479418efb88df",
+      "hash": "9a670f373ab856ec",
       "priceLines": 13,
       "lines": [
         "$0",
@@ -30,7 +30,7 @@
         "every plan has usage limits. most accounts have a limit that resets on a rolling five-hour session window, and paid plans add weekly limits on top. your activity across claude on web, desktop, mobile, and claude code all draws from the same pool. how much you can do depends on the length and complex",
         "max and ultra are built for people who work with claude throughout the day and want longer, uninterrupted sessions. you get everything in pro, plus more usage. max gives you 5x the usage of pro, every 5 hours and every week. ultra gives you 10x the weekly usage of pro, with no 5-hour limit for verif",
         "per month with annual subscription discount ($200 billed up front). $20 if billed monthly.",
-        "the claude enterprise plan is built for large businesses operating at scale. pricing is $20 per seat per month plus usage billed at api rates, so cost scales with the models and tasks your team runs. enterprise is billed annually and includes everything in team plus advanced security and admin contr",
+        "the claude enterprise plan is built for large businesses operating at scale. pricing is $20 per seat per month + tax, plus usage billed at api rates, so cost scales with the models and tasks your team runs. enterprise is billed annually and includes everything in team plus advanced security and admi",
         "the pro plan gives you everything in a free plan with more usage and more of claude's capabilities. that includes claude code, along with projects to organize your chats and documents, access to more claude models, and claude for microsoft 365. you can choose a monthly or annual subscription."
       ]
     },
@@ -90,28 +90,28 @@
     },
     "https://cursor.com/docs/account/pricing/legacy-cursor-plans": {
       "state": "ok",
-      "hash": "b699035b751b6910",
+      "hash": "8bbb87f551f81c02",
       "priceLines": 9,
       "lines": [
         "legacy teams seats come in two types. standard ($40/user/mo) includes the standard teams allowance of both pools, and premium ($120/user/mo) includes 5x the standard allowance. usage is allocated per seat, doesn't transfer between members, and resets with the team billing cycle. existing teams can s",
         "pro $20/mo premium ($30/mo)",
         "pro+ $60/mo super ($100/mo)",
         "start (india only) ₹649/mo, tax inclusive plus ($8/mo)",
-        "start costs ₹649 per month, tax inclusive, billed monthly in inr with upi, credit card, or debit card. it includes the cursor models pool, cloud agents, cursor for ios, plugins, mcp servers, hooks, and skills.",
+        "start costs ₹649 per month, tax inclusive, billed monthly in inr with upi, credit card, or debit card. it includes the first-party models pool, cloud agents, grok build for ios, plugins, mcp servers, hooks, and skills.",
         "teams premium $120/user/mo teams, super seat ($100/user/mo)",
         "teams standard $40/user/mo teams, premium seat ($30/user/mo)",
-        "teams. on by default. admins can turn it off or set a team-wide spend limit from the team dashboard. eligible third-party requests also carry the cursor token rate. third-party models are exempt when their cache-read price is strictly below $0.10 per million tokens across every pricing tier.",
+        "teams. on by default. admins can turn it off or set a team-wide spend limit from the team dashboard. eligible third-party requests also carry the grok build token rate. third-party models are exempt when their cache-read price is strictly below $0.10 per million tokens across every pricing tier.",
         "ultra $200/mo ultra ($200/mo)"
       ]
     },
     "https://cursor.com/docs/account/pricing/legacy-cursor-plans.md": {
       "state": "ok",
-      "hash": "5c9cede5c4b733a5",
+      "hash": "43dd5bc3e360a79a",
       "priceLines": 9,
       "lines": [
-        "- **teams.** on by default. admins can turn it off or set a team-wide spend limit from the team dashboard. eligible third-party requests also carry the [cursor token rate](https://cursor.com/docs/models-and-pricing.md#cursor-token-rate). third-party models are exempt when their cache-read price is s",
+        "* **teams.** on by default. admins can turn it off or set a team-wide spend limit from the team dashboard. eligible third-party requests also carry the [grok build token rate](/build/agents-window/models-and-pricing#grok-build-token-rate). third-party models are exempt when their cache-read price is",
         "legacy teams seats come in two types. standard ($40/user/mo) includes the standard teams allowance of both pools, and premium ($120/user/mo) includes 5x the standard allowance. usage is allocated per seat, doesn't transfer between members, and resets with the team billing cycle. existing teams can s",
-        "start costs ₹649 per month, tax inclusive, billed monthly in inr with upi, credit card, or debit card. it includes the cursor models pool, [cloud agents](https://cursor.com/docs/cloud-agent.md), [cursor for ios](https://cursor.com/docs/cloud-agent/mobile.md), plugins, mcp servers, hooks, and skills.",
+        "start costs ₹649 per month, tax inclusive, billed monthly in inr with upi, credit card, or debit card. it includes the first-party models pool, [cloud agents](/build/agents-window/cloud-agent), [grok build for ios](/build/agents-window/cloud-agent/mobile), plugins, mcp servers, hooks, and skills.",
         "| **pro** | $20/mo | premium ($30/mo) |",
         "| **pro+** | $60/mo | super ($100/mo) |",
         "| **start** (india only) | ₹649/mo, tax inclusive | plus ($8/mo) |",
@@ -122,12 +122,12 @@
     },
     "https://cursor.com/help/account-and-billing/pricing.md": {
       "state": "ok",
-      "hash": "81a306ae8be9feb1",
+      "hash": "3e7d40e2610d0f91",
       "priceLines": 15,
       "lines": [
-        "**auto** balances intelligence, cost, and reliability through [cursor router](https://cursor.com/help/models-and-usage/cursor-router.md). cost mode (classic auto) bills as a cursor-model request and draws from your weekly pool whatever model serves it. on teams and enterprise with cursor router on, ",
+        "**auto** balances intelligence, cost, and reliability through [grok build router](/build/agents-window/help/models-and-usage/cursor-router). cost mode (classic auto) bills as a first-party-model request and draws from your weekly pool whatever model serves it. on teams and enterprise with grok build",
         "annual billing is $80/yr for plus, $300/yr for premium, $1,000/yr for super, and $2,000/yr for ultra. prices exclude tax.",
-        "every paid plan includes a weekly pool of usage for cursor models (grok 4.7, grok 4.6, grok 4.5, and composer 2.5), shared across cursor and grok. plus runs those models at fixed settings (fast off, medium effort) without auto, cloud agents, automations, bugbot, origin, or third-party models. premiu",
+        "every paid plan includes a weekly pool of usage for first-party models (grok 4.7, grok 4.6, grok 4.5, and composer 2.5), shared across grok build and grok. plus runs those models at fixed settings (fast off, medium effort) without auto, cloud agents, automations, bugbot, origin, or third-party model",
         "| free | $0 | limited |",
         "| plus | $8/mo | base |",
         "| premium | $30/mo | 4x plus |",
@@ -144,13 +144,10 @@
     },
     "https://deeprelay.ai/pricing": {
       "state": "ok",
-      "hash": "6574ef01365d5ad8",
-      "priceLines": 75,
+      "hash": "ae7ef0bdccb02343",
+      "priceLines": 64,
       "lines": [
-        "$0.003$0.0009",
         "$0.0058 –",
-        "$0.006$0.0018",
-        "$0.01 · $0.01 · $0.01",
         "$0.015 –",
         "$0.018 –",
         "$0.02 $0.10",
@@ -160,38 +157,30 @@
         "$0.035 –",
         "$0.039 –",
         "$0.044 $0.22",
-        "$0.045–0.09 · $0.0009–0.0018 · $0.18–0.36",
         "$0.047 –",
         "$0.053 –",
         "$0.06 $0.299",
         "$0.069 –",
+        "$0.06–0.12 · $0.0012–0.0024 · $0.24–0.48",
         "$0.075 –",
         "$0.098 $0.487",
         "$0.113 $0.565",
         "$0.115 $0.575",
         "$0.134 –",
         "$0.14 $0.70",
-        "$0.15$0.045",
         "$0.15–0.30 · $0.003–0.006 · $0.60–1.20",
         "$0.16 $0.80",
         "$0.17 $0.85",
         "$0.195 $0.975",
         "$0.24 $1.20",
-        "$0.26$0.01",
-        "$0.30$0.09",
-        "$0.50",
         "$0.59 · $0.113 · $1.92",
-        "$0.60$0.18",
         "$0.90 · $0.167 · $2.83",
         "$0.99",
-        "$1.20$0.36",
         "$1.40 · $0.26 · $4.40",
-        "$1.40$0.01",
-        "$2.50",
-        "$4.40$0.01",
         "$4.99",
         "128k $0.15 – $0.60",
         "128k $0.35 $0.04 $1.50",
+        "1m $0.06 $0.0012 $0.24",
         "1m $0.15 $0.015 $0.60",
         "1m $0.15 $0.03 $0.50",
         "1m $0.15 – $0.47",
@@ -202,6 +191,7 @@
         "1m $0.90 $0.167 $2.83",
         "1m $1.25 $0.15 $4.25",
         "1m $1.32 $0.13 $3.96",
+        "1m $1.40 $0.26 $4.40",
         "1m $1.50 $0.075 $4.50",
         "1m $2.00 $0.20 $10.00",
         "1m $2.00 $0.25 $6.00",
@@ -211,10 +201,9 @@
         "40k $0.10",
         "billed at the cached rate, up to 98% off fresh input. agents that resend the same context pay a fraction.",
         "invite someone to deeprelay. once they've deposited $50, $25 of credit lands in your account and $25 in theirs. no cap on how many friends you invite.",
+        "peak01:00 to 04:00, 06:00 to 10:00 utc, mon–fri $0.12 $0.0024 $0.48",
         "prices are usd per 1m tokens for chat and embeddings, and per unit of output for media. the cached input column is the rate for the part of a prompt served from a partner's prompt cache, typically far below the input rate; a dash there means the model publishes no cached rate, so every prompt token ",
         "send us a serious issue report or suggestion from the dashboard and we may award $5 in credit, at our discretion. not every submission is rewarded, and the program may change or end at any time.",
-        "then $0.99 per month. checkout shows the exact charge.",
-        "then $4.99 per month. checkout shows the exact charge.",
         "yes. every account has an invite link on its billing page. once a friend who signed up through it (or entered your code at sign-up) has deposited $50, you each get $25 in credit. rewards are promotional credit, spend-only on pay-per-use inference, never apply to the subscription, and are reversed if",
         "you each get $25 in credit",
         "your friend deposits $50",
@@ -277,8 +266,8 @@
     },
     "https://devin.ai/pricing": {
       "state": "ok",
-      "hash": "cc998d9aede0354e",
-      "priceLines": 8,
+      "hash": "a1d9b6dc328b2790",
+      "priceLines": 10,
       "lines": [
         "$0",
         "$0/month",
@@ -287,7 +276,9 @@
         "$200",
         "$200/month",
         "$80",
-        "$80/month"
+        "$80/month",
+        "on pro and max, once you use up your allowance you can keep working with on-demand credits, consumed at api pricing. on teams, admins can top up the team's shared on-demand credits or turn on auto-reload at any time, and can cap each member's usage with up to 3 usage tiers.",
+        "teams is a flat $80/month for up to 100 members, with no per-seat price. the subscription is added to your team's shared on-demand credits each month, and any usage beyond that draws from on-demand credits that admins top up as needed."
       ]
     },
     "https://docs.bigmodel.cn/cn/coding-plan/overview": {
@@ -347,10 +338,10 @@
     },
     "https://docs.mistral.ai/admin/billing-usage/subscriptions": {
       "state": "ok",
-      "hash": "8b1ab5d47c8a24cb",
-      "priceLines": 0,
+      "hash": "ca973546d7eefb57",
+      "priceLines": 1,
       "lines": [
-        "© 2026 mistral ai"
+        "when the cap is reached, requests that would be billed as pay-as-you-go fail with http status 402 and code 2300 until the next month begins or the cap is raised. requests still covered by your included monthly usage are not blocked by the cap."
       ]
     },
     "https://docs.x.ai/grok/faq": {
@@ -376,10 +367,10 @@
     },
     "https://docs.x.ai/x-subscription/x-premium": {
       "state": "ok",
-      "hash": "c151697206bcea71",
+      "hash": "3f5a915c51fce820",
       "priceLines": 0,
       "lines": [
-        "last updated: november 3, 2026"
+        "last updated: november 23, 2026"
       ]
     },
     "https://factory.com/pricing": {
@@ -470,24 +461,9 @@
       ]
     },
     "https://help.openai.com/en/articles/20001626": {
-      "state": "ok",
-      "hash": "96094a1a72515981",
-      "priceLines": 13,
-      "lines": [
-        "$100 per monthly billing period",
-        "$100 per paid premium seat, pooled for the workspace",
-        "$20 per paid standard seat, pooled for the workspace",
-        "$200 per monthly billing period",
-        "$500 per monthly billing period",
-        "$500 total per monthly billing period across standard and premium contributions",
-        "business workspaces billed annually upfront receive the full year’s grant at once, capped at $6,000 per annual billing cycle. the first grant is prorated for the time remaining in the current billing cycle and expires when that cycle ends.",
-        "for a monthly business workspace, calculate the full-period allowance as the smaller of ($20 × paid standard seats + $100 × paid premium seats) and $500. for example, 5 standard seats and 3 premium seats contribute $100 + $300 = $400. ten standard seats and 4 premium seats contribute $600 before the",
-        "pro ($100 tier)",
-        "pro ($200 tier)",
-        "pro ($500 tier)",
-        "upgrading a pro plan, adding paid business seats or upgrading business seat types can provide extra prorated credits for the rest of the billing cycle, subject to the applicable cap. business credits are pooled and capped at $500 per monthly cycle or $6,000 per annual cycle. adding paid business sea",
-        "your organization uses the free api credits before purchased api credits. if purchased credits remain after the free balance runs out, api requests continue using them. if no credits remain, requests fail with http 429 and error code credit_balance_exhausted. to continue, add paid api credits in bil"
-      ]
+      "state": "blocked",
+      "hash": null,
+      "priceLines": 0
     },
     "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus": {
       "state": "ok",
@@ -499,21 +475,9 @@
       ]
     },
     "https://help.openai.com/en/articles/9793128": {
-      "state": "ok",
-      "hash": "fa1e82d77ddcb7e6",
-      "priceLines": 10,
-      "lines": [
-        "$100",
-        "$200",
-        "$500",
-        "buying credits does not unlock ultrafast on pro 100 or give pro 200 access to ultrafast on additional models.",
-        "chatgpt pro now offers pro 500, a new $500/month plan that includes gpt-6 astra ultrafast and gpt-6.1 sol ultrafast. pro 200 is also available for new subscriptions again. pro 100 and pro 500 now include more work and codex usage. all pro 200 subscriptions now include the same work and codex allowan",
-        "compared with standard mode for the same model, fast mode uses your included allowance at 2.5 times the rate, and ultrafast for gpt-6 astra and gpt-6.1 sol uses it at 8 times the rate. these are allowance consumption rates, not guarantees of faster performance. when using purchased credits, ultrafas",
-        "if you move from pro 200 ($200/month) to pro 100 ($100/month) and the same weekly window continues, usage already counted that week is compared with the new weekly allowance.",
-        "pro 200 includes ultrafast for gpt-6.2 sol in codex only. pro 500 also includes ultrafast. you can select it in the model picker. for gpt-6 astra and gpt-6.1 sol, it uses your plan’s included usage first at 8× the standard rate for the selected model, then draws from your credit balance at 6× the st",
-        "the reduction announced in our september 29 email is canceled. if you already had the higher work and codex allowance, you keep it. if you had the lower allowance, it has doubled to match. your subscription price stays at $200/month.",
-        "yes. new pro 200 subscriptions are available from the pricing page and include the increased work and codex allowance. the monthly price remains $200."
-      ]
+      "state": "blocked",
+      "hash": null,
+      "priceLines": 0
     },
     "https://kilo.ai/pricing/kilo-pass": {
       "state": "ok",
@@ -609,7 +573,7 @@
     },
     "https://one.google.com/intl/en_us/about/google-ai-plans/": {
       "state": "ok",
-      "hash": "52569a02c9daa1d4",
+      "hash": "b949ee5852ad3d82",
       "priceLines": 35,
       "lines": [
         "$10 in monthly google cloud credits from google developer program.",
@@ -635,18 +599,18 @@
         "3,000/mo",
         "30,000/mo",
         "50/mo",
-        "a google ai pro subscription includes google home premium for no additional cost, and can upgrade to advanced for $9.99/month any time.9",
+        "a google ai pro subscription includes google home premium for no additional cost, and can upgrade to advanced for $9.99/month any time.10",
         "annual ($199.99)",
         "from $99.99/mo",
-        "get ahead this school year with google ai pro free for 1 year. or, upgrade to get ai pro and youtube premium with ad-free videos and music for just $8.99/mo ($35.98/mo when purchased separately).13",
-        "get expanded access to powerful accelerators and longer runtimes in google colab with 200 compute units per month.",
-        "get higher access to powerful accelerators and longer runtimes in google colab with 2,000 compute units per month.",
-        "get the google home premium advanced plan at no cost ($20/mo value), with 24/7 event history, gemini features, and event descriptions.9",
-        "get the google home premium standard plan at no cost ($10/mo value), with 30 days of event history and gemini features.9",
+        "get ahead this school year with google ai pro free for 1 year. or, upgrade to get ai pro and youtube premium with ad-free videos and music for just $8.99/mo ($35.98/mo when purchased separately).14",
+        "get expanded access to powerful accelerators and longer runtimes in google colab7 with 200 compute units per month.",
+        "get higher access to powerful accelerators and longer runtimes in google colab7 with 2,000 compute units per month.",
+        "get the google home premium advanced plan at no cost ($20/mo value), with 24/7 event history, gemini features, and event descriptions.10",
+        "get the google home premium standard plan at no cost ($10/mo value), with 30 days of event history and gemini features.10",
         "monthly ($19.99)",
         "premium lite ($8.99)",
         "reset all to $0",
-        "unlock google health premium ($9.99/mo value) included for access to health coaching that’s built with gemini and made for you (eligible device required).8"
+        "unlock google health premium ($9.99/mo value) included for access to health coaching that’s built with gemini and made for you (eligible device required).9"
       ]
     },
     "https://opencode.ai/docs/go": {
@@ -829,8 +793,8 @@
     },
     "https://www.alibabacloud.com/campaign/ai-landing-page-token": {
       "state": "ok",
-      "hash": "12e05e7b39ad6b01",
-      "priceLines": 41,
+      "hash": "8c783ea25651bdaa",
+      "priceLines": 40,
       "lines": [
         "$0.15",
         "$0.32 ~ $0.96",
@@ -849,7 +813,6 @@
         "$20",
         "$200",
         "$3",
-        "$3 for the first month (regular $6)",
         "$3 ~ $6",
         "$30",
         "$4.5",
@@ -864,7 +827,7 @@
         "100,000 credits/month per seat — 4× standard",
         "10× credits",
         "2.25× credits",
-        "20,000 credits / month",
+        "200,000 credits / month –10x lite",
         "25,000 credits/month per seat",
         "250,000 credits/month per seat — 10× standard",
         "45,000 credits / month – 2.25x lite",
@@ -877,21 +840,20 @@
     },
     "https://www.aliyun.com/benefit/scene/tokenplan": {
       "state": "ok",
-      "hash": "fb7383113ed8de74",
-      "priceLines": 38,
+      "hash": "349655dba3e94e7d",
+      "priceLines": 37,
       "lines": [
         "automodel抵扣包20元",
         "credits 大幅提升 78%，覆盖20+旗舰模型，最新支持 qwen4-max 调用，harness 权益每月免费送",
-        "qoder cn x token plan：开发者cp 加码双11，双产品组合新购再减 5 元，为专业 coding 场景打造，编码自由，量大管饱 活动规则",
+        "qoder cn x token plan：开发者cp 年末发福利，双产品组合新购再减 5 元，为专业 coding 场景打造，编码自由，量大管饱 活动规则",
         "qwen4-max 首发上线尝鲜体验，个人版额度大幅提升 78%，20+ 旗舰模型覆盖，harness 权益每月免费送。 使用指南",
-        "token plan + qoder 34.4 元起",
+        "token plan + qoder 套餐再减5元",
         "token plan 39元起，节省计划低至 4.5 折",
         "¥10.00/1个月",
         "¥100.00/1个月",
         "¥1298.00/1个月起",
         "¥139.00/1个月",
         "¥1398.00/1个月",
-        "¥14.00/1个月起",
         "¥150.00/1个月起",
         "¥19.50/1个月起",
         "¥198.00/1个月",
@@ -913,7 +875,7 @@
         "官网折扣价: ¥20.00/1个月",
         "官网折扣价: ¥5000.00/1个月",
         "最高领取价值200元试用点，立即开启云上创新",
-        "组合购直降：「token plan + qoder cn」套餐 34.4 元起",
+        "组合购「token plan + qoder cn」套餐， 直降5元",
         "自研mcp抵扣包10元",
         "轻松上手，个人开发与日常高频编码首选，tp_lite 套餐含 20,000 credits / 月",
         "进阶实战，适用于已完成入门验证的开发者与创作者，tp_essential 套餐含 45,000 credits / 月",
@@ -1008,20 +970,19 @@
     },
     "https://x.ai/pricing": {
       "state": "ok",
-      "hash": "c3911e85903491a8",
-      "priceLines": 11,
+      "hash": "9ad37c6469cf6781",
+      "priceLines": 10,
       "lines": [
         "$0",
-        "$0/month",
+        "$0 /month",
         "$100",
-        "$100/month",
-        "$200/month",
+        "$100 /month",
+        "$200",
+        "$200 /month",
         "$30",
-        "$30+/user/month",
-        "$30/month",
+        "$30 /month",
         "$8",
-        "$8/month",
-        "3rd party models available in cursor, billed separately"
+        "$8 /month"
       ]
     }
   }
