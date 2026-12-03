@@ -429,7 +429,7 @@ function cmdPlans(a) {
     log(`${p}  ·  ${fee.currency === "CNY" ? `¥${fee.feeLocal} = ` : ""}$${f(fee.feeUsd)}/month${fee.firstMonthUsd != null ? ` ($${f(fee.firstMonthUsd)} first month)` : ""}${fee.notOnSite ? " (not on the site)" : ""}${alText}  ·  ${ad.apiModel ? "--model" : "models"}: ${models.join(", ")}`);
   }
   if (ad.defaultModel) log(`default --model ${ad.defaultModel}`);
-  if (plansFor(site, ad).some((p) => /\((peak|mixed)\)$/.test(p))) log(PEAK_MIXED_NOTE);
+  if (plansFor(site, ad).some((p) => /\((peak|mixed)\)$/.test(p))) log(ad.peakNote || PEAK_MIXED_NOTE);
 }
 
 async function cmdCheck(a) {

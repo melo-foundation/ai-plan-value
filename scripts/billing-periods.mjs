@@ -24,6 +24,9 @@ const C = BILLING_CHECKED;
 const T = { tried: C };
 const GOOGLE_ONE = "https://one.google.com/intl/en_us/about/google-ai-plans/";
 const X_PRICING = "https://docs.x.ai/x-subscription/pricing";
+const STEP_PRICING = "https://platform.stepfun.com/docs/zh/step-plan/pricing.md";
+const STEP_TIERS = "https://platform.stepfun.com/docs/zh/announcements/step-plan-tier-adjustment.md";
+const STEP_CHECKED = "2026-12-03";
 
 // prettier-ignore
 export const BILLING_PERIODS = [
@@ -164,13 +167,22 @@ export const BILLING_PERIODS = [
   { plan: "MiMo Token Plan Pro", currency: "USD", monthly: 50, annual: 528, status: "official", url: "https://platform.xiaomimimo.com/token-plan", checked: C },
   { plan: "MiMo Token Plan Max", currency: "USD", monthly: 100, annual: 1056, status: "official", url: "https://platform.xiaomimimo.com/token-plan", checked: C },
 
-  // StepFun (CN) — platform.stepfun.com/step-plan (headless Chrome, 年付 tab): Plus ¥936, Pro ¥1860, Max ¥4266 (Max is now ¥399/月).
-  // Mini ¥49 and Max ¥699 are no longer listed. The local resolver fails platform.stepfun.com; public DNS resolves it
-  // (CHROME_ARGS='--host-resolver-rules=MAP platform.stepfun.com 14.103.2.83'). Global: platform.stepfun.ai/step-plan, Yearly $95.99 / $289 / $589.
-  { plan: "Step Plan Plus (¥99)", currency: "CNY", monthly: 99, annual: 936, status: "official", url: "https://platform.stepfun.com/step-plan", checked: C },
-  { plan: "Step Plan Pro (¥199)", currency: "CNY", monthly: 199, annual: 1860, status: "official", url: "https://platform.stepfun.com/step-plan", checked: C },
-  { plan: "Step Plan Mini (¥49)", currency: "CNY", monthly: 49, annual: undefined, status: "unknown", url: "https://platform.stepfun.com/step-plan", checked: C, reason: "not-stated", ...T },
-  { plan: "Step Plan Max (¥699)", currency: "CNY", monthly: 699, annual: undefined, status: "unknown", url: "https://platform.stepfun.com/step-plan", checked: C, reason: "not-stated", ...T },
+  // StepFun (CN) — platform.stepfun.com/docs/zh/step-plan/pricing.md (checked 2026-12-03): "| Plus | 1,600M | ¥99 | ¥269 | ¥936 |",
+  // "| Pro | 8,000M | ¥199 | ¥539 | ¥1,860 |", "| Max | 20,000M | ¥399 | ¥1,129 | ¥4,266 |" (月付 / 季付 / 年付). The step-plan page
+  // (headless Chrome) lists Plus ¥99 (已售罄), Pro ¥199, Max ¥399. Mini and Max ¥699 — announcements/step-plan-tier-adjustment.md:
+  // "自北京时间 2026 年 11 月 20 日起 … Mini 停止新购，Max 调整为每月 20,000M Credit、月付 ¥399"; earlier subscribers keep
+  // "原套餐原价格" on auto-renewal and may re-buy within 15 days of expiry. No annual figure for either is published.
+  // The local resolver fails platform.stepfun.com; public DNS resolves it (curl --resolve / CHROME_ARGS='--host-resolver-rules=MAP
+  // platform.stepfun.com 14.103.2.83'). Global: platform.stepfun.ai/step-plan, Plus $9.99 / Pro $29 / Max $59 a month.
+  { plan: "Step Plan Plus ¥99", currency: "CNY", monthly: 99, annual: 936, status: "official", url: STEP_PRICING, checked: STEP_CHECKED },
+  { plan: "Step Plan Pro ¥199", currency: "CNY", monthly: 199, annual: 1860, status: "official", url: STEP_PRICING, checked: STEP_CHECKED },
+  { plan: "Step Plan Max ¥399", currency: "CNY", monthly: 399, annual: 4266, status: "official", url: STEP_PRICING, checked: STEP_CHECKED },
+  { plan: "Step Plan Mini ¥49, existing subscribers", currency: "CNY", monthly: 49, annual: undefined, status: "unknown", url: STEP_TIERS, checked: STEP_CHECKED, reason: "not-stated", tried: STEP_CHECKED },
+  { plan: "Step Plan Max ¥699, existing subscribers", currency: "CNY", monthly: 699, annual: undefined, status: "unknown", url: STEP_TIERS, checked: STEP_CHECKED, reason: "not-stated", tried: STEP_CHECKED },
+
+  // OpenDesign — open-design.ai/pricing/ (headless Chrome, checked 2026-12-03): Go "$10" a month; Yearly "$84 1st yr, then renews at
+  // $120/yr" ($84 is the first-year Black Friday price); open-design.ai/model-credits: "Regular monthly price … Go $10".
+  { plan: "OpenDesign Go", currency: "USD", monthly: 10, annual: 120, status: "official", url: "https://open-design.ai/pricing/", checked: "2026-12-03" },
 ];
 
 // Quota sub-pool / time-of-day suffixes that share one subscription price.

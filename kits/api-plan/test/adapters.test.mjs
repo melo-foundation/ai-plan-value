@@ -46,6 +46,10 @@ test("site plan names map to their adapter", () => {
     "DeepRelay Base": "deeprelay",
     "Ollama Pro": "ollama",
     "Step Plan Plus (¥99)": "step",
+    "Step Plan Max ¥399 (peak)": "step",
+    "Step Plan Pro ¥199 (off-peak)": "step",
+    "Step Plan Mini ¥49, existing subscribers (peak)": "step",
+    "Step Plan Max ¥699, existing subscribers (off-peak)": "step",
     "MiMo Token Plan Lite (peak)": "mimo",
     "OpenCode Go": "opencode",
     "OpenCode Go Teams": "opencode",
@@ -339,4 +343,41 @@ test("plans prints the --model form and the peak / mixed line; estimate adds the
   assert.ok(!/\(peak\):/.test(k.stdout), "no peak line without peak plans");
   const e = spawnSync(process.execPath, [SCRIPT, "estimate"], { encoding: "utf8" });
   assert.match(e.stdout, /^Time: plus up to 5 h per pause when a 5-hour or session window fills\.$/m);
+});
+
+test("Step Plan: plans lists the default-visible (peak) names with the Step peak line; --plan takes (off-peak) and existing-subscriber names; CNY fee from the billing record", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { plansFor, planFee } = await import("../scripts/site.mjs");
+  const SCRIPT = path.join(here, "..", "scripts", "api-plan.mjs");
+  const aaPricing = { inputPer1M: 1.05, cacheHitPer1M: 0.105, outputPer1M: 3 };
+  // the names scripts/refresh-data.mjs gives Fei2411's 忙时 / 闲时 / 老客 rows, with its flags
+  const row = (plan, priceUsd, isOffPeak, isLegacy) => ({ id: `${plan}::step-5`, plan, billing: "subscription", priceUsd, isOffPeak, isLegacy, baseModelId: "step-5", subsidyMultiple: 10, aaPricing });
+  const site = {
+    sources: { fxUsdCny: { name: "ECB", cnyPerUsd: 6.6605, rateDate: "2026-12-02" } },
+    entries: [
+      row("Step Plan Plus ¥99 (peak)", 14.8637, false, false),
+      row("Step Plan Plus ¥99 (off-peak)", 14.8637, true, false),
+      row("Step Plan Max ¥399 (peak)", 59.9054, false, false),
+      row("Step Plan Max ¥399 (off-peak)", 59.9054, true, false),
+      row("Step Plan Mini ¥49, existing subscribers (peak)", 7.3568, false, true),
+      row("Step Plan Max ¥699, existing subscribers (off-peak)", 104.9471, true, true),
+    ],
+  };
+  assert.deepEqual(plansFor(site, ADAPTERS.step), ["Step Plan Max ¥399 (peak)", "Step Plan Plus ¥99 (peak)"]);
+  for (const [plan, local] of [["Step Plan Plus ¥99 (off-peak)", 99], ["Step Plan Max ¥399 (peak)", 399], ["Step Plan Mini ¥49, existing subscribers (peak)", 49], ["Step Plan Max ¥699, existing subscribers (off-peak)", 699]]) {
+    const fee = planFee(site, plan, ADAPTERS.step);
+    assert.equal(fee.currency, "CNY", plan);
+    assert.equal(fee.feeLocal, local, plan);
+    assert.match(fee.billingSource, /^https:\/\/platform\.stepfun\.com\/docs\/zh\//, plan);
+  }
+  assert.equal(ADAPTERS.step.defaultModel, "step-5");
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR, "step-site-"));
+  const file = path.join(dir, "combined.json");
+  fs.writeFileSync(file, JSON.stringify(site));
+  const p = spawnSync(process.execPath, [SCRIPT, "plans", "--provider", "step", "--site", file], { encoding: "utf8" });
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /^Step Plan Plus ¥99 \(peak\)  ·  ¥99 = \$14\.86\/month/m);
+  assert.ok(!/off-peak\)  ·|existing subscribers/.test(p.stdout), "off-peak and existing-subscriber names are not listed");
+  assert.match(p.stdout, /^\(peak\): the site's value for calls Monday–Friday 09:00–12:00 and 14:00–18:00 Beijing time; \(off-peak\): every other hour\. Pick \(peak\) when the whole run falls in those hours, else the same plan name with \(off-peak\)\.$/m);
+  assert.ok(!/GLM's peak hours/.test(p.stdout), "no GLM line for Step");
 });

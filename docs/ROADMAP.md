@@ -55,6 +55,6 @@ Spec: `docs/design/quota-weight-methodology.md`.
 - [x] Provenance list in the plan drawer.
 - [x] Render the blocked pricing pages with headless Chrome (2026-11-26): Kimi Moderato / Allegretto / Allegro `none`; Step Plan Plus / Pro `listed` (Studio 40%); X Premium $300/yr, X Super $1000/yr; Google AI Pro $199.99/yr.
 - [x] `reason` + `tried` on every `unknown` record; page watch `scripts/check-pricing-pages.mjs` with a scheduled "Pricing pages changed" issue.
-- [ ] Still `unknown`: SuperGrok tiers (`not-stated`), GLM existing-subscriber tiers (`login`), MiniMax Token Plan CN + Global credits (`not-stated`), Step Plan Mini ¥49 / Max ¥699 (`not-stated`), Kimi legacy annual, Cursor legacy annual, Google AI Ultra annual, Bailian Pro annual. Act on the page-watch issue.
+- [ ] Still `unknown`: SuperGrok tiers (`not-stated`), GLM existing-subscriber tiers (`login`), MiniMax Token Plan CN + Global credits (`not-stated`), Step Plan Mini ¥49 / Max ¥699 existing subscribers (`not-stated`), Kimi legacy annual, Cursor legacy annual, Google AI Ultra annual, Bailian Pro annual. Act on the page-watch issue.
 - [ ] Regenerate `data/pricing-pages/baseline.json` from the first scheduled CI report.
 - [ ] Combined real-world cost metric with Raw / Harness / Custom mixes (`docs/design/combined-metric-design.md`). It depends on steps 1–3.

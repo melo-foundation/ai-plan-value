@@ -18,6 +18,9 @@ const C = CREDITS_CHECKED;
 const GOOGLE_ONE = "https://one.google.com/intl/en_us/about/google-ai-plans/";
 const X_PREMIUM = "https://docs.x.ai/x-subscription/x-premium";
 const KIMI_HELP = "https://www.kimi.com/en/help/membership/membership-pricing";
+const STEP_PLAN = "https://platform.stepfun.com/step-plan";
+const STEP_TIERS = "https://platform.stepfun.com/docs/zh/announcements/step-plan-tier-adjustment.md";
+const STEP_CHECKED = "2026-12-03";
 
 const none = (plan, url, extra = {}) => ({ plan, status: "none", url, checked: C, credits: [], ...extra });
 const unknown = (plan, url, reason, extra = {}) => ({ plan, status: "unknown", url, checked: C, credits: [], reason, tried: C, ...extra });
@@ -171,13 +174,21 @@ export const INCLUDED_CREDITS = [
     listed(`MiMo Token Plan ${t}`, "https://mimo.mi.com/docs/en-US/price/token-plan", [{ kind: "free TTS (limited time)", usdPerMonth: null, text: "The TTS series models are available for free for a limited time and will not consume your plan credits." }])
   ),
 
-  // StepFun — platform.stepfun.com/step-plan (headless Chrome; local DNS fails, public DNS resolves): "Studio 可额外使用相当于套餐 40% 的专属创作额度".
-  // Mini ¥49 and Max ¥699 are no longer listed (Max is now ¥399).
-  unknown("Step Plan Mini (¥49)", "https://platform.stepfun.com/step-plan", "not-stated"),
-  ...["Plus (¥99)", "Pro (¥199)"].map((t) =>
-    listed(`Step Plan ${t}`, "https://platform.stepfun.com/step-plan", [{ kind: "Studio creation quota (40% of plan)", usdPerMonth: null, text: "Studio 可额外使用相当于套餐 40% 的专属创作额度。地址：studio.stepfun.com" }])
-  ),
-  unknown("Step Plan Max (¥699)", "https://platform.stepfun.com/step-plan", "not-stated"),
+  // StepFun — platform.stepfun.com/step-plan (headless Chrome, checked 2026-12-03; local DNS fails, public DNS resolves) lists Plus,
+  // Pro and Max ¥399, then "Studio 可额外使用相当于套餐 40% 的专属创作额度". Mini and Max ¥699 (existing subscribers since 2026-11-20)
+  // are not on the page; announcements/step-plan-tier-adjustment.md keeps their "月度 Credit、价格与计费方式" and says nothing on Studio.
+  ...["Plus ¥99", "Pro ¥199", "Max ¥399"].map((t) => ({
+    plan: `Step Plan ${t}`,
+    status: "listed",
+    url: STEP_PLAN,
+    checked: STEP_CHECKED,
+    credits: [{ kind: "Studio creation quota (40% of plan)", usdPerMonth: null, text: "Studio 可额外使用相当于套餐 40% 的专属创作额度。地址：studio.stepfun.com", url: STEP_PLAN, checked: STEP_CHECKED }],
+  })),
+  ...["Mini ¥49", "Max ¥699"].map((t) => ({ plan: `Step Plan ${t}, existing subscribers`, status: "unknown", url: STEP_TIERS, checked: STEP_CHECKED, credits: [], reason: "not-stated", tried: STEP_CHECKED })),
+
+  // OpenDesign — open-design.ai/model-credits (headless Chrome, checked 2026-12-03): "Go includes only Coding Plan credits" ($0 Top
+  // Model Credits) and "does not include image generation"; the Coding Plan credits are the quota.
+  { ...none("OpenDesign Go", "https://open-design.ai/model-credits/"), checked: "2026-12-03" },
 ];
 
 const SNAP_KEYS = ["subsidyMultiple", "priceUsd", "priceUsdMonthly", "priceUsdYearly", "realUsdPerMtok", "aaCostPerTaskUsd"];

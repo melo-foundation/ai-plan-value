@@ -102,6 +102,8 @@ export function planFee(site, plan, adapter = null) {
     siteCnyPerUsd: currency === "CNY" ? fx.cnyPerUsd ?? null : null,
     fxSource: currency === "CNY" ? `${fx.name || "USD/CNY"}${fx.rateDate ? ` ${fx.rateDate}` : ""}${fx.usedFallback ? " (Fei2411 fallback)" : ""}` : null,
     billingSource: rec?.url || null,
+    // a plan on the site keeps the adapter's first-month price (planTable firstMonthUsd), if any
+    firstMonthUsd: adapter?.planTable?.find((r) => r.plan === plan)?.firstMonthUsd ?? null,
   };
 }
 

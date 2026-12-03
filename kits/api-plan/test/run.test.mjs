@@ -225,7 +225,9 @@ test("DeepRelay, automatic through the deeprelay CLI: weighted-token windows", a
 const PRICE = { input: 1, cachedInput: 0.1, output: 4 };
 const priceArg = ["--price", `${PRICE.input},${PRICE.cachedInput},${PRICE.output}`];
 
-test("OpenDesign Go (not on the site), manual % readings: weekly plan window from the stated allowance, allowanceListUsd per window, stated $ ≠ list $ flagged", async () => {
+test("OpenDesign Go, manual % readings: fee from the site (adapter record without it), weekly plan window from the stated allowance, allowanceListUsd per window, stated $ ≠ list $ flagged", async () => {
+  const site = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "..", "public", "data", "combined.json"), "utf8"));
+  const onSite = site.entries.some((e) => e.plan === "OpenDesign Go" && e.billing === "subscription");
   // glm-5.3-flash at 1×: $15 a week stated; the fake meters 2 list $ per stated $ (0.30 list $ per pp)
   const fake = await startFake({ kind: "opendesign", price: PRICE, beta: { weekly: 0.3 }, resolution: { weekly: 0.01 }, start: { weekly: 12.5 } });
   const dir = scratch();
@@ -239,7 +241,7 @@ test("OpenDesign Go (not on the site), manual % readings: weekly plan window fro
     assert.match(r.stdout, /open https:\/\/open-design\.ai\/cloud\/dashboard and type the weekly usage/);
     const res = resultOf(dir, "od1");
     assert.equal(res.meter.primary, "weekly");
-    assert.equal(res.fee.notOnSite, true);
+    assert.equal(res.fee.notOnSite === true, !onSite, "fee from the site when combined.json has the plan");
     assert.equal(res.fee.feeUsd, 10);
     assert.equal(res.fee.firstMonthUsd, 8);
     assert.deepEqual(res.allowance.dashboardUsd, { "5h": 5, weekly: 15, monthly: 60 });

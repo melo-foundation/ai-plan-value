@@ -131,8 +131,9 @@ const MODEL_ALIASES = {
   "minimax-m3-1": "minimax-m3-1-flash",
   "minimax-m3-1-flash-preview": "minimax-m3-1-flash",
   "gemini-4": "gemini-4-argon",
-  // Artificial Analysis API slugs whose site keys differ (same model: identical score and cost per task)
-  "step-5": "step-5-preview",
+  // Artificial Analysis API slugs whose site keys differ (same model: identical score and cost per task).
+  // No "step-5" here: AA lists Step 5 (slug step-5, released 2026-11-30, II 40.4) apart from Step 5 Preview
+  // (step-5-preview, II 28.5) in the 2026-12-02 snapshot; "aa-step-5" above is Priors' id for the Preview.
   "qwen3-8-flash-next": "qwen-3-8-flash",
   "nvidia-nemotron-3-ultra-550b-a55b": "nemotron-3-ultra",
   "claude-4-5-haiku": "claude-haiku-4-5",
@@ -230,6 +231,7 @@ const PLAN_URL_PATTERNS = [
   [/^devin\b/i, "https://devin.ai/pricing"],
   [/^droid\b/i, "https://factory.com/pricing"],
   [/^opencode\b/i, "https://opencode.ai/go"],
+  [/^opendesign go\b/i, "https://open-design.ai/pricing/"],
   [/^command code\b/i, "https://commandcode.ai/docs/pricing"],
   [/^ollama\b/i, "https://ollama.com/pricing"],
   [/^deeprelay\b/i, "https://deeprelay.ai/pricing"],
@@ -318,6 +320,16 @@ function normalizePlanName(name) {
     const winText = window === "闲时" ? "off-peak" : window === "忙时" ? "peak" : "mixed";
     return `GLM Coding ${tier} ${rmb}${custText} (${winText})`;
   }
+  // Step Plan (CN) in the same form: "Step Plan Max (老客 ¥699) 忙时" → "Step Plan Max ¥699, existing subscribers (peak)".
+  // 忙时 / 闲时 = peak / off-peak Credit deduction for Step 5 (platform.stepfun.com/docs/zh/step-plan/pricing.md, 分时段扣减);
+  // rows without a time band (Step 3.5 / 3.7 Flash) are billed the same at every hour and keep no suffix.
+  const step = s.match(/^Step Plan (Mini|Plus|Pro|Max)\s*\((?:(老客|新客)\s*)?(¥\d+)\)\s*(闲时|忙时|中间值)?$/);
+  if (step) {
+    const [, tier, cust, rmb, window] = step;
+    const custText = cust === "老客" ? ", existing subscribers" : "";
+    const winText = !window ? "" : window === "闲时" ? " (off-peak)" : window === "忙时" ? " (peak)" : " (mixed)";
+    return `Step Plan ${tier} ${rmb}${custText}${winText}`;
+  }
   return s;
 }
 
@@ -347,6 +359,8 @@ function detectPlanFlags(planName, planLocal = "") {
 //   Command Code: commandcode.ai/docs/resources/pricing-limits (5h $20, 7d $50, monthly $100)
 //   Factory Droid: docs.factory.com/pricing (rolling 5h, 7d, 30d)
 //   OpenCode Go: opencode.ai/docs/go (5h 20%, weekly 50%, monthly)
+//   OpenDesign Go: open-design.ai/model-credits (checked 2026-12-03): "Go has both 5-hour and 7-day windows" on Coding Plan
+//     credits, plus the monthly maximum; the 7-day window starts at subscription and resets every 7 days
 //   Ollama: ollama.com/blog/transparent-pricing (monthly credits, no 5h/weekly since
 //     2026-08-31; un-switched legacy subscribers keep 5h + weekly GPU-time limits)
 //   Kilo Pass: kilo.ai/pricing/kilo-pass (credit balance, no time windows)
@@ -362,6 +376,7 @@ function quotaWindowsForPlan(p) {
   if (/^kilo pass\b/i.test(p)) return [];
   if (/^ollama\b/i.test(p)) return ["monthly"];
   if (/^opencode\b/i.test(p)) return ["5h", "weekly", "monthly"];
+  if (/^opendesign go\b/i.test(p)) return ["5h", "weekly", "monthly"];
   if (/^glm coding\b/i.test(p)) return ["weekly", "5h"];
   if (/^minimax\b/i.test(p)) return ["5h", "weekly"];
   if (/^kimi\s+(?:moderato|allegretto|allegro|andante)\b/i.test(p)) return ["weekly", "5h", "monthly"];
@@ -417,6 +432,11 @@ function detectPlanAccess(planName, billing) {
   }
   if (/^opencode\b/i.test(p)) {
     return { openEndpoint: true, harness: "OpenCode / API" };
+  }
+  // open-design.ai/model-credits: an OpenDesign API key serves Codex, Claude Code, OpenCode and other agents
+  // (OpenAI Chat Completions / Responses, Anthropic Messages); the OpenDesign app shares the same credits.
+  if (/^opendesign go\b/i.test(p)) {
+    return { openEndpoint: true, harness: "Any CLI / API" };
   }
   if (/^glm coding\b/i.test(p)) {
     return { openEndpoint: true, harness: "Any CLI / API" };
@@ -488,6 +508,7 @@ function vendorFromPlan(planName, fallbackVendor) {
   if (/^devin\b/i.test(p)) return "Devin";
   if (/^droid\b/i.test(p)) return "Factory";
   if (/^opencode\b/i.test(p)) return "OpenCode";
+  if (/^opendesign\b/i.test(p)) return "OpenDesign";
   if (/^command code\b/i.test(p)) return "Command Code";
   if (/^ollama\b/i.test(p)) return "Ollama";
   if (/^deeprelay\b/i.test(p)) return "DeepRelay";

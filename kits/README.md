@@ -91,7 +91,7 @@ Every kit stops at ±10% precision over whole task [cycles](#glossary), or at th
 | Cursor Pro, Pro+, Ultra | [Cursor CLI](harness/cursor.md) | typed in | 2.5% of the monthly included $ | Untested |
 | Devin Pro, Max | [Devin](harness/devin.md) | typed in | 10% of the weekly limit | Untested |
 | Muse Code (not on the site yet) | [Muse Code](harness/muse.md) | typed in¹ | 10% of the weekly limit | Untested |
-| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan, OpenCode Go, OpenDesign Go (not on the site yet) | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi, Step and OpenDesign | weekly window 10%; monthly window 4% (whole-%) or 2.5% (decimal) | Untested |
+| Kimi, GLM Coding, MiniMax, 百炼 / Qwen Token Plan, DeepRelay, Ollama Cloud, Step Plan, MiMo Token Plan, OpenCode Go, OpenDesign Go | [API key, no harness](api-plan/README.md) | automatic; typed in for Kimi, Step and OpenDesign | weekly window 10%; monthly window 4% (whole-%) or 2.5% (decimal) | Untested |
 
 ¹ `--auto-meter` reads it automatically through an unofficial route.
 

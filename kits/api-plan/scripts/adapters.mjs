@@ -319,6 +319,7 @@ const opendesignPlan = (plan, usd, firstMonthUsd, base, card) => ({
   plan,
   usd,
   firstMonthUsd,
+  // the fee record for a combined.json without the plan; site rows win when present (site.mjs planFee)
   notOnSite: true,
   source: "https://go.open-design.ai/",
   allowanceSource: OPENDESIGN_SOURCE,
@@ -387,6 +388,14 @@ const opencodePlan = (plan, pick) => ({
 const PCT = (window, label) => ({ unit: "%", capacity: 100, monthFactor: monthFactor(window).perMonth, monthFactorSource: monthFactor(window).source, label });
 /** A window in its own unit (credits, tokens); month factor from the shared table. */
 const UNIT = (window, unit, label) => ({ unit, capacity: null, monthFactor: monthFactor(window).perMonth, monthFactorSource: monthFactor(window).source, label });
+
+/**
+ * Step Plan rows: the site's Step 5 value at the peak rate (忙时) and at the off-peak rate (闲时). Peak hours deduct 2× Credit
+ * (platform.stepfun.com/docs/zh/step-plan/pricing.md, 分时段扣减); no middle value is published, so there is no (mixed) row.
+ * The (off-peak) name is not in `plans` (off-peak rows are hidden by default on the site) but --plan takes it.
+ */
+export const STEP_PEAK_NOTE =
+  "(peak): the site's value for calls Monday–Friday 09:00–12:00 and 14:00–18:00 Beijing time; (off-peak): every other hour. Pick (peak) when the whole run falls in those hours, else the same plan name with (off-peak).";
 
 export const ADAPTERS = {
   kimi: {
@@ -534,10 +543,15 @@ export const ADAPTERS = {
   },
   step: {
     id: "step",
-    defaultModel: "step-5-preview",
+    // Step 5 replaced Step 5 Preview as the flagship; both stay on the plan
+    // (platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api.md, checked 2026-12-03)
+    defaultModel: "step-5",
     provider: "StepFun Step Plan",
-    plans: ["Mini", "Plus", "Pro", "Max"],
+    // on sale since 2026-11-20: Plus, Pro, Max ¥399; Mini and Max ¥699 renew for existing subscribers only
+    // (platform.stepfun.com/docs/zh/announcements/step-plan-tier-adjustment.md)
+    plans: ["Plus", "Pro", "Max", "Mini (existing subscribers)", "Max ¥699 (existing subscribers)"],
     planTest: (p) => /^Step Plan\b/.test(p),
+    peakNote: STEP_PEAK_NOTE,
     env: "STEPFUN_API_KEY",
     api: "openai",
     base: {
@@ -611,6 +625,7 @@ export const ADAPTERS = {
     plans: ["Go", "Go Plus", "Go Pro", "Go Max"],
     planTest: (p) => /^OpenDesign Go\b/.test(p),
     planTable: [
+      // on the site since Fei2411 added opendesign_go (2026-11-23): a refreshed combined.json supplies the fee
       opendesignPlan("OpenDesign Go", 10, 8, { "5h": 5, weekly: 15, monthly: 60 }, { "5h": 18, weekly: 55, monthly: 220 }),
       opendesignPlan("OpenDesign Go Plus", 20, 16, { weekly: 20, monthly: 80 }, { weekly: 74, monthly: 290 }),
       opendesignPlan("OpenDesign Go Pro", 100, 80, { weekly: 45, monthly: 180 }, { weekly: 90, monthly: 660 }),

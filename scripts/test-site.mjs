@@ -300,6 +300,34 @@ test("AA API is the source of ≥ 90% of measured AA variants", () => {
   }
 });
 
+// Step 5 (AA slug step-5, released 2026-11-30) and Step 5 Preview (step-5-preview) are two models on AA; neither inherits the other's values.
+test("Step 5 and Step 5 Preview: separate base models; Step 5 carries AA's own Intelligence Index and cost per task", async () => {
+  const { gunzipSync } = await import("node:zlib");
+  const snap = JSON.parse(gunzipSync(fs.readFileSync(path.join(ROOT, "data", "aa-api", "models-free.json.gz"))).toString("utf8"));
+  const aa = (slug) => snap.data.find((m) => m.slug === slug) || null;
+  const step5 = entries.filter((e) => e.baseModelId === "step-5" && e.intelligenceIndex != null && !e.effortEstimate);
+  const preview = entries.filter((e) => e.baseModelId === "step-5-preview" && e.intelligenceIndex != null && !e.effortEstimate);
+  for (const e of [...step5, ...preview]) assert.equal(e.modelCreator, "StepFun", `${e.id}: creator ${e.modelCreator}`);
+  assert.ok(!step5.some((e) => /preview/i.test(e.modelDisplay)) && !preview.some((e) => !/preview/i.test(e.modelDisplay)), "a Step 5 row shows the Preview name or the reverse");
+  const a5 = aa("step-5");
+  const ap = aa("step-5-preview");
+  if (a5 && step5.length) {
+    const ii = a5.evaluations.artificial_analysis_intelligence_index;
+    const cpt = a5.artificial_analysis_intelligence_index_cost?.cost_per_task?.total_cost;
+    for (const e of step5) {
+      assert.ok(Math.abs(e.intelligenceIndex - ii) < 0.35, `${e.id}: II ${e.intelligenceIndex}, AA Step 5 ${ii}`);
+      if (cpt > 0) assert.ok(Math.abs(e.aaCostPerTaskUsd - cpt) <= 0.02 * cpt, `${e.id}: $/task ${e.aaCostPerTaskUsd}, AA Step 5 ${cpt}`);
+      assert.equal(e.aaUrl, "https://artificialanalysis.ai/models/step-5", e.id);
+    }
+  }
+  if (ap && preview.length && a5) {
+    const iiP = ap.evaluations.artificial_analysis_intelligence_index;
+    for (const e of preview) assert.ok(Math.abs(e.intelligenceIndex - iiP) < 0.35, `${e.id}: II ${e.intelligenceIndex}, AA Step 5 Preview ${iiP}`);
+  }
+  // Fei2411's step-5 rows (Step 5 正式版) stay on step-5
+  for (const e of entries.filter((x) => /^stepfun_.*::step-5(@|$)/.test(x.id))) assert.equal(e.baseModelId, "step-5", e.id);
+});
+
 test("AA API fixture: name and slug map to base slug + level", () => {
   const cases = [
     ["Claude Opus 5.5 (High, Default Fallback)", "claude-opus-5-5-high", "claude-opus-5-5", "high", false, "Claude Opus 5.5"],

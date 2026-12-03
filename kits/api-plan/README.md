@@ -49,10 +49,10 @@ Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glo
 | `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | `qwen4-max` | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | Untested |
 | `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | `deepseek-v4.1-flash-1017` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | Untested |
 | `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | `glm-5.3` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | Untested |
-| `step` | Step Plan Mini, Plus, Pro, Max | `STEPFUN_API_KEY` | `step-5-preview` | manual | dashboard | https://platform.stepfun.com/step-plan | Untested |
+| `step` | Step Plan Plus, Pro, Max; Mini, Max ¥699 (existing subscribers) | `STEPFUN_API_KEY` | `step-5` | manual | dashboard | https://platform.stepfun.com/step-plan | Untested |
 | `mimo` | MiMo Token Plan Lite, Standard, Pro, Max | `MIMO_API_KEY` (`tp-…`) | `mimo-v2.6-pro` | automatic | `GET token-plan-cn.xiaomimimo.com/v1/platform/token_plan` (documented) | https://platform.xiaomimimo.com/#/console/plan-manage | Untested |
 | `opencode` | OpenCode Go, Go Plus, Go Teams | `OPENCODE_API_KEY` | `glm-5.3` | automatic | `GET opencode.ai/inference/go/v1/usage` (documented) | https://opencode.ai/console/go | Untested |
-| `opendesign` | OpenDesign Go, Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | `minimax-m3.1-flash` | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
+| `opendesign` | OpenDesign Go; Go Plus, Go Pro, Go Max (not on the site yet) | `COROUTER_API_KEY` (`sk-amr_…`) | `minimax-m3.1-flash` | manual (% used: weekly, 5-hour) | dashboard | https://open-design.ai/cloud/dashboard | Untested |
 
 `--model` takes the provider's API name; GLM also takes the site's form (`glm-5-3` for `glm-5.3`).
 
@@ -79,7 +79,7 @@ Factors: `kits/lib/windows.mjs`, shared by every kit. With several windows, the 
 |---|---|
 | API price | `public/data/combined.json` `aaPricing` for the model, or `--price input,cached,output` |
 | Plan fee | the site's USD fee; CNY plans at the site's USD/CNY rate, CNY fee recorded |
-| Plan fee, plans not on the site | `planTable` in `kits/api-plan/scripts/adapters.mjs` (OpenDesign Go: https://go.open-design.ai/) |
+| Plan fee, plans not on the site | `planTable` in `kits/api-plan/scripts/adapters.mjs` (OpenDesign Go Plus, Go Pro, Go Max: https://go.open-design.ai/) |
 | Stated $ per window (`opencode`, `opendesign`) | `planTable` in `kits/api-plan/scripts/adapters.mjs`, per plan and `--model` |
 | Site multiple | `combined.json` `subsidyMultiple` for the plan and model |
 
@@ -153,6 +153,8 @@ Required: list the plan names your provider takes:
     node kits/api-plan/scripts/api-plan.mjs plans --provider glm
 
 GLM plans come as `(peak)` and `(mixed)`: `(peak)` is the site's value for calls in GLM's peak hours, `(mixed)` the value between peak and off-peak. Pick `(peak)` when the whole run falls in peak hours, else `(mixed)`.
+
+Step Plan plans come as `(peak)`: the site's value for calls Monday–Friday 09:00–12:00 and 14:00–18:00 Beijing time. Pick `(peak)` when the whole run falls in those hours, else pass the same plan name with `(off-peak)`.
 
 Required: check the setup; it must end with `ok`:
 

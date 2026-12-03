@@ -613,6 +613,64 @@
         "unlock google health premium ($9.99/mo value) included for access to health coaching that’s built with gemini and made for you (eligible device required).9"
       ]
     },
+    "https://open-design.ai/model-credits/": {
+      "state": "ok",
+      "hash": "92bb401cc1340d9e",
+      "priceLines": 14,
+      "lines": [
+        "1. how credits are used and what happens when they run out",
+        "2. credits by plan",
+        "5. use credits in other agents with an opendesign api key",
+        "after you receive the black friday unlimited-usage benefit, calls to deepseek v4.1 flash, deepseek v4.1 flash eco, hunyuan 4 flash, and four image-generation models (gpt image 2.0, nano banana 2, seedream 5.0, and seedream 5.5) do not consume model credits during the benefit period. after the benefi",
+        "during the campaign, your first api credit top-up earns an extra 50% in bonus api credits, up to $1,500. in addition, a single api credit top-up over $200, $500, $1,000, or $3,000 earns 10%, 15%, 20%, or 25% of the top-up amount as bonus api credits, based on the highest threshold exceeded. for exam",
+        "go $10 $220 $0 $220 $55 $18",
+        "go max $200 $1,410 $300limited-time 50% bonus $1,110bonus $150 no limit window",
+        "go plus $20 $310 $20 $290bonus $74 no limit window",
+        "go pro $100 $780 $120limited-time 20% bonus $660bonus $90 no limit window",
+        "go uses coding plan credits only and has no additional top model credits. after reaching a 5-hour or 7-day limit, wait for the corresponding window to reset.",
+        "monthly maximum maximum credits per 7-day window maximum credits per 5-hour window",
+        "prices are regular monthly subscription prices, excluding introductory and annual discounts. other amounts are model usage credits, not cash balances or fixed request counts. the 7-day and 5-hour limits apply only to coding plan credits. top model credits have no such windows and are granted and res",
+        "the 7-day and 5-hour windows apply only to coding plan credits. top model credits are not subject to these two windows.",
+        "these windows apply only to coding plan credits: go has both 5-hour and 7-day windows; plus, pro, and max have only a 7-day window. top model credits have neither window and are granted and reset per billing cycle."
+      ]
+    },
+    "https://open-design.ai/pricing/": {
+      "state": "ok",
+      "hash": "633c7b1a2560a065",
+      "priceLines": 30,
+      "lines": [
+        "$1,200 1st yr, then renews at $2,400/yr",
+        "$1,410",
+        "$10",
+        "$100",
+        "$120",
+        "$120/ mo",
+        "$15",
+        "$168 1st yr, then renews at $240/yr",
+        "$20",
+        "$20/ mo",
+        "$200",
+        "$220",
+        "$300/ mo",
+        "$310",
+        "$60",
+        "$720 1st yr, then renews at $1,200/yr",
+        "$780",
+        "$84 1st yr, then renews at $120/yr",
+        "+$20",
+        "+$200",
+        "+$75",
+        "+$750",
+        "pay $1,000 · get $1,200 total",
+        "pay $200 · get $220 total",
+        "pay $3,000 · get $3,750 total",
+        "pay $500 · get $575 total",
+        "up to $1,110/ mo",
+        "up to $220/ mo",
+        "up to $290/ mo",
+        "up to $660/ mo"
+      ]
+    },
     "https://opencode.ai/docs/go": {
       "state": "ok",
       "hash": "7d76facacf328c0f",
@@ -756,6 +814,38 @@
         "￥1,428",
         "￥5,628",
         "￥588"
+      ]
+    },
+    "https://platform.stepfun.com/docs/zh/announcements/step-plan-tier-adjustment.md": {
+      "state": "ok",
+      "hash": "0bee4bf489856281",
+      "priceLines": 8,
+      "lines": [
+        "> 不会。本次调整只影响新购，调整前已订阅的 max 保持每月 40,000m credit 与 ¥699 的价格，自动续费同样按原价格扣款。",
+        "| max | 20,000m | ¥399 | ¥1,129 | ¥4,266 |",
+        "| plus | 1,600m | ¥99 | ¥269 | ¥936 |",
+        "| pro | 8,000m | ¥199 | ¥539 | ¥1,860 |",
+        "| 付费升级 | mini 可升级至 plus、pro 或 max。max（40,000m / ¥699）与新 max 属同一档位，不展示升级入口 |",
+        "自北京时间 2026 年 11 月 20 日起，step plan 在售档位调整为 plus、pro、max：mini 停止新购，max 调整为每月 20,000m credit、月付 ¥399。已订阅的套餐不受影响。",
+        "表中 m 表示百万 credit。季付和年付按所选周期一次性支付，credit 仍按月发放，分别发放 3 次和 12 次。档位的完整说明见[套餐与计费](https://platform.stepfun.com/docs/zh/step-plan/pricing.md#套餐档位)。",
+        "调整前已订阅 mini 或 max（40,000m / ¥699）的用户，订阅期内的月度 credit、价格与计费方式均不受影响，可正常使用至订阅到期。"
+      ]
+    },
+    "https://platform.stepfun.com/docs/zh/step-plan/pricing.md": {
+      "state": "ok",
+      "hash": "a743418f7393866d",
+      "priceLines": 10,
+      "lines": [
+        "> mini 已停止新购。2026 年 11 月 20 日前已订阅 mini 或 max（40,000m / ¥699）的用户，原套餐的额度与价格在订阅期内保持不变，到期后的续费与重新购买规则见 [step plan 套餐档位调整公告](https://platform.stepfun.com/docs/zh/announcements/step-plan-tier-adjustment.md#原套餐权益保留规则)。",
+        "credit 与支付金额按 1 元 = 1,000,000 credit 换算。订阅后，每月发放对应档位的 credit；当期剩余额度到期后清零，不结转至下一周期。",
+        "| max | 20,000m | ¥399 | ¥1,129 | ¥4,266 |",
+        "| plus | 1,600m | ¥99 | ¥269 | ¥936 |",
+        "| pro | 8,000m | ¥199 | ¥539 | ¥1,860 |",
+        "| 大油包 | ¥99 | 1600m |",
+        "| 小油包 | ¥49 | 400m |",
+        "当月套餐 credit 用尽后，可购买加油包补充额度。加油包仅向已订阅 step plan 的用户开放，有效期为 30 天，与套餐有效期分别计算。",
+        "表中 m 表示百万 credit。季付和年付按所选周期一次性支付，credit 仍按月发放，分别发放 3 次和 12 次。",
+        "通过 step plan 调用 step 5 或 step 5 preview 时，credit 消耗与调用时段有关。同等用量下，高峰时段消耗的 credit 为低谷时段的 2 倍。"
       ]
     },
     "https://platform.stepfun.com/step-plan": {
