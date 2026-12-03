@@ -76,6 +76,8 @@ Claude Code: on a plan `kits/status.json` lists as untested, send the meters `pr
 
 [Methods](METHODS.md): where each plan's usage meter is and how a kit reads it.
 
+Prices come from the live site data (cached 6 h); offline: the repo copy. `--site <path>` uses a file. `AIPV_SITE_OFFLINE=1` skips the download.
+
 Every kit stops at ±10% precision over whole task [cycles](#glossary), or at the cap in the table.
 
 | Plans | Tool | Usage reading | Standard uses, at most | Status |

@@ -42,12 +42,11 @@ import * as Smoke from "../../lib/smoke.mjs";
 import { claimTag, freeTag, tagBase, tagLine } from "../../lib/tags.mjs";
 import * as DT from "../../lib/detach.mjs";
 import { cli as billingCheck } from "../../lib/billing/run.mjs";
+import { loadSiteData, mergeSiteData } from "../../lib/site-data.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 export const KIT_VERSION = "1.1.0";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
-const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
-const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
 // API_PLAN_SCRATCH (tests): runs and results go under it.
 const SCRATCH = process.env.API_PLAN_SCRATCH ? path.resolve(process.env.API_PLAN_SCRATCH) : null;
 const RESULTS_DIR = SCRATCH ? path.join(SCRATCH, "results") : path.join(KIT_DIR, "results");
@@ -108,10 +107,19 @@ const numOpt = (a, k, dflt) => {
 // Context: adapter, key, prices, plan
 // ---------------------------------------------------------------------------------------------
 
-function loadSite(a) {
-  const p = typeof a.site === "string" ? path.resolve(a.site) : DEFAULT_SITE;
-  if (!fs.existsSync(p)) fail(`${p} not found: pass --site <path to public/data/combined.json>`);
-  return JSON.parse(fs.readFileSync(p, "utf8"));
+/** The site data of this invocation (kits/lib/site-data.mjs): live, cached 6 h, else the repo copy; --site <file> uses a file. main() loads it once. */
+let SITE = null;
+async function initSite(a) {
+  try {
+    SITE ||= await loadSiteData({ site: typeof a.site === "string" ? a.site : null });
+  } catch (err) {
+    fail(err.message);
+  }
+  return SITE;
+}
+function loadSite() {
+  if (!SITE) fail("site data not loaded");
+  return SITE.data;
 }
 
 function context(a, { needModel = true } = {}) {
@@ -162,7 +170,7 @@ function context(a, { needModel = true } = {}) {
   const meterUrl = typeof a["meter-url"] === "string" ? a["meter-url"] : adapter.meter.url ? adapter.meter.url[region || "default"] || adapter.meter.url.default : null;
   const cliBin = adapter.meter.cli ? (typeof a[adapter.meter.cli.option] === "string" ? a[adapter.meter.cli.option] : adapter.meter.cli.bin) : null;
   // one random session id per process (OpenCode Go asks for a stable one); not a secret
-  return { adapter, region, api, baseUrl, key, mode, site, model, siteModel, price, fee, ref, allowance, session: `ai-plan-value-${randomUUID()}`, meterUrl, cliBin, expectModel: typeof a["expect-model"] === "string" ? a["expect-model"] : null };
+  return { adapter, region, api, baseUrl, key, mode, site, siteData: SITE.siteData, model, siteModel, price, fee, ref, allowance, session: `ai-plan-value-${randomUUID()}`, meterUrl, cliBin, expectModel: typeof a["expect-model"] === "string" ? a["expect-model"] : null };
 }
 
 /** Default plan window: the adapter's, or for a dollar-allowance plan the one that runs out first. */
@@ -662,7 +670,7 @@ async function cmdSmoke(a) {
     for (const id of ["usage", "model", "meter-auto", "meter-fields", "meter-manual", "turn-usage", "cached", "meter-moved"]) if (!S.get(id)) S.add(id, "skipped", why);
   }
 
-  const report = Smoke.buildReport({ kit: "api-plan", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion, plan: typeof a.plan === "string" ? a.plan : null, model: ctx.model, steps: S.steps, fields, critical: ["endpoint", "key", "prompt"], clean, secrets: [...SECRETS] });
+  const report = Smoke.buildReport({ kit: "api-plan", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion, plan: typeof a.plan === "string" ? a.plan : null, model: ctx.model, steps: S.steps, fields, critical: ["endpoint", "key", "prompt"], clean, secrets: [...SECRETS], siteData: ctx.siteData });
   const file = Smoke.writeReport(RESULTS_DIR, report);
   Smoke.printReport(report, file, log, { setup: ["endpoint", "key"] });
   if (report.result === "fails") process.exitCode = 1;
@@ -780,6 +788,7 @@ async function cmdRun(a) {
     price: ctx.price,
     fee: ctx.fee,
     siteRef: ctx.ref,
+    siteData: ctx.siteData,
     allowance: ctx.allowance,
     workload: arm ? { version: `arms-${ARM_WORKLOAD_VERSION}`, hash: armWorkloadHash() } : { version: WORKLOAD_VERSION, hash: workloadHash() },
     arm,
@@ -1014,6 +1023,8 @@ function analyseAndWrite(a) {
   const run = JSON.parse(fs.readFileSync(p, "utf8"));
   const res = analyseRun(run);
   res.generatedAt = nowIso();
+  // the run priced at the site data loaded when it started (run.json price, fee, siteRef)
+  res.siteData = run.siteData ?? null;
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const out = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `${run.tag}.json`);
   fs.writeFileSync(out, redact(JSON.stringify(res, null, 2)) + "\n");
@@ -1073,6 +1084,7 @@ function cmdPool(a) {
     fail(err.message.replace(/\|/g, " "));
   }
   out.generatedAt = nowIso();
+  out.siteData = mergeSiteData(results.map((r) => r.siteData));
   const slug = (s) => String(s || "no-plan").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `weights-${slug(out.plan ?? out.adapter)}-${slug(out.model)}-pooled.json`);
@@ -1125,6 +1137,7 @@ function cmdWeights(a) {
   if (!(Number.isInteger(boot) && boot >= 20)) fail("--boot: a whole number, 20 or more");
   const out = WT.fitRuns({ records, holdout, boot, seed: a.seed != null ? Number(a.seed) : 1, kitVersion: KIT_VERSION, set: typeof a.set === "string" ? a.set : null });
   out.generatedAt = nowIso();
+  out.siteData = mergeSiteData(records.map((r) => r.siteData));
   const slug = (s) => String(s || "no-plan").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `weights-${slug(records[0].fee?.plan ?? records[0].adapter)}-${slug(records[0].model)}.json`);
@@ -1294,6 +1307,7 @@ run options
   --bl / --deeprelay <path>   meter CLI
   --price i,c,o       USD per 1M tokens: input, cached input, output
   --site-model <id>   combined.json baseModelId for the price and site multiple
+  --site <file>       combined.json to price from (default: the live site data, cached 6 h)
   --expect-model <m>  model name the responses carry
   --capacity N        window size when the meter does not report it
   --max-usd N         stop at N API $ (default 3 × the expected $ of --max-pct points)
@@ -1310,6 +1324,7 @@ async function main() {
   const a = parseArgs(process.argv.slice(2));
   const cmd = a._[0];
   if (!cmd || a.help || cmd === "help") return log(HELP);
+  if (["plans", "smoke", "check", "run", "estimate", "start"].includes(cmd)) await initSite(a);
   if (cmd === "providers") return cmdProviders();
   if (cmd === "plans") return cmdPlans(a);
   if (cmd === "smoke") return cmdSmoke(a);

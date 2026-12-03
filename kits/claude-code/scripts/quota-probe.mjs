@@ -41,6 +41,8 @@ import { SESSION_ENV } from "../../lib/detach.mjs";
 import { freeTag } from "../../lib/tags.mjs";
 import { runMisses } from "../../lib/misses/index.mjs";
 import { cli as billingCheck } from "../../lib/billing/run.mjs";
+import { loadSiteData } from "../../lib/site-data.mjs";
+import { modelKeys } from "../../lib/misses/prices.mjs";
 
 /**
  * The probe's run cap in points of the bar under test: 10 on a whole-% meter, 5 when the readings
@@ -861,6 +863,31 @@ export function armDecide({ pts, start, share, precision = DEFAULT_PRECISION, ba
   return { stop: false, decision: d };
 }
 
+/**
+ * The site data next to the probe's prices. The probe prices at data/quota-weights/prices.json,
+ * the file the fitter (scripts/fit-quota-weights.mjs) checks every submission's
+ * prices_usd_per_mtok against, so a live price would fail that check; the site data only flags a
+ * stale prices.json. Returns the site data's { source, generatedAt }, or null when none loads.
+ */
+export async function sitePriceCheck(model, price, siteOpt = null) {
+  let site;
+  try {
+    site = await loadSiteData({ site: typeof siteOpt === "string" ? siteOpt : null });
+  } catch (err) {
+    log(`site data: ${err.message}`);
+    return null;
+  }
+  const keys = modelKeys(model);
+  const ok = (p) => p && [p.inputPer1M, p.cacheHitPer1M, p.outputPer1M].every(Number.isFinite);
+  const e = keys.map((k) => site.data.entries.find((x) => x.baseModelId === k && ok(x.aaPricing))).find(Boolean);
+  if (e) {
+    const pairs = [["input", e.aaPricing.inputPer1M], ["output", e.aaPricing.outputPer1M], ["cacheRead", e.aaPricing.cacheHitPer1M]];
+    const diff = pairs.filter(([k, v]) => Math.abs(price[k] * 1e6 - v) > 0.01 * v);
+    if (diff.length) log(`warning: data/quota-weights/prices.json differs from the site data for ${model} (${diff.map(([k, v]) => `${k} $${Number((price[k] * 1e6).toFixed(6))} vs $${v}`).join(", ")}): the probe keeps prices.json, which the fitter checks`);
+  }
+  return site.siteData;
+}
+
 export async function runProbe(opts) {
   const dry = Boolean(opts["dry-run"]);
   const bar = opts.bar;
@@ -874,6 +901,8 @@ export async function runProbe(opts) {
   const prices = QW.loadPrices();
   const price = QW.priceFor(prices, opts.model);
   if (!price) fail(`no list price for ${opts.model} in data/quota-weights/prices.json`);
+  // a dry run is simulated and never submitted: no site data
+  const siteData = dry ? null : await sitePriceCheck(opts.model, price, opts.site);
   const usdOf = (r) => QW.KINDS.reduce((a, k) => a + (r[QW.TOKEN_FIELD[k]] || 0) * price[k], 0);
   let P = (PARITY_GUESS[opts.plan] || PARITY_GUESS.max)[opts.class][bar];
 
@@ -939,6 +968,8 @@ export async function runProbe(opts) {
     points_per_arm: unanchored ? opts.points ?? UNANCHORED_POINTS : opts.points ?? null,
     stop_rule: fixedPoints || unanchored ? null : { rule: "tick-aligned whole cycles, per arm", precision, cycleLength: 1, maxPct: null, armMaxPct: null, capSlackPp: CAP_SLACK_PP, minCycles: MIN_PRECISION_CYCLES, fitMinPoints: FIT_MIN_POINTS, arms: {} },
     prices_usd_per_mtok: Object.fromEntries(QW.KINDS.map((kk) => [kk, Number((price[kk] * 1e6).toFixed(6))])),
+    prices_source: "data/quota-weights/prices.json",
+    site_data: siteData,
     raw: { url: null, sha256: null },
     probe_version: PROBE_VERSION,
     client_flags: opts.class === "sdk" ? "-p --input-format stream-json --output-format stream-json --verbose --tools '' --strict-mcp-config" + (opts["no-safe-mode"] ? "" : " --safe-mode") : `TUI --strict-mcp-config${opts["no-safe-mode"] ? "" : " --safe-mode"} --settings statusLine`,
@@ -1168,6 +1199,7 @@ async function recordHoldout(a) {
   if (process.env.CLAUDE_CODE_ENTRYPOINT) fail("CLAUDE_CODE_ENTRYPOINT is set in this shell: unset CLAUDE_CODE_ENTRYPOINT and restart the terminal.");
   const price = QW.priceFor(QW.loadPrices(), model);
   if (!price) fail(`no list price for ${model} in data/quota-weights/prices.json`);
+  const siteData = await sitePriceCheck(model, price, a.site);
   const acct = accountHash(a["account-label"]);
   if (!acct) fail("no account id found in ~/.claude.json (oauthAccount.accountUuid): pass --account-label <any stable private string>");
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "quota-probe-holdout-"));
@@ -1217,6 +1249,8 @@ async function recordHoldout(a) {
     holdout: true,
     segmenting: "point",
     prices_usd_per_mtok: Object.fromEntries(QW.KINDS.map((k) => [k, Number((price[k] * 1e6).toFixed(6))])),
+    prices_source: "data/quota-weights/prices.json",
+    site_data: siteData,
     raw: { url: null, sha256: null },
     probe_version: PROBE_VERSION,
     started_at: new Date(t0).toISOString(),
@@ -1339,9 +1373,9 @@ run options
 const MISSES_RESULTS = process.env.CLAUDE_CODE_KIT_SCRATCH ? path.join(path.resolve(process.env.CLAUDE_CODE_KIT_SCRATCH), "results") : path.join(path.dirname(__filename), "..", "results");
 
 /** Within-turn cache behaviour of the user's own transcripts (kits/lib/misses). No calls. */
-function cmdMisses(a) {
+async function cmdMisses(a) {
   try {
-    runMisses({ tools: ["claude-code"], a, kit: "claude-code", kitVersion: PROBE_VERSION, resultsDir: MISSES_RESULTS, log, dirs: { claudeCode: typeof a["projects-dir"] === "string" ? path.resolve(a["projects-dir"]) : undefined }, extraRoots: [JOBS_DIR] });
+    await runMisses({ tools: ["claude-code"], a, kit: "claude-code", kitVersion: PROBE_VERSION, resultsDir: MISSES_RESULTS, log, dirs: { claudeCode: typeof a["projects-dir"] === "string" ? path.resolve(a["projects-dir"]) : undefined }, extraRoots: [JOBS_DIR] });
   } catch (e) {
     fail(e.message);
   }

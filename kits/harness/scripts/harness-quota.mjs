@@ -15,7 +15,8 @@
  * back to manual when that fails or when the reading stays flat while API $ accumulates
  * (lib/stuck.mjs). Adapters with meter.autoDefault (antigravity) read automatically unless
  * --manual or --auto-meter off. Tokens per call or per task come from the harness's own logs or
- * JSON output; API $ uses combined.json aaPricing; fees come from scripts/billing-periods.mjs.
+ * JSON output; API $ uses the site data's aaPricing (kits/lib/site-data.mjs: live, cached 6 h, else
+ * the repo copy; --site <file> uses a file); fees come from scripts/billing-periods.mjs.
  *
  * Each task runs in its own folder under ~/.cache/harness-quota-runs/<tag>/ with the harness's
  * sandbox limiting writes to that folder. Run manifests, logs and results stay in
@@ -35,6 +36,7 @@ import { stopCheck } from "../../lib/cycles.mjs";
 import { fitReadings } from "./lib/fit.mjs";
 import { askReading, lineReader } from "./lib/manual.mjs";
 import { DEFAULT_SITE, feeFor, loadSite, priceFor, siteMultiple } from "./lib/site.mjs";
+import { loadSiteData } from "../../lib/site-data.mjs";
 import { harnessProcesses, hhmm, nowIso, otherProcesses, parseArgs, redact, sleep, splitJsonStream, sq, whichBin } from "./lib/util.mjs";
 import * as DT from "../../lib/detach.mjs";
 import { launcherLine } from "../../lib/detach.mjs";
@@ -74,6 +76,18 @@ const fail = (msg) => {
   process.exit(1);
 };
 
+/** The site data of this invocation (kits/lib/site-data.mjs), loaded once by main() for the commands that price. */
+let SITE = null;
+async function initSite(a) {
+  try {
+    SITE ||= await loadSiteData({ site: typeof a.site === "string" ? a.site : null });
+  } catch (e) {
+    fail(e.message);
+  }
+  return SITE;
+}
+const siteData = () => SITE?.siteData ?? null;
+
 function setup(a, { needPlan = true } = {}) {
   let ad;
   try {
@@ -94,12 +108,7 @@ function setup(a, { needPlan = true } = {}) {
   } else if (a.effort) fail(`${ad.name} takes no --effort`);
   const window = typeof a.window === "string" ? a.window : (plan && ad.meter.windowFor?.(plan)) || ad.meter.window;
   if (!ad.meter.windows[window]) fail(`--window ${Object.keys(ad.meter.windows).join(" | ")}`);
-  let site;
-  try {
-    site = loadSite(typeof a.site === "string" ? a.site : DEFAULT_SITE);
-  } catch (e) {
-    fail(e.message);
-  }
+  const site = SITE?.data ?? loadSite(typeof a.site === "string" ? a.site : DEFAULT_SITE);
   const siteModelId = ad.siteModelId(model);
   let price;
   try {
@@ -682,7 +691,7 @@ export function smokeStuck({ ad, first, second, usage, model, plan, window, stuc
   let usd = 0;
   let usdPerPp = null;
   try {
-    const s = site || loadSite(DEFAULT_SITE);
+    const s = site || SITE?.data || loadSite(DEFAULT_SITE);
     const id = ad.siteModelId(model);
     usd = priceTasks([{ usage }], priceFor(s, id), model).cum[1] ?? 0;
     if (plan) usdPerPp = siteUsdPerPp({ siteMultiple: siteMultiple(s, plan, id, null)?.value, feeUsd: planFee(ad, plan, s)?.usd, windowsPerMonth: ad.meter.windows[window].perMonth });
@@ -887,7 +896,7 @@ async function cmdSmoke(a) {
   if (base) fs.rmSync(base, { recursive: true, force: true });
 
   const secrets = ["DEVIN_API_KEY", "KIMI_CODE_API_KEY", "MISTRAL_API_KEY", "DEVIN_ORG_ID"].map((k) => process.env[k]).filter(Boolean);
-  const report = Smoke.buildReport({ kit: "harness", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion: version, plan, model, steps: S.steps, fields, flags, critical: ["binary", "prompt"], clean, secrets });
+  const report = Smoke.buildReport({ kit: "harness", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: ad.id, toolVersion: version, plan, model, steps: S.steps, fields, flags, critical: ["binary", "prompt"], clean, secrets, siteData: siteData() });
   const hits = secretHits(report);
   if (hits.length) fail(`report not written: ${hits.map((h) => `${h.path} (${h.kind})`).join(", ")}`);
   const file = Smoke.writeReport(RESULTS_DIR, report);
@@ -907,12 +916,7 @@ function analyseAndWrite(a) {
   const manifest = JSON.parse(fs.readFileSync(mp, "utf8"));
   const ad = ADAPTERS[manifest.harness?.id];
   if (!ad) fail(`unknown harness ${manifest.harness?.id} in ${mp}`);
-  let site;
-  try {
-    site = loadSite(typeof a.site === "string" ? a.site : DEFAULT_SITE);
-  } catch (e) {
-    fail(e.message);
-  }
+  const site = SITE?.data ?? loadSite(typeof a.site === "string" ? a.site : DEFAULT_SITE);
   let price;
   try {
     price = priceFor(site, manifest.siteModelId);
@@ -921,6 +925,7 @@ function analyseAndWrite(a) {
   }
   const res = analyse({ manifest, price, fee: planFee(ad, manifest.plan, site), site: siteMultiple(site, manifest.plan, manifest.siteModelId, manifest.effort), sameModel: ad.sameModel });
   res.generatedAt = nowIso();
+  res.siteData = siteData();
   const hits = secretHits(res);
   if (hits.length) fail(`result not written: ${hits.map((h) => `${h.path} (${h.kind})`).join(", ")}`);
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
@@ -1030,7 +1035,7 @@ function cmdStatus(a) {
 export const MISSES_HARNESSES = ["kimi", "qwen", "gemini"];
 
 /** Within-turn cache behaviour of the user's own sessions in one harness (kits/lib/misses). No calls. */
-function cmdMisses(a) {
+async function cmdMisses(a) {
   const id = String(a.harness || "").toLowerCase();
   if (!ADAPTERS[id]) fail(`--harness ${Object.keys(ADAPTERS).join(" | ")}`);
   if (!MISSES_HARNESSES.includes(id)) {
@@ -1039,7 +1044,7 @@ function cmdMisses(a) {
   }
   const file = (k) => (typeof a[k] === "string" ? path.resolve(a[k]) : undefined);
   try {
-    runMisses({ tools: [id], a, kit: "harness", kitVersion: KIT_VERSION, resultsDir: RESULTS_DIR, log, telemetry: { qwen: file("qwen-telemetry"), gemini: file("gemini-telemetry") }, dirs: { kimi: file("kimi-home"), qwen: file("qwen-home"), gemini: file("gemini-home") }, extraRoots: [WORK_BASE, RUNS_DIR] });
+    await runMisses({ tools: [id], a, kit: "harness", kitVersion: KIT_VERSION, resultsDir: RESULTS_DIR, log, telemetry: { qwen: file("qwen-telemetry"), gemini: file("gemini-telemetry") }, dirs: { kimi: file("kimi-home"), qwen: file("qwen-home"), gemini: file("gemini-home") }, extraRoots: [WORK_BASE, RUNS_DIR] });
   } catch (e) {
     fail(e.message);
   }
@@ -1081,7 +1086,7 @@ run options
   --arm               A coding tasks (default) | B low-cache prompts
   --tag               run name (default: the first free <harness>-<plan>-<arm>N)
   --bin               harness binary
-  --site              combined.json (default public/data/combined.json)
+  --site              combined.json (default: the live site data, cached 6 h; offline: the repo copy)
   --gemini-sandbox    docker | podman | sandbox-exec (Gemini CLI)
   --qwen-sandbox      docker | podman | sandbox-exec (Qwen Code)
   --bl                bl binary for the Qwen Code automatic meter
@@ -1102,6 +1107,7 @@ async function main() {
   const a = parseArgs(process.argv.slice(2));
   const cmd = a._[0];
   if (!cmd || a.help || cmd === "help") return log(HELP);
+  if (["smoke", "check", "plans", "run", "analyse", "analyze", "start"].includes(cmd)) await initSite(a);
   if (cmd === "smoke") return cmdSmoke(a);
   if (cmd === "check") return cmdCheck(a);
   if (cmd === "plans") return cmdPlans(a);

@@ -391,7 +391,7 @@ It prints one line: `zero-cached calls billed as uncached`, `billed as cached` o
 
 `weights` takes `--runs <tags or folders>`, `--holdout <tags>` (default: every run that is not a token-weight arm), `--fit <tags>` (runs to fit that are not token-weight arms), `--runs-dir <folders>`, `--sessions-dir <folder>` (default `~/.codex/sessions`), `--plan`, `--model`, `--boot` (400), `--seed` (1), `--out <file>`.
 
-Refresh `kits/codex/prices.json` from the site data:
+Prices come from the live site data; `kits/codex/prices.json` is the offline fallback. Refresh it:
 
     node kits/codex/scripts/codex-quota.mjs prices
 

@@ -3205,7 +3205,7 @@ test("Quota probe: --dry-run needs no credentials; plans pro | max | ultra | tea
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qp-test-"));
   try {
     // Empty PATH and HOME: no claude binary, no ~/.claude credentials, no API keys
-    const env = { PATH: path.join(tmp, "no-bin"), HOME: tmp, TMPDIR: tmp, XDG_CONFIG_HOME: path.join(tmp, "xdg") };
+    const env = { PATH: path.join(tmp, "no-bin"), HOME: tmp, TMPDIR: tmp, XDG_CONFIG_HOME: path.join(tmp, "xdg"), AIPV_SITE_OFFLINE: "1" };
     const subsDir = path.join(ROOT, "data", "quota-weights", "submissions");
     const before = fs.readdirSync(subsDir).sort();
     const probe = (args) => spawnSync(process.execPath, [path.join(ROOT, "kits", "claude-code", "scripts", "quota-probe.mjs"), ...args], { env, cwd: tmp, encoding: "utf8", timeout: 60000 });

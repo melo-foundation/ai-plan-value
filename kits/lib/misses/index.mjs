@@ -11,6 +11,7 @@ import * as Smoke from "../smoke.mjs";
 import { DEFAULT_DAYS, safeName, scan } from "./core.mjs";
 import { kitRoots, excluder, KITS_DIR } from "./exclude.mjs";
 import { loadSite, sitePricer } from "./prices.mjs";
+import { loadSiteData } from "../site-data.mjs";
 import { printMisses, printSend, scrubReport, TOOL_NAMES } from "./report.mjs";
 import * as codex from "./sources/codex.mjs";
 import * as claudeCode from "./sources/claude-code.mjs";
@@ -46,7 +47,8 @@ const GROUPS = {
 };
 
 /**
- * Report body for one tool, or { skipped: reason }. opts: { fromMs, toMs, site, dirs: { codex,
+ * Report body for one tool, or { skipped: reason }. opts: { fromMs, toMs, site (site data; the
+ * repo copy when absent), dirs: { codex,
  * claudeCode, pi, kimi, qwen, gemini }, telemetry: { qwen, gemini }, extraRoots }.
  */
 export function toolReport(tool, { fromMs = null, toMs = null, site = null, dirs = {}, telemetry = {}, extraRoots = [] } = {}) {
@@ -80,30 +82,31 @@ export function periodOf(a, now = Date.now()) {
   return { fromMs: now - days * 86400000, toMs: now };
 }
 
-/** The finished, scrubbed report of one tool: kit fields first. */
-export function finishReport(body, { kit, kitVersion = null, schema = SCHEMA }) {
-  return scrubReport({ schema, kit, kitVersion, kitCommit: Smoke.kitCommit(KITS_DIR), date: Smoke.today(), os: Smoke.osFamily(), ...body });
+/** The finished, scrubbed report of one tool: kit fields first. siteData: loadSiteData()'s { source, generatedAt }. */
+export function finishReport(body, { kit, kitVersion = null, schema = SCHEMA, siteData = null }) {
+  return scrubReport({ schema, kit, kitVersion, kitCommit: Smoke.kitCommit(KITS_DIR), date: Smoke.today(), os: Smoke.osFamily(), ...(siteData ? { siteData } : {}), ...body });
 }
 
 /**
  * The misses command over `tools`: prints each report and its link (or what to do), writes
  * <resultsDir>/misses-<tool>-<date>.json per tool, or every report in one file with --out.
- * Returns { reports, skipped }.
+ * Prices: `site` (a loadSiteData() result), else loadSiteData() with --site. Returns { reports, skipped }.
  */
-export function runMisses({ tools, a = {}, kit, kitVersion = null, resultsDir, log = console.log, dirs = {}, telemetry = {}, extraRoots = [] }) {
+export async function runMisses({ tools, a = {}, kit, kitVersion = null, resultsDir, log = console.log, dirs = {}, telemetry = {}, extraRoots = [], site = null }) {
   const { fromMs, toMs } = periodOf(a);
-  let site = null;
+  const loaded = site ?? (tools.some((t) => !UNSUPPORTED[t]) ? await loadSiteData({ site: typeof a.site === "string" ? a.site : null }) : null);
+  const siteData = loaded?.siteData ?? null;
   const reports = {};
   const skipped = {};
   for (const tool of tools) {
-    const r = toolReport(tool, { fromMs, toMs, site: (site ||= loadSite()), dirs, telemetry, extraRoots });
+    const r = toolReport(tool, { fromMs, toMs, site: loaded?.data, dirs, telemetry, extraRoots });
     const name = TOOL_NAMES[tool] || tool;
     if (r.skipped) {
       skipped[tool] = r.skipped;
       log(`\nmisses · ${tool} · skipped: ${r.skipped}`);
       continue;
     }
-    const report = finishReport(r.body, { kit, kitVersion });
+    const report = finishReport(r.body, { kit, kitVersion, siteData });
     reports[tool] = report;
     printMisses(report, log);
     let file = null;
@@ -118,7 +121,7 @@ export function runMisses({ tools, a = {}, kit, kitVersion = null, resultsDir, l
   if (typeof a.out === "string") {
     const out = path.resolve(a.out);
     fs.mkdirSync(path.dirname(out), { recursive: true });
-    const all = scrubReport({ schema: ALL_SCHEMA, kit, date: Smoke.today(), period: Object.values(reports)[0]?.period ?? null, tools: reports, skipped });
+    const all = scrubReport({ schema: ALL_SCHEMA, kit, date: Smoke.today(), siteData, period: Object.values(reports)[0]?.period ?? null, tools: reports, skipped });
     fs.writeFileSync(out, JSON.stringify(all, null, 2) + "\n");
     log(`\nwrote ${out.split(os.homedir()).join("~")}`);
   }

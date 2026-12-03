@@ -7,6 +7,10 @@
  * processes registered with ownChild() (by their own PIDs only) and runs even when tests fail;
  * an exit handler removes the root if after() never ran. <run> is the PID of the `node --test`
  * runner, so tmpGuard() can find this run's roots and nothing else.
+ *
+ * Site data (kits/lib/site-data.mjs): importing this file sets AIPV_SITE_OFFLINE=1 and points
+ * AIPV_CACHE_DIR at an empty folder inside the root, so no test fetches the live site or reads a
+ * user's cache: every kit prices from the repo copy, public/data/combined.json.
  */
 
 import assert from "node:assert/strict";
@@ -46,6 +50,8 @@ export function useTmp(kit) {
     root = fs.mkdtempSync(path.join(REAL_TMP, `${kit}-test-${RUN_TAG}-`));
     roots.set(kit, root);
     process.env.TMPDIR = root;
+    process.env.AIPV_SITE_OFFLINE = "1";
+    process.env.AIPV_CACHE_DIR = path.join(root, "site-cache");
     after(() => {
       killChildren();
       removeRoot(root);
@@ -102,6 +108,11 @@ export function tmpGuard({ kit, testDir, self }) {
       assert.ok(!/mkdtempSync\(\s*path\.join\(\s*os\.tmpdir\(\)/.test(src), `${f}: mkdtemp under os.tmpdir(); use tmpdir() from the kit's test helper`);
       if (f.endsWith(".test.mjs") && f !== self) assert.ok(/["']\.\/(helpers|tmp)\.mjs["']/.test(src), `${f}: does not import the kit's temp helper`);
     }
+  });
+
+  test(`${kit}: tests and their child processes never fetch the site data`, () => {
+    const r = spawnSync(process.execPath, ["-e", "process.stdout.write([process.env.AIPV_SITE_OFFLINE, process.env.AIPV_CACHE_DIR].join('|'))"], { encoding: "utf8" });
+    assert.equal(r.stdout, `1|${path.join(root, "site-cache")}`);
   });
 
   test(`${kit}: child processes put temp files under the root`, () => {

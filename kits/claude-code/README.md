@@ -317,6 +317,8 @@ JSON Lines, UTF-8. Line 1 is the header. Unknown schema versions are rejected.
 | `shared_account` | `false` |
 | `idle_before_min`, `idle_after_min`, `idle_ticks` | minutes, minutes, ticks (`null` = not recorded) |
 | `prices_usd_per_mtok` | `{input, output, cacheRead, cacheWrite5m, cacheWrite1h}` |
+| `prices_source` | `data/quota-weights/prices.json` |
+| `site_data` | `{source: live / cache / repo / path, generatedAt}` / `null` |
 | `raw` | `{url, sha256}` of the raw bundle |
 | `segmenting` | `arm` (default) / `point` |
 | `chain_anchors` | `true` = a run may start at the previous run's last tick (equal request sizes only) |

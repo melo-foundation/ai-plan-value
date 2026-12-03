@@ -56,6 +56,8 @@ test("grok, manual meter every 2 tasks: β recovered, clean, no prompts or paths
   const r = await drive(["run", "--harness", "grok", "--plan", "SuperGrok", "--bin", s.bin, "--tag", "gm", "--every", "2", "--max-pct", "12", ...common], { env: { ...s.env, FAKE_BETA: "0.5" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("gm");
+  assert.deepEqual(res.siteData, { source: "repo", generatedAt: JSON.parse(fs.readFileSync(new URL("../../../public/data/combined.json", import.meta.url), "utf8")).generatedAt });
+  assert.match(r.stderr, /^site data: offline \(AIPV_SITE_OFFLINE\), using /m);
   assert.equal(res.meter.mode, "manual");
   assert.equal(res.fit.usable, true, JSON.stringify(res.fit));
   assert.ok(within(res.fit.usdPerPp.est, 0.5, 0.2), String(res.fit.usdPerPp.est));

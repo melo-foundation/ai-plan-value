@@ -1,7 +1,7 @@
 /**
  * API prices for the misses scan, per 1M tokens: { input, cached, output, write5m, write1h }.
  *
- * From public/data/combined.json entries[].aaPricing (Artificial Analysis list prices):
+ * From the site data's entries[].aaPricing (Artificial Analysis list prices; kits/lib/site-data.mjs):
  * inputPer1M, cacheHitPer1M, outputPer1M and cacheWritePer1M where present, keyed by the
  * entry's baseModelId. A recorded model name becomes a baseModelId by modelKeys() below.
  *
@@ -14,10 +14,10 @@
  */
 
 import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { REPO_SITE } from "../site-data.mjs";
 
-export const SITE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "public", "data", "combined.json");
+/** The repo copy; kits load the site data with kits/lib/site-data.mjs loadSiteData(). */
+export const SITE_FILE = REPO_SITE;
 const EFFORT_SUFFIX = /-(?:none|minimal|low|medium|high|xhigh|max)$/;
 const fin = (x) => Number.isFinite(x);
 
@@ -48,6 +48,7 @@ export function siteTable(site) {
   return t;
 }
 
+/** One site file, read as is (tests, fakes); kits use loadSiteData(). */
 export function loadSite(file = SITE_FILE) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
@@ -86,14 +87,14 @@ export function sitePricer(site) {
     return price;
   };
   const at = site.sources?.artificialAnalysis?.fetchedAt || site.generatedAt || null;
-  return { priceOf, info: { source: "public/data/combined.json aaPricing", asOf: at ? String(at).slice(0, 10) : null } };
+  return { priceOf, info: { source: "site data combined.json aaPricing", asOf: at ? String(at).slice(0, 10) : null } };
 }
 
-/** priceOf over the Codex kit's prices.json ({ models: { slug: { input, cachedInput, output } } }). */
-export function codexPricer(prices) {
+/** priceOf over the Codex kit's prices ({ models: { slug: { input, cachedInput, output } } }); source: where they came from. */
+export function codexPricer(prices, source = "kits/codex/prices.json") {
   const priceOf = (c) => {
     const p = prices.models?.[c.model];
     return p ? { input: p.input, cached: p.cachedInput, output: p.output, write5m: p.input, write1h: p.input } : null;
   };
-  return { priceOf, info: { source: "kits/codex/prices.json", asOf: prices.asOf ?? null } };
+  return { priceOf, info: { source, asOf: prices.asOf ?? null } };
 }

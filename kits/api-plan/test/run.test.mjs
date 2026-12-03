@@ -240,6 +240,7 @@ test("OpenDesign Go, manual % readings: fee from the site (adapter record withou
     assert.equal(r.code, 0, r.stderr + r.stdout);
     assert.match(r.stdout, /open https:\/\/open-design\.ai\/cloud\/dashboard and type the weekly usage/);
     const res = resultOf(dir, "od1");
+    assert.deepEqual(res.siteData, { source: "repo", generatedAt: site.generatedAt }, "the run's site data, recorded in run.json and the result");
     assert.equal(res.meter.primary, "weekly");
     assert.equal(res.fee.notOnSite === true, !onSite, "fee from the site when combined.json has the plan");
     assert.equal(res.fee.feeUsd, 10);

@@ -77,7 +77,7 @@ Factors: `kits/lib/windows.mjs`, shared by every kit. With several windows, the 
 
 | Value | Source |
 |---|---|
-| API price | `public/data/combined.json` `aaPricing` for the model, or `--price input,cached,output` |
+| API price | site data `combined.json` `aaPricing` for the model, or `--price input,cached,output` |
 | Plan fee | the site's USD fee; CNY plans at the site's USD/CNY rate, CNY fee recorded |
 | Plan fee, plans not on the site | `planTable` in `kits/api-plan/scripts/adapters.mjs` (OpenDesign Go Plus, Go Pro, Go Max: https://go.open-design.ai/) |
 | Stated $ per window (`opencode`, `opendesign`) | `planTable` in `kits/api-plan/scripts/adapters.mjs`, per plan and `--model` |
@@ -389,6 +389,7 @@ It prints a verdict for the total and for each token kind the method reports: `m
 | `--bl`, `--deeprelay` | path to the meter CLI | `bl`, `deeprelay` |
 | `--price` | `input,cached,output` USD per 1M tokens | from `combined.json` |
 | `--site-model` | a `combined.json` `baseModelId` | `--model` lowercased, `.` → `-` |
+| `--site` | path to `combined.json` | live site data, cached 6 h; offline: `public/data/combined.json` |
 | `--expect-model` | model name in the responses | `--model` |
 | `--capacity` | window size in the meter's unit | from the meter |
 | `--max-usd` | API $ to stop at | 3 × the expected $ of `--max-pct` points |

@@ -1,6 +1,6 @@
 /**
  * Site data for the API plan kit: model API prices (entries[].aaPricing), plan fees and the site's
- * subsidy multiple, all from public/data/combined.json.
+ * subsidy multiple, all from the site data (combined.json; kits/lib/site-data.mjs).
  *
  * Fees: the site's priceUsd for the plan row. CNY plans keep their CNY fee (BILLING_PERIODS in
  * scripts/billing-periods.mjs); priceUsd is that fee ÷ the build's USD/CNY rate
@@ -33,7 +33,7 @@ export function priceFromSite(site, baseId) {
   const p = e.aaPricing;
   const asOf = String(site.sources?.artificialAnalysis?.fetchedAt || site.generatedAt || "").slice(0, 10) || null;
   return {
-    source: "public/data/combined.json entries[].aaPricing (Artificial Analysis)",
+    source: "site data combined.json entries[].aaPricing (Artificial Analysis)",
     baseModelId: baseId,
     input: p.inputPer1M,
     cachedInput: p.cacheHitPer1M,

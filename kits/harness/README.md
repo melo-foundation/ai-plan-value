@@ -256,7 +256,7 @@ Options for one tool (`--effort`, `--window`, `--bin` defaults, sandbox and requ
 | `--arm` | `A` (coding tasks), `B` (low-cache prompts) | `A` |
 | `--tag` | letters, digits, `.` `_` `-` | first free `<harness>-<plan>-<arm>N`, e.g. `grok-supergrok-A1` |
 | `--bin` | path | per harness |
-| `--site` | path to `combined.json` | `public/data/combined.json` |
+| `--site` | path to `combined.json` | live site data, cached 6 h; offline: `public/data/combined.json` |
 | `--force` | start with other harness processes or preflight warnings | off |
 | `--overwrite` | delete the run, work folder and result of a used `--tag` and start it again | off |
 | `--dry-run` | print commands only | off |

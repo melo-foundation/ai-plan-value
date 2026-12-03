@@ -42,7 +42,7 @@ import { codexIdForPlan } from "./kit-status.mjs";
 import { isDefaultVisible, planGroup, planSlug, rankPlans, separateLimit, statusKeyFor } from "./measurement-needs.mjs";
 import { ADAPTERS as API_ADAPTERS, apiModelOf } from "../kits/api-plan/scripts/adapters.mjs";
 import { siteModelId } from "../kits/api-plan/scripts/site.mjs";
-import { PRICED_MODELS, longestMin, pacing } from "../kits/codex/scripts/codex-quota.mjs";
+import { PRICED_MODELS, longestMin, pacing, pricesFromSite } from "../kits/codex/scripts/codex-quota.mjs";
 import { planById } from "../kits/codex/scripts/plans.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -170,13 +170,25 @@ const keyVarsOf = (cmd) => [...cmd.matchAll(/(?:^|\s)([A-Z][A-Z0-9_]+)=/g)].map(
 // workspace --base-url) have none.
 const API_BILLING_VENDOR = { kimi: "moonshot", glm: "glm", minimax: "minimax", step: "stepfun", mimo: "mimo" };
 
+/**
+ * The Codex kit's prices for the run-time estimates: from the dataset being built, as the kit
+ * prices from the live site data; kits/codex/prices.json when the dataset cannot price a model.
+ */
+function codexPricesOf(dataset) {
+  try {
+    return pricesFromSite(dataset, PRICED_MODELS, "the dataset");
+  } catch {
+    return JSON.parse(read("kits/codex/prices.json"));
+  }
+}
+
 /** The kit pages, read once. */
-function pages() {
+function pages(dataset) {
   const rels = ["kits/README.md", "kits/codex/README.md", "kits/claude-code/README.md", "kits/api-plan/README.md", "kits/harness/README.md"];
   const out = Object.fromEntries(rels.map((r) => [r, read(r)]));
   const harness = JSON.parse(read("kits/harness/kit.json"));
   for (const h of harness.harnesses) out[h.readme] = read(h.readme);
-  return { md: out, harness, codexPrices: JSON.parse(read("kits/codex/prices.json")) };
+  return { md: out, harness, codexPrices: codexPricesOf(dataset) };
 }
 
 /** Tool name per kit page, from the kits/README.md table (the link text of its Tool cell). */
@@ -214,7 +226,7 @@ function codexPlan(plan, P) {
   const pause = /up to (\d+) h to run A or run B, and up to (\d+) h to A and B back to back/.exec(md);
   if (!pause) throw new Error(`${rel}: no 5-hour pause sentence`);
   const paused = pausePlans.includes(label);
-  // models: the page's --model values the site prices (prices.json, the kit's own snapshot)
+  // models: the page's --model values the site prices
   const mr = modelRow(md, rel);
   const ids = mr.ids.filter((m) => PRICED_MODELS.includes(m) && P.codexPrices.models?.[m]);
   const byModel = {};
@@ -412,7 +424,7 @@ function modelsFor(plan, kitModels, first, dataset, chains, order = []) {
  * step: { title, commands: [line], value?, ends? }; lines hold `{model}`.
  */
 export function buildContribute(dataset) {
-  const P = pages();
+  const P = pages(dataset);
   const prompts = canonicalPrompts(P.md["kits/README.md"]);
   const tools = toolNames(P.md["kits/README.md"]);
   const download = step("Download the kit", downloadLines(P.md["kits/README.md"]));

@@ -146,10 +146,16 @@ test("start: the job outlives its parent, writes run.log and DONE, notifies at a
   const { dir, runsDir, out: printed } = startFromParent(job, env);
   try {
     for (const want of ["tag      plus-A1", `log      ${path.join(dir, "run.log")}`, "(worst case)", "Do not use Codex or the ChatGPT Plus plan until it finishes.", "status   status plus-A1", "detached pid "]) assert.ok(printed.includes(want), `start output lacks ${want}:\n${printed}`);
-    // the parent has exited; the job is still running its first step
-    await sleep(500);
-    const lines = [];
-    assert.equal(DT.printStatus({ runsDir, tag: null, log: (l) => lines.push(l) }).status, "running", lines.join("\n"));
+    // the parent has exited; the job is still running its first step (1.5 s). Under a loaded full
+    // suite the runner may not have written its state yet ("starting"): poll for "running".
+    let lines = [];
+    let status = null;
+    for (const end = Date.now() + 15000; Date.now() < end; await sleep(50)) {
+      lines = [];
+      status = DT.printStatus({ runsDir, tag: null, log: (l) => lines.push(l) }).status;
+      if (status !== "starting") break;
+    }
+    assert.equal(status, "running", lines.join("\n"));
     assert.match(lines.join("\n"), /Do not use Codex or the ChatGPT Plus plan until it finishes\./);
     const done = await waitDone(dir);
     assert.equal(done.status, "finished");

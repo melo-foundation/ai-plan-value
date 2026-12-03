@@ -7,7 +7,7 @@
  * user's real work says how far API prices overstate what the meter counts.
  *
  * The scan is the shared one (kits/lib/misses/core.mjs) over the Codex source
- * (kits/lib/misses/sources/codex.mjs), priced from kits/codex/prices.json. It drops the kit's own
+ * (kits/lib/misses/sources/codex.mjs), priced at the kit's prices (site data, else kits/codex/prices.json). It drops the kit's own
  * sessions (cwd under the kit's work folder or a run manifest's root) and sessions without turn
  * ids (token_usage_record, newer Codex). Reports overall, per model, per effort and per week (UTC
  * weeks from Monday): API $, miss tokens and $, share, turns, turns with follow-up calls, and the
@@ -40,8 +40,8 @@ export const lowSampleLine = (r) => Rep.lowSampleLine(r, "Codex");
  * sessions: parsed rollouts (rollout-fit.mjs parseRolloutText). excludeRoots: folders whose
  * sessions are the kit's own runs. isExcluded(session): more of them (kits/lib/misses/exclude.mjs).
  */
-export function scanMisses({ sessions, prices, fromMs = null, toMs = null, excludeRoots = [], isExcluded = null, files = null }) {
-  const { priceOf, info } = codexPricer(prices);
+export function scanMisses({ sessions, prices, priceSource = undefined, fromMs = null, toMs = null, excludeRoots = [], isExcluded = null, files = null }) {
+  const { priceOf, info } = codexPricer(prices, priceSource);
   return Core.scan({
     tool: "codex",
     sessions: sessions.map(fromRollout),

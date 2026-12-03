@@ -12,6 +12,10 @@
  *   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
  *   node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json> | --latest [--plan <plan>] [--model <slug>]
  *   node kits/codex/scripts/codex-quota.mjs prices [--site <combined.json>] [--models a,b]
+ *
+ * Prices: the site data (kits/lib/site-data.mjs: live, cached 6 h, else the repo copy; --site
+ * <file> uses a file) through pricesFromSite(); kits/codex/prices.json (written by `prices`) when
+ * the site data cannot price a model, or offline when it is newer than the repo copy.
  *   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> --to <date>]   (no calls)
  *   node kits/codex/scripts/codex-quota.mjs api-check [--max-usd N] [--rounds N]   (OPENAI_API_KEY, OPENAI_ADMIN_KEY, temporary CODEX_HOME)
  *   node kits/codex/scripts/codex-quota.mjs start [--full] [--no-notify]   (run A, or A + B + compare, as one detached job)
@@ -47,22 +51,23 @@ import { ARM_POINTS_5H, ARM_POINTS_WEEKLY, CAP_SLACK_PP, CAP_SLACK_TEXT, DEFAULT
 import { cycleDecide, cycleResult } from "../../lib/cycles.mjs";
 import * as DT from "../../lib/detach.mjs";
 import { launcherSplit, launcherLine } from "../../lib/detach.mjs";
+import { builtText, loadSiteData, mergeSiteData } from "../../lib/site-data.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const KIT_VERSION = "1.5.3";
 const KIT_DIR = path.resolve(path.dirname(__filename), "..");
-const REPO_ROOT = path.resolve(KIT_DIR, "..", "..");
-const DEFAULT_SITE = path.join(REPO_ROOT, "public", "data", "combined.json");
-// CODEX_QUOTA_SCRATCH (tests): runs, results and work dirs go under it; prices.json is still read
-// from the kit folder.
+// CODEX_QUOTA_SCRATCH (tests): runs, results and work dirs go under it.
 const SCRATCH = process.env.CODEX_QUOTA_SCRATCH ? path.resolve(process.env.CODEX_QUOTA_SCRATCH) : null;
 const LOCAL_DIR = path.join(KIT_DIR, "results");
 const RUNS_DIR = SCRATCH ? path.join(SCRATCH, "runs") : path.join(LOCAL_DIR, "runs");
 const RESULTS_DIR = SCRATCH ? path.join(SCRATCH, "results") : LOCAL_DIR;
 // Tests (CODEX_QUOTA_SCRATCH set) read test/fixtures/prices.json, so live price updates never change test outcomes; CODEX_QUOTA_PRICES overrides.
+// Either one is the only price source: no site data is loaded for prices.
 const TEST_PRICES = path.join(KIT_DIR, "test", "fixtures", "prices.json");
-const PRICES_PATH =
-  process.env.CODEX_QUOTA_PRICES || (process.env.CODEX_QUOTA_SCRATCH && fs.existsSync(TEST_PRICES) ? TEST_PRICES : path.join(KIT_DIR, "prices.json"));
+const PRICES_FILE = path.join(KIT_DIR, "prices.json");
+const PRICES_OVERRIDE = process.env.CODEX_QUOTA_PRICES || (process.env.CODEX_QUOTA_SCRATCH && fs.existsSync(TEST_PRICES) ? TEST_PRICES : null);
+/** The file `prices` writes: the override in tests, else kits/codex/prices.json. */
+const PRICES_PATH = PRICES_OVERRIDE || PRICES_FILE;
 const WORK_BASE = SCRATCH ? path.join(SCRATCH, "work") : path.join(os.homedir(), ".cache", "codex-quota-runs");
 const SESSIONS_DIR = path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "sessions");
 export const DEFAULT_MODEL = "gpt-6.2-sol";
@@ -143,10 +148,68 @@ function parseArgs(argv) {
   return out;
 }
 
-function loadPrices() {
-  if (!fs.existsSync(PRICES_PATH)) fail(`${PRICES_PATH} missing: run \`node kits/codex/scripts/codex-quota.mjs prices\``);
-  return JSON.parse(fs.readFileSync(PRICES_PATH, "utf8"));
+const readJsonOrNull = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * This invocation's prices: { prices (prices.json shape), siteData { source, generatedAt }, label }.
+ * main() loads them once for the commands that price. An override file (tests, CODEX_QUOTA_PRICES)
+ * is used as is. Else the site data through pricesFromSite() for PRICED_MODELS and every model in
+ * prices.json; prices.json when the site data cannot price one of them, or when the site data is
+ * the repo copy (offline) and prices.json was written from a newer build.
+ */
+let PRICES = null;
+async function initPrices(a) {
+  if (PRICES) return PRICES;
+  if (PRICES_OVERRIDE) {
+    const p = readJsonOrNull(PRICES_OVERRIDE);
+    PRICES = { prices: p, siteData: p ? { source: "path", generatedAt: p.siteGeneratedAt ?? null } : null, label: path.basename(PRICES_OVERRIDE) };
+    return PRICES;
+  }
+  const file = readJsonOrNull(PRICES_FILE);
+  const fromFile = () => (file ? { prices: file, siteData: { source: "repo", generatedAt: file.siteGeneratedAt ?? null }, label: "kits/codex/prices.json" } : null);
+  let site = null;
+  try {
+    site = await loadSiteData({ site: typeof a.site === "string" ? a.site : null });
+  } catch (err) {
+    if (typeof a.site === "string") fail(err.message);
+    console.error(`prices: ${err.message}`);
+  }
+  const fileNewer = file && site?.siteData.source === "repo" && Date.parse(file.siteGeneratedAt ?? "") > Date.parse(site.siteData.generatedAt ?? "");
+  if (site && !fileNewer) {
+    try {
+      const models = [...new Set([...PRICED_MODELS, ...Object.keys(file?.models || {})])];
+      // --model outside that list: priced when the site data has it, else priceFor() names it
+      const asked = typeof a.model === "string" && MODEL_SLUG.test(a.model) && !models.includes(a.model) ? [a.model] : [];
+      let prices;
+      try {
+        prices = pricesFromSite(site.data, [...models, ...asked], "site data");
+      } catch (err) {
+        if (!asked.length) throw err;
+        prices = pricesFromSite(site.data, models, "site data");
+      }
+      PRICES = { prices, siteData: site.siteData, label: "site data combined.json aaPricing" };
+      return PRICES;
+    } catch (err) {
+      if (typeof a.site === "string" || !file) fail(err.message);
+      console.error(`prices: ${err.message}`);
+    }
+  }
+  PRICES = fromFile();
+  if (PRICES) console.error(`prices: kits/codex/prices.json, built ${builtText(file.siteGeneratedAt)}`);
+  return PRICES;
 }
+
+function loadPrices() {
+  if (!PRICES?.prices) fail(`no prices: the site data did not load and ${PRICES_PATH} is missing; pass --site <path to combined.json>`);
+  return PRICES.prices;
+}
+const pricesSiteData = () => PRICES?.siteData ?? null;
 
 /** API price of one model from prices.json; throws when the model has none. */
 export function priceFor(prices, model) {
@@ -383,7 +446,7 @@ function cmdCheck(a) {
   if (procs.length) warn.push("close the processes listed above");
   const last = latestReading(Date.now() - READING_LOOKBACK_MS);
   log(`last meter reading ${last ? `${new Date(last.ts).toLocaleString()}: ${fmtRate(last.rate)}` : "none"}`);
-  const p = fs.existsSync(PRICES_PATH) ? JSON.parse(fs.readFileSync(PRICES_PATH, "utf8")) : null;
+  const p = PRICES?.prices ?? null;
   let plan = null;
   try {
     plan = resolvePlan({ planTypes: typesOf(last), requested: a.plan ?? null });
@@ -409,9 +472,9 @@ function cmdCheck(a) {
     const h = Math.floor(left / 3600000);
     log(left > 0 ? `weekly reset ${new Date(resetS * 1000).toLocaleString()} · in ${h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h ${Math.floor((left % 3600000) / 60000)} min`}` : "weekly reset passed since the last reading: run smoke for a fresh one");
   }
-  if (p) for (const [id, m] of Object.entries(p.models)) log(`prices ${id} $${m.input} / $${m.cachedInput} / $${m.output} per 1M (input / cached / output), as of ${m.asOf ?? p.asOf}`);
+  if (p) for (const [id, m] of Object.entries(p.models)) log(`prices ${id} $${m.input} / $${m.cachedInput} / $${m.output} per 1M (input / cached / output), as of ${m.asOf ?? p.asOf} · ${PRICES.label}`);
   else log("prices missing");
-  if (!p) warn.push("prices.json missing");
+  if (!p) warn.push("no prices: pass --site <path to combined.json>");
   else if (!p.models[DEFAULT_MODEL]) warn.push(`prices.json has no ${DEFAULT_MODEL}`);
   log(`workload v${WORKLOAD_VERSION} ${workloadHash()}`);
   if (warn.length) {
@@ -447,7 +510,7 @@ export function pricesFromSite(d, models = PRICED_MODELS, siteLabel = "combined.
   };
   const out = {
     source:
-      "AI Plan Value public/data/combined.json, entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
+      "AI Plan Value site data (combined.json), entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
     asOf,
     fetchedAt: aaAt,
     siteGeneratedAt: d.generatedAt,
@@ -475,14 +538,14 @@ export function pricesFromSite(d, models = PRICED_MODELS, siteLabel = "combined.
   out.site.definition = "subsidyMultiple = monthlyTokens × listBlendedUsdPerMtok ÷ priceUsd; Fei2411 monthly = weekly pool × 4";  return out;
 }
 
-function cmdPrices(a) {
-  const site = typeof a.site === "string" ? a.site : DEFAULT_SITE;
-  if (!fs.existsSync(site)) fail(`${site} not found: pass --site <path to public/data/combined.json>`);
+/** prices: writes prices.json (the offline fallback) from the site data, or from --site <file>. */
+async function cmdPrices(a) {
   const models = typeof a.models === "string" ? a.models.split(",").map((x) => x.trim()).filter(Boolean) : PRICED_MODELS;
   for (const m of models) if (!MODEL_SLUG.test(m)) fail(`--models: bad model slug ${m}`);
   let out;
   try {
-    out = pricesFromSite(JSON.parse(fs.readFileSync(site, "utf8")), models, site);
+    const site = await loadSiteData({ site: typeof a.site === "string" ? a.site : null });
+    out = pricesFromSite(site.data, models, typeof a.site === "string" ? a.site : "site data");
   } catch (err) {
     fail(err.message);
   }
@@ -760,6 +823,7 @@ async function cmdRun(a) {
     codexVersion: v,
     workload: cfg.weights ? { version: `arms-${ARM_WORKLOAD_VERSION}`, hash: armWorkloadHash() } : { version: WORKLOAD_VERSION, hash: workloadHash() },
     plan: { id: plan.id, name: plan.name, feeUsd: planFee(plan), planType: null },
+    siteData: pricesSiteData(),
     ...(arm === "cache" ? { cacheMode } : {}),
     ...(cfg.weights ? { set } : {}),
     stopRule: cfg.weights ? ruleRecord({ precision, maxPct: pace.armPoints, window: pace.stopWindow, cycleLength, capOnly: true }) : ruleRecord({ precision, maxPct, window: "weekly", cycleLength, extra: { maxHours: pace.maxHours } }),
@@ -1037,11 +1101,7 @@ function rolloutFieldNames(file) {
 }
 
 function loadPricesOrNull() {
-  try {
-    return JSON.parse(fs.readFileSync(PRICES_PATH, "utf8"));
-  } catch {
-    return null;
-  }
+  return PRICES?.prices ?? null;
 }
 
 /**
@@ -1109,13 +1169,13 @@ function smokeToolSteps(S, tool, { fields, prices }) {
   // within-turn miss split (misses.mjs) on the tool task's own calls: counts only
   if (!tool.sessions.length) S.add("misses", "skipped", "no rollout for the tool task");
   else if (!tool.sessions.some((s) => s.hasTurns)) S.add("misses", "skipped", "no turn ids in the rollout (token_usage_record): update the Codex CLI");
-  else if (!prices) S.add("misses", "fail", "prices.json missing: run `node kits/codex/scripts/codex-quota.mjs prices`");
+  else if (!prices) S.add("misses", "fail", "no prices: pass --site <path to combined.json>");
   else {
     try {
       const m = MS.scanMisses({ sessions: tool.sessions, prices, excludeRoots: [] });
       const follow = calls.filter((e) => e.turnCall > 0);
       const missed = follow.filter((e) => e.miss > 0).length;
-      if (m.overall.unpricedCalls) S.add("misses", "fail", `the model has no price in prices.json: run \`node kits/codex/scripts/codex-quota.mjs prices\``);
+      if (m.overall.unpricedCalls) S.add("misses", "fail", `the model has no price in the site data: run \`node kits/codex/scripts/codex-quota.mjs prices --models <model>\``);
       else S.add("misses", "pass", `split computed: ${missed} of ${follow.length} follow-up calls with a within-turn miss`);
     } catch (e) {
       S.add("misses", "fail", `split failed: ${e.message}`);
@@ -1229,7 +1289,7 @@ async function cmdSmoke(a) {
   }
   if (base) fs.rmSync(base, { recursive: true, force: true });
 
-  const report = Smoke.buildReport({ kit: "codex", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: "codex", toolVersion: v ? `codex-cli ${v}` : null, plan: planId, model, steps: S.steps, fields, critical: ["binary", "prompt"], clean });
+  const report = Smoke.buildReport({ kit: "codex", kitDir: KIT_DIR, kitVersion: KIT_VERSION, adapter: "codex", toolVersion: v ? `codex-cli ${v}` : null, plan: planId, model, steps: S.steps, fields, critical: ["binary", "prompt"], clean, siteData: pricesSiteData() });
   const file = Smoke.writeReport(RESULTS_DIR, report);
   Smoke.printReport(report, file, log, { statusId: report.plan });
   if (report.result === "fails") process.exitCode = 1;
@@ -1292,8 +1352,8 @@ function cmdMisses(a) {
   const prices = loadPrices();
   const files = RF.listRolloutFiles(dir, fromMs, toMs);
   const sessions = files.map((f) => RF.parseRolloutFile(f));
-  const body = MS.scanMisses({ sessions, prices, fromMs, toMs, excludeRoots: kitRoots(), isExcluded: MX.excluder(), files: files.length });
-  const report = MS.scrubReport({ schema: MS.MISSES_SCHEMA, kit: "codex", kitVersion: KIT_VERSION, kitCommit: Smoke.kitCommit(KIT_DIR), date: Smoke.today(), os: Smoke.osFamily(), ...body });
+  const body = MS.scanMisses({ sessions, prices, priceSource: PRICES.label, fromMs, toMs, excludeRoots: kitRoots(), isExcluded: MX.excluder(), files: files.length });
+  const report = MS.scrubReport({ schema: MS.MISSES_SCHEMA, kit: "codex", kitVersion: KIT_VERSION, kitCommit: Smoke.kitCommit(KIT_DIR), date: Smoke.today(), os: Smoke.osFamily(), siteData: pricesSiteData(), ...body });
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `misses-${report.date}.json`);
   fs.writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
@@ -1454,7 +1514,8 @@ async function cmdApiCheck(a) {
       apiUsd: summary.apiUsd,
       misses: summary.misses,
       zeroCached: summary.zeroCached,
-      prices: { source: "kits/codex/prices.json", asOf: price.asOf ?? prices.asOf ?? null, input: price.input, cachedInput: price.cachedInput, output: price.output },
+      prices: { source: PRICES.label, asOf: price.asOf ?? prices.asOf ?? null, input: price.input, cachedInput: price.cachedInput, output: price.output },
+      siteData: pricesSiteData(),
       org,
       definition: "billing.verdict: how the organization usage billed the zero-cached calls (follow-up calls reporting 0 cached and 1024+ resent tokens): uncached when the billed uncached input matches the reported one within 25% of their resent tokens, cached when it is lower by their resent tokens; missesReportedUncached: true when a follow-up call of a turn reports 1024+ of its resent prefix tokens uncached; false when 5+ follow-up calls report none; within-turn miss as in misses",
     },
@@ -1555,6 +1616,7 @@ function analyseAndWrite(a) {
   res.kitVersion = KIT_VERSION;
   res.workload = manifest?.workload ?? null;
   res.generatedAt = nowIso();
+  res.siteData = pricesSiteData();
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const out = a.out ? path.resolve(a.out) : path.join(RESULTS_DIR, `${tag}.json`);
   fs.writeFileSync(out, JSON.stringify(res, null, 2) + "\n");
@@ -1647,6 +1709,7 @@ function cmdCompare(a) {
   const c = RF.compareResults(A, B);
   if (!c.ok) fail(c.reason);
   c.generatedAt = nowIso();
+  c.siteData = mergeSiteData([A.siteData, B.siteData]);
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const out = a.out ? path.resolve(a.out) : path.join(RESULTS_DIR, `compare-${A.tag}-vs-${B.tag}.json`);
   fs.writeFileSync(out, JSON.stringify(c, null, 2) + "\n");
@@ -1743,6 +1806,7 @@ function cmdPool(a) {
     fail(err.message);
   }
   out.generatedAt = nowIso();
+  out.siteData = pricesSiteData();
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `weights-${out.plan}-${out.model}-pooled.json`);
   fs.writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
@@ -1814,6 +1878,7 @@ function cmdWeights(a) {
   const plan = planId ? planById(planId) : planById(DEFAULT_PLAN_ID);
   const out = WT.fitRuns({ runs, model, plan, prices, boot, seed, kitVersion: KIT_VERSION });
   out.generatedAt = nowIso();
+  out.siteData = pricesSiteData();
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const file = typeof a.out === "string" ? path.resolve(a.out) : path.join(RESULTS_DIR, `weights-${plan.id}-${model}.json`);
   fs.writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
@@ -1889,7 +1954,7 @@ const HELP = `codex-quota ${KIT_VERSION}
   node kits/codex/scripts/codex-quota.mjs compare <result-a.json> <result-b.json> | --latest [--plan <plan>] [--model <slug>] [--out <file>]
   node kits/codex/scripts/codex-quota.mjs weights --runs <tag>,<tag>,… [--runs-dir <folder>] [options]
   node kits/codex/scripts/codex-quota.mjs weights --pool <weights.json>,<weights.json>,… [--out <file>]
-  node kits/codex/scripts/codex-quota.mjs prices [--site public/data/combined.json] [--models ${PRICED_MODELS.join(",")}]
+  node kits/codex/scripts/codex-quota.mjs prices [--site <combined.json>] [--models ${PRICED_MODELS.join(",")}]
   node kits/codex/scripts/codex-quota.mjs misses [--days N | --from <date> [--to <date>]] [--sessions-dir <folder>] [--out <file>]
   node kits/codex/scripts/codex-quota.mjs api-check | billing-check [--max-usd N] [--rounds N] [--no-org] [--model <slug>] [--codex <path>] [--out <file>]   (OPENAI_API_KEY, OPENAI_ADMIN_KEY)
   node kits/codex/scripts/codex-quota.mjs start [--full] [--plan <plan>] [--model <slug>] [--no-notify] [--wait-s N] [--dry-run] [run options]   (detached: run A; --full: run A, run B, compare)
@@ -1899,7 +1964,8 @@ run options
   --arm               A (coding tasks) | B (low-cache prompts) | cache | input | output | reasoning (token weights)
   --cache-mode        resume | fresh (cache arm; default resume)
   --plan              ${PLAN_IDS.join(" | ")} (default from plan_type; required for Pro)
-  --model             codex model slug, passed as -m (default ${DEFAULT_MODEL}); needs a price in prices.json
+  --model             codex model slug, passed as -m (default ${DEFAULT_MODEL}); needs a price in the site data
+  --site <file>       combined.json to price from (default: the live site data, cached 6 h)
   --tag               run name (default: the first free <plan>-<arm>N, e.g. plus-A1)
   --precision         stop when the 95% interval of weekly $/pp is within ± this fraction (default ${DEFAULT_PRECISION})
   --max-pct           A, B: stop after this many weekly points since the start (default ${WEEKLY_CAP})
@@ -1959,6 +2025,7 @@ async function main() {
   const a = parseArgs(process.argv.slice(2));
   const cmd = a._[0];
   if (!cmd || a.help || cmd === "help") return log(HELP);
+  if (["smoke", "check", "run", "analyse", "analyze", "weights", "misses", "api-check", "billing-check"].includes(cmd)) await initPrices(a);
   if (cmd === "smoke") return cmdSmoke(a);
   if (cmd === "check") return cmdCheck(a);
   if (cmd === "prices") return cmdPrices(a);

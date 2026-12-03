@@ -394,6 +394,11 @@ test("node kits/misses.mjs --tool all: a report per available tool, the rest ski
   const text = fs.readFileSync(out, "utf8");
   const all = JSON.parse(text);
   assert.equal(all.schema, "kit-misses.all/1");
+  // offline under test: priced at the repo copy, recorded in the file and the reports, named on stderr
+  const repo = JSON.parse(fs.readFileSync(path.join(KITS, "..", "public", "data", "combined.json"), "utf8"));
+  assert.deepEqual(all.siteData, { source: "repo", generatedAt: repo.generatedAt });
+  assert.deepEqual(all.tools["claude-code"].siteData, all.siteData);
+  assert.match(r.stderr, /^site data: offline \(AIPV_SITE_OFFLINE\), using .*combined\.json from \d{4}-\d\d-\d\d \d\d:\d\d UTC$/m);
   assert.deepEqual(Object.keys(all.tools).sort(), ["claude-code", "kimi", "pi", "qwen"]);
   assert.deepEqual(Object.keys(all.skipped).sort(), ["antigravity", "codex", "gemini"]);
   const cc = all.tools["claude-code"];

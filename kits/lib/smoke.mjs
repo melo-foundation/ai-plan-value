@@ -237,8 +237,9 @@ export function guard(obj, { secrets = [], home = os.homedir() } = {}) {
 /**
  * The report. `steps` from stepList(); `fields` { usage: [...], meter: [...] } names only.
  * `critical` step ids decide "fails"; `secrets` are strings that must not appear (keys).
+ * `siteData`: the site data the kit priced from (kits/lib/site-data.mjs { source, generatedAt }).
  */
-export function buildReport({ kit, kitDir, kitVersion = null, adapter, toolVersion = null, plan = null, model = null, steps, fields = {}, flags = [], critical = [], clean, secrets = [] }) {
+export function buildReport({ kit, kitDir, kitVersion = null, adapter, toolVersion = null, plan = null, model = null, steps, fields = {}, flags = [], critical = [], clean, secrets = [], siteData = null }) {
   const r = {
     schema: SMOKE_SCHEMA,
     kit,
@@ -248,6 +249,7 @@ export function buildReport({ kit, kitDir, kitVersion = null, adapter, toolVersi
     adapter,
     toolVersion: toolVersion ? clean(toolVersion, 60) : null,
     os: osFamily(),
+    ...(siteData ? { siteData: { source: siteData.source, generatedAt: siteData.generatedAt ?? null } } : {}),
     plan: plan ? clean(plan, 80) : null,
     model: model ? clean(model, 80) : null,
     result: verdict(steps, critical),

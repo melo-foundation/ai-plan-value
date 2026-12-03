@@ -5,6 +5,7 @@ import "./tmp.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS, adapterFor, adapterForPlan, allowancePrimary, baseUrlFor, MeterShapeError, parseGlm, parseMinimax, parseBailian, parseDeeprelay, parseOllama, parseMimo, parseOpencode, planAllowance, reconcileBailian, toEpochS, windowDef } from "../scripts/adapters.mjs";
@@ -376,6 +377,7 @@ test("Step Plan: plans lists the default-visible (peak) names with the Step peak
   fs.writeFileSync(file, JSON.stringify(site));
   const p = spawnSync(process.execPath, [SCRIPT, "plans", "--provider", "step", "--site", file], { encoding: "utf8" });
   assert.equal(p.status, 0, p.stderr);
+  assert.equal(p.stderr.replace(os.homedir(), "~"), `site data: ${file.replace(os.homedir(), "~")}, built ${site.generatedAt ? `${new Date(site.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC` : "unknown date"}\n`, "--site: that file, no download");
   assert.match(p.stdout, /^Step Plan Plus ¥99 \(peak\)  ·  ¥99 = \$14\.86\/month/m);
   assert.ok(!/off-peak\)  ·|existing subscribers/.test(p.stdout), "off-peak and existing-subscriber names are not listed");
   assert.match(p.stdout, /^\(peak\): the site's value for calls Monday–Friday 09:00–12:00 and 14:00–18:00 Beijing time; \(off-peak\): every other hour\. Pick \(peak\) when the whole run falls in those hours, else the same plan name with \(off-peak\)\.$/m);

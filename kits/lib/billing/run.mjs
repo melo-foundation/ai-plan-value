@@ -15,6 +15,7 @@
  * link. Every finished or failed run ends per kits/status.json billing (status.mjs endingLines).
  * Test hooks: BILLING_CHECK_API_BASE (vendor API), BILLING_CHECK_BILLING_BASE (usage, cost or
  * balance endpoint), BILLING_CHECK_FAST (polls and retries in milliseconds).
+ * Prices: the site data (kits/lib/site-data.mjs); --site <file> or BILLING_CHECK_SITE uses a file.
  */
 
 import fs from "node:fs";
@@ -23,7 +24,8 @@ import path from "node:path";
 import readline from "node:readline";
 import * as Smoke from "../smoke.mjs";
 import { KITS_DIR } from "../misses/exclude.mjs";
-import { loadSite, sitePricer } from "../misses/prices.mjs";
+import { sitePricer } from "../misses/prices.mjs";
+import { loadSiteData } from "../site-data.mjs";
 import * as C from "./core.mjs";
 import * as M from "./methods.mjs";
 import { TOOL_DRIVERS, runApiTask, runToolTask } from "./drivers.mjs";
@@ -38,6 +40,9 @@ const fin = (x) => typeof x === "number" && Number.isFinite(x);
 /** Tool tasks: a-priori input tokens per turn (system prompt and tool list) before any task has run. */
 const TOOL_PRIOR_INPUT = 40000;
 const TOOL_PRIOR_OUTPUT = 2000;
+
+/** --site <file>, else BILLING_CHECK_SITE (tests), else null: the live site data. */
+const siteFile = (a) => (typeof a.site === "string" ? a.site : process.env.BILLING_CHECK_SITE || null);
 
 /** A refusal or a setup failure (key, admin endpoint, credit, network, tool): nothing to report. `extra`: further lines. */
 export class CheckError extends Error {
@@ -235,6 +240,7 @@ function buildReport(ctx, batch, billed, extra) {
     kitCommit: Smoke.kitCommit(KITS_DIR),
     date: Smoke.today(),
     os: Smoke.osFamily(),
+    siteData: ctx.siteData ?? null,
     vendor: ctx.v.id,
     tool: ctx.tool,
     toolVersion: ctx.toolVersion ?? null,
@@ -350,7 +356,14 @@ export async function runBillingCheck({ kit = "any", vendor, tool = null, a = {}
   const waitMin = a.wait == null ? v.waitMin : Number(a.wait);
   if (!(waitMin >= 0 && waitMin <= 240)) fail("--wait: minutes, 0–240");
   // prices: the site's list prices, or --price
-  const site = loadSite(process.env.BILLING_CHECK_SITE || undefined);
+  let loaded;
+  try {
+    loaded = await loadSiteData({ site: siteFile(a) });
+  } catch (err) {
+    fail(err.message);
+  }
+  const site = loaded.data;
+  ctx.siteData = loaded.siteData;
   const { priceOf: sitePrice, info } = sitePricer(site);
   const overrides = parsePrices(a.price);
   ctx.priceSource = overrides.size ? `${info.source}; --price for ${[...overrides.keys()].join(", ")}` : info.source;
@@ -518,8 +531,9 @@ export async function collect({ file, log = console.log, ask = stdinAsk(), colle
   ctx.priceSource = r.prices?.source;
   ctx.priceAsOf = r.prices?.asOf;
   ctx.calls = [];
-  const site = loadSite(process.env.BILLING_CHECK_SITE || undefined);
-  ctx.cnyPerUsd = r.billed?.fx ?? site.sources?.fxUsdCny?.cnyPerUsd ?? null;
+  // the prices are the run's own; the site data only for the USD/CNY rate when the billing had none
+  ctx.siteData = r.siteData ?? null;
+  ctx.cnyPerUsd = r.billed?.fx ?? (await loadSiteData({ site: siteFile({}) })).data.sources?.fxUsdCny?.cnyPerUsd ?? null;
   if (r.before) ctx.before = r.before;
   if (r.method === "b") fail("--collect: a per-response result is complete when written");
   const batch = { calls: r.calls, tokens: r.batch.tokens, usd: r.batch.usd, unpriced: r.batch.unpriced || [], byModel: Object.fromEntries(Object.entries(r.batch.byModel).map(([m, b]) => [m, { ...b, price: r.prices.byModel[m] }])) };
@@ -532,7 +546,7 @@ export async function collect({ file, log = console.log, ask = stdinAsk(), colle
 export function helpText(cmd) {
   const rows = Object.values(VENDORS).map((v) => `  ${v.id.padEnd(10)} ${v.tools.join(", ").padEnd(17)} method ${v.methods.join(" or ")}  key ${v.keyEnv}${v.adminKeyEnv ? ` + ${v.adminKeyEnv}` : ""}`);
   return `${cmd} --vendor <id> [--tool <tool>] [--model <id>] [--max-usd ${C.DEFAULT_MAX_USD}] [--target-usd ${DEFAULT_TARGET_USD}] [--tasks N] [--wait <min>]
-    [--method a|b|c|d] [--region <id>] [--base-url <url>] [--price-as <site model>] [--price <model>=<in>,<cached>,<out>] [--bin <path>] [--out <file>]
+    [--method a|b|c|d] [--region <id>] [--base-url <url>] [--price-as <site model>] [--price <model>=<in>,<cached>,<out>] [--bin <path>] [--out <file>] [--site <combined.json>]
 ${cmd} --collect <result file>
 vendors (tools, methods, keys):
 ${rows.join("\n")}`;

@@ -7,7 +7,7 @@
  *                        [--days 30 | --from <date> [--to <date>]] [--out <file>]
  *                        [--codex-sessions <folder>] [--claude-projects <folder>] [--pi-sessions <folder>]
  *                        [--kimi-home <folder>] [--qwen-home <folder>] [--qwen-telemetry <file>]
- *                        [--gemini-home <folder>] [--gemini-telemetry <file>]
+ *                        [--gemini-home <folder>] [--gemini-telemetry <file>] [--site <combined.json>]
  *
  * Writes kits/results/misses-<tool>-<date>.json per tool (counts, $ and shares only), or every
  * report in one file with --out. Zero dependencies (Node ≥ 20).
@@ -42,7 +42,8 @@ const HELP = `node kits/misses.mjs [--tool ${TOOLS.join("|")}|all] [--days 30 | 
   --kimi-home <folder>        default ~/.kimi-code
   --qwen-home <folder>        default ~/.qwen;  --qwen-telemetry <file>
   --gemini-home <folder>      default ~/.gemini;  --gemini-telemetry <file>
-  --out <file>                every report in one file (default kits/results/misses-<tool>-<date>.json)`;
+  --out <file>                every report in one file (default kits/results/misses-<tool>-<date>.json)
+  --site <file>               combined.json to price from (default: the live site data, cached 6 h)`;
 
 export function main(argv = process.argv.slice(2), log = console.log) {
   const a = parseArgs(argv);
@@ -64,7 +65,7 @@ export function main(argv = process.argv.slice(2), log = console.log) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    main();
+    await main();
   } catch (e) {
     console.error(`error: ${e.message}`);
     process.exit(1);
