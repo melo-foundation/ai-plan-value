@@ -4003,9 +4003,11 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const priorsSeen = new Set();
 
   // Carryover rules for sibling models in one quota pool. Each names its mechanism (docs/RELIABILITY.md):
-  //   "same-pool": price-proportional draw stated by the vendor (M1): S(m, p) = S(anchor, p)
+  //   "same-pool": same pool at API prices (M3pool): S(m, p) = S(anchor, p). SemiAnalysis 2026-12-03 found
+  //                it false for Gemini 4 Carbon (Neon ÷ 3 on every tier), hence σ 0.86; used only for a
+  //                model with no ratio measured on a sibling plan (measured-ratio rule below runs first)
   //   "token":     token-denominated pool: S(m, p) = S(anchor, p) × blend(m) / blend(anchor), step "token"
-  // Rows are skipped whenever a direct measurement of the cell exists.
+  // Rows are skipped whenever a row of the cell exists.
   const sharedPoolRules = [
     {
       plans: ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"],
@@ -4024,10 +4026,6 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       vendor: "Moonshot",
       fallbackUrl: "https://kimi.ai",
     },
-  ];
-  // Ratio transfer (X1): S(m, p) = S(anchor, p) × S(m, q) / S(anchor, q), pooled over reference plans q by 1/σ².
-  const ratioTransferRules = [
-    { plans: ["Claude Max"], model: "claude-fable-5-2", anchorModel: "claude-opus-5-5", refPlans: ["Claude Pro", "Claude Ultra"], vendor: "Anthropic" },
   ];
 
   const PRIORS_GRADE_SIGMA = { high: 0.1, medium: 0.22, low: 0.45 };
@@ -4061,7 +4059,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     if (item.isAssumed) {
       const seller = item.plan;
       const step = /^Google AI\b/.test(seller)
-        ? { k: "M1", s: REL.STEP_SIGMA.M1, t: "same pool, price-proportional" }
+        ? { k: "M3pool", s: REL.STEP_SIGMA.M3pool, t: "same pool at API prices" }
         : /^ChatGPT\b/.test(seller)
           ? { k: "M2", s: REL.STEP_SIGMA.M2, t: "same pool, rate card" }
           : { k: "M4", s: REL.STEP_SIGMA.M4, t: "assumed equal" };
@@ -4742,6 +4740,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   //   no row: a new row (the carry rules below then skip the cell)
   // Runs after the own-measurement and Priors-relay passes, so the chains say which rows are rules.
   const semiStats = { file: null, date: null, methodDate: null, cells: [], notOnSite: [], disagreements: [] };
+  let semiRecords = []; // parsed on-site records, for the measured-ratio rule and the T-pool check below
   {
     let semi = null;
     try {
@@ -4757,6 +4756,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       log("SemiAnalysis parse error:", err.message);
     }
     if (semi) {
+      semiRecords = semi.records;
       sourceStatus.semianalysis.recordCount = semi.records.length;
       sourceStatus.semianalysis.dataDate = semi.date;
       sourceStatus.semianalysis.file = semiStats.file;
@@ -4916,6 +4916,77 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
   }
 
+  let sharedPoolCount = 0;
+  // Measured model ratio (X1): a rule row of model m on a family plan p (any transfer step, e.g. the price
+  // ratio or the same pool) becomes S(anchor, p) × the m ÷ anchor ratio SemiAnalysis measured on the
+  // family's other plans (SEMI.ratioRule: geometric mean; `ratio` step = spread across those plans).
+  // Direct rows stay; no row is added where the cell has none. Runs before the cross-plan checks, which
+  // then see the revised value. docs/RELIABILITY.md § Assumptions to test.
+  semiStats.ratioRule = [];
+  for (const fam of SEMI.RATIO_FAMILIES) {
+    const ratios = SEMI.modelRatios(semiRecords, fam);
+    for (const model of ratios.keys()) {
+      for (const planName of fam.plans) {
+        const rows = entries.filter((e) => e.billing === "subscription" && e.plan === planName && e.modelId === model && !e.isOffPeak && !e.unmetered);
+        if (!rows.length || rows.some((e) => !e._chain || !REL.chainDerived(e._chain))) continue;
+        const rule = SEMI.ratioRule(ratios, model, planName);
+        const anchor = liveCell(planName, fam.anchorModel);
+        if (!rule || !anchor) continue;
+        const refs = rule.plans.map((q) => ({ q, t: liveCell(q, model), a: liveCell(q, fam.anchorModel) })).filter((x) => x.t && x.a);
+        const short = rule.plans.map((q, i) => (i === 0 ? q : REL.shortPlan(q)));
+        const on = short.length > 1 ? `${short.slice(0, -1).join(", ")} and ${short.at(-1)}` : short[0];
+        const line = `Assumed to use the limit at ${rule.ratio.toFixed(2)} × ${REL.shortModel(anchor.modelDisplay)}'s value per dollar, as SemiAnalysis measured on ${on}. Not measured on this plan.`;
+        const chain = REL.extendChain(
+          structuredClone(anchor._chain),
+          [
+            { k: "ratio", s: rule.s, t: `measured model ratio, ${rule.n} plan${rule.n === 1 ? "" : "s"}` },
+            { k: "X1", s: REL.STEP_SIGMA.X1, t: "ratio transfer" },
+          ],
+          line,
+          { at: cellName(anchor), anchorId: anchor.id }
+        );
+        chain.anchors = [...new Set([...chain.anchors, ...refs.flatMap((x) => [x.t.id, x.a.id])])];
+        const e = makeCarryEntry({
+          planName,
+          targetSlug: model,
+          anchor,
+          origin: "ratio-transfer",
+          estimateType: "derived",
+          subsidy: anchor.subsidyMultiple * rule.ratio,
+          chain,
+          rule: { vendor: fam.vendor, fallbackUrl: anchor.planUrl },
+          sourceNote: `Measured model ratio: ${planName} ${anchor.modelDisplay} ${anchor.subsidyMultiple.toFixed(1)}× × ${model}/${fam.anchorModel} ratio ${rule.ratio.toFixed(3)} (SemiAnalysis, ${rule.plans.join(", ")})`,
+          decisionNote: `S = S(${fam.anchorModel}, ${planName}) × geometric mean of S(${model}, q) / S(${fam.anchorModel}, q), q = ${rule.plans.join(", ")}`,
+        });
+        if (!e) continue;
+        const prev = rows[0];
+        e.replaced = { id: prev.id.replace(/@.*/, ""), origin: prev.origin, subsidy: prev.subsidyMultiple, lines: prev._chain.lines };
+        e.measuredRatio = { ratio: REL.r4(rule.ratio), s: rule.s, n: rule.n, plans: rule.plans, anchorModel: fam.anchorModel, source: "semianalysis", date: semiStats.date };
+        e._x1 = { anchor, refs: refs.map((x) => ({ t: x.t, a: x.a, w: 1 })) };
+        if (isFableOnClaude(planName, model)) {
+          e.capShare = FABLE_CAP_SHARE;
+          e.subsidyReadings = { shared: e.subsidyMultiple, own: REL.r4(e.subsidyMultiple * FABLE_CAP_SHARE) };
+        }
+        for (const r of rows) r._drop = true;
+        entries.splice(0, entries.length, ...entries.filter((x) => !x._drop));
+        entries.push(e);
+        sharedPoolCount++;
+        semiStats.ratioRule.push({
+          cell: `${planName}|${model}`,
+          ratio: REL.r4(rule.ratio),
+          s: rule.s,
+          plans: rule.plans,
+          value: e.subsidyMultiple,
+          previous: prev.subsidyMultiple,
+          previousS: REL.r4(prev._chain.s),
+          previousSteps: prev._chain.steps.filter((x) => REL.TRANSFER_KINDS.has(x.k)).map((x) => x.k),
+        });
+        log(`Measured model ratio: ${planName} × ${model} ${prev.subsidyMultiple.toFixed(2)}× → ${e.subsidyMultiple.toFixed(2)}× (${rule.ratio.toFixed(3)} × ${fam.anchorModel}, ${rule.plans.join(" + ")})`);
+      }
+    }
+  }
+
+
   // ---- Cross-plan consistency (T-quad) and price proportionality (T-pool) ----
   const CONSISTENCY_FAMILIES = [
     { name: "Claude", plans: ["Claude Pro", "Claude Max", "Claude Ultra"], pool: /^claude-(opus|sonnet)-/ },
@@ -4955,13 +5026,23 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       }
     }
     if (!fam.pool) continue;
+    // Expected x ÷ y: the ratio SemiAnalysis measured between the two models on the family's plans
+    // (geometric mean), else 1 (same pool at API prices).
+    const expectedRatio = (a, b) => {
+      const ls = fam.plans
+        .map((q) => [semiRecords.find((r) => r.plan === q && r.modelId === a), semiRecords.find((r) => r.plan === q && r.modelId === b)])
+        .filter(([x, y]) => x && y)
+        .map(([x, y]) => Math.log(x.shared / y.shared));
+      return ls.length ? Math.exp(ls.reduce((acc, l) => acc + l, 0) / ls.length) : 1;
+    };
     for (const p of fam.plans) {
       const measured = [...cells.values()].filter((e) => e.plan === p && fam.pool.test(e.modelId) && !REL.chainDerived(e._chain));
       for (let i = 0; i < measured.length; i++) for (let j = i + 1; j < measured.length; j++) {
         const [x, y] = [measured[i], measured[j]];
-        const D = Math.log(x.subsidyMultiple / y.subsidyMultiple);
+        const expected = expectedRatio(x.modelId, y.modelId);
+        const D = Math.log(x.subsidyMultiple / y.subsidyMultiple / expected);
         const verdict = Math.abs(D) <= LN13 ? "pass" : "fail";
-        const rec = { type: "pool", family: fam.name, a: x.modelId, b: y.modelId, p, D: REL.r4(D), ratio: REL.r4(Math.exp(Math.abs(D))), verdict, flagged: null };
+        const rec = { type: "pool", family: fam.name, a: x.modelId, b: y.modelId, p, expected: REL.r4(expected), D: REL.r4(D), ratio: REL.r4(Math.exp(Math.abs(D))), verdict, flagged: null };
         if (verdict === "fail") {
           rec.flagged = measureNext([x, y]);
         }
@@ -5023,60 +5104,6 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     };
   }
 
-  let sharedPoolCount = 0;
-  for (const rule of ratioTransferRules) {
-    for (const planName of rule.plans) {
-      if (liveCell(planName, rule.model)) continue;
-      const anchor = liveCell(planName, rule.anchorModel);
-      if (!anchor) continue;
-      const refs = [];
-      for (const q of rule.refPlans) {
-        const t = liveCell(q, rule.model) || refOnlyRows.find((e) => e.plan === q && e.modelId === rule.model);
-        const a = liveCell(q, rule.anchorModel);
-        if (!t || !a) continue;
-        const r = t.subsidyMultiple / a.subsidyMultiple;
-        const s = REL.qsum(t._chain.s, a._chain.s);
-        refs.push({ t, a, q, lr: Math.log(r), w: 1 / (s * s) });
-      }
-      if (!refs.length) continue;
-      const wSum = refs.reduce((acc, x) => acc + x.w, 0);
-      const ratio = Math.exp(refs.reduce((acc, x) => acc + x.w * x.lr, 0) / wSum);
-      const sRatio = 1 / Math.sqrt(wSum);
-      const fam = (m) => REL.shortModel(m.modelDisplay).replace(/\s+[\d.]+$/, "");
-      const line = `${cellName(anchor)} ÷ ${(1 / ratio).toFixed(2)} (${fam(refs[0].t)}/${fam(anchor)}, ${refs.map((x) => REL.shortPlan(x.q)).join(" + ")})`;
-      const chain = REL.extendChain(
-        structuredClone(anchor._chain),
-        [
-          { k: "ratio", s: REL.r4(sRatio), t: "measured model ratio" },
-          { k: "X1", s: REL.STEP_SIGMA.X1, t: "ratio transfer" },
-        ],
-        line,
-        { at: cellName(anchor), anchorId: anchor.id }
-      );
-      chain.anchors = [...new Set([...chain.anchors, ...refs.flatMap((x) => [x.t.id, x.a.id])])];
-      const e = makeCarryEntry({
-        planName,
-        targetSlug: rule.model,
-        anchor,
-        origin: "ratio-transfer",
-        estimateType: "derived",
-        subsidy: anchor.subsidyMultiple * ratio,
-        chain,
-        rule,
-        sourceNote: `Ratio transfer: ${planName} ${anchor.modelDisplay} ${anchor.subsidyMultiple.toFixed(1)}× × measured ${rule.model}/${rule.anchorModel} ratio ${ratio.toFixed(3)}`,
-        decisionNote: `S = S(${rule.anchorModel}, ${planName}) × S(${rule.model}, q) / S(${rule.anchorModel}, q), q = ${refs.map((x) => x.q).join(", ")}`,
-      });
-      if (!e) continue;
-      e._x1 = { anchor, refs: refs.map((x) => ({ t: x.t, a: x.a, w: x.w })) };
-      if (isFableOnClaude(planName, rule.model)) {
-        e.capShare = FABLE_CAP_SHARE;
-        e.subsidyReadings = { shared: e.subsidyMultiple, own: REL.r4(e.subsidyMultiple * FABLE_CAP_SHARE) };
-      }
-      entries.push(e);
-      sharedPoolCount++;
-    }
-  }
-
   for (const rule of sharedPoolRules) {
     for (const planName of rule.plans) {
       const anchor = liveCell(planName, rule.anchorModel);
@@ -5096,8 +5123,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           step = { k: "token", s: REL.STEP_SIGMA.token, t: "token pool" };
           line = `${REL.shortModel(anchor.modelDisplay)} × ${factor.toFixed(3)} (token pool)`;
         } else {
-          step = { k: "M1", s: REL.STEP_SIGMA.M1, t: "same pool, price-proportional" };
-          line = `= ${REL.shortModel(anchor.modelDisplay)} (same pool)`;
+          step = { k: "M3pool", s: REL.STEP_SIGMA.M3pool, t: "same pool at API prices" };
+          line = `= ${REL.shortModel(anchor.modelDisplay)} (same pool at API prices)`;
         }
         const chain = REL.extendChain(structuredClone(anchor._chain), step, line, {
           at: cellName(anchor),
@@ -5116,7 +5143,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           sourceNote: `Shared quota pool carryover from ${planName} ${anchor.modelDisplay} (${anchor.subsidyMultiple.toFixed(2)}×${factor !== 1 ? ` × ${factor.toFixed(3)}` : ""})`,
           decisionNote: rule.mechanism === "token"
             ? `Token-denominated pool measured on ${targetSlug} traffic: ${anchor.modelDisplay} multiple × list-price blend ratio ${factor.toFixed(3)}.`
-            : `Same pool, drawn down at API price: ${anchor.modelDisplay} multiple on ${planName}.`,
+            : `Same pool at API prices assumed (SemiAnalysis found Gemini 4 Carbon at Neon ÷ 3): ${anchor.modelDisplay} multiple on ${planName}.`,
         });
         if (!e) continue;
         e._sampleMix = anchor._sampleMix || null;

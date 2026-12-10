@@ -50,11 +50,27 @@ export const STEP_SIGMA = {
   P0: 0.15,
   P1: 0.25, // sibling plan, official ratio
   P2: 0.35, // sibling plan, ruled ratio or window multiplier
-  X1: 0.15, // sibling plan via the model's measured ratio to an anchor model (+ σ of the cells used)
-  M1: 0.15, // other model, same pool, vendor-stated price-proportional draw
+  // Sibling plan via the model's measured ratio to an anchor model (+ a `ratio` step: the spread of the
+  // measured ratios across plans, scripts/semianalysis.mjs ratioRule).
+  X1: 0.15,
+  M1: 0.15, // other model, same pool, vendor-stated price-proportional draw (Devin's shared $ pool)
   M2: 0.3, // other model, same pool, official rate card not guaranteed (OpenAI)
-  M3: 0.25, // other model, price ratio assumed (≤ 5×)
-  M3far: 0.45, // price ratio assumed (> 5×), or a ruled model weight
+  // Other model, price ratio assumed (the model draws the same $ quota at API list prices), any ratio.
+  // SemiAnalysis 2026-12-03 against the rule's Claude rows as published before it: Max Sonnet 5.5
+  // 76.82× vs 42.1× (×1.82), Ultra Sonnet 5.5 ×1.55, Max Haiku 5.5 ×1.43, Pro Haiku 5.5 ×0.98.
+  // RMS of the log misses 0.41 (80% range ×1.70) leaves Max Sonnet out; the misses are one-sided and
+  // n = 4, so the step's 80% half-width is set to the largest: ln(76.8195 / 42.1) / 1.2816 = 0.469
+  // (was 0.25 for ≤ 5×, 0.45 for > 5×). The misses are no smaller on a ×2 price gap (Sonnet) than on
+  // ×40 (Haiku), so one σ for every ratio. Applied to every vendor: the assumption is the same.
+  M3: 0.47,
+  // Ruled model weight (Fable), and any Fable row valued by another model's price. SemiAnalysis Fable 5.2
+  // (whole week) vs the price ratio from Opus 5.5 on the same plan: ×2.33 (Max), ×2.38 (Ultra). With the
+  // pooled Opus 5.5 anchors (σ 0.16–0.18) the 80% range covers both at a step of 0.70 (was 0.45).
+  M3far: 0.7,
+  // Other Gemini model on a Google AI plan, assumed to draw Gemini 4 Neon's pool at API prices, when no
+  // ratio is measured on a sibling plan. SemiAnalysis 2026-12-03: Gemini 4 Carbon = Neon ÷ 3 on every
+  // tier (Hydrogen = Neon). The 80% range covers a ×3 miss: ln 3 / 1.2816 = 0.857 (was M1 0.15).
+  M3pool: 0.86,
   // Kimi K3 from measured K3.1 Pro traffic. A raw-token pool and a $ pool differ by × 1.5 on these rows
   // (docs/RELIABILITY.md § Disagreements worth measuring); ln 1.5 ÷ z80 (1.2816) = 0.316 covers both.
   M3proxy: 0.32,
@@ -73,7 +89,8 @@ export const UPSTREAM_FLOOR = { high: 0.08, medium: 0.18, low: 0.4 };
 
 // Display buckets for step σ (Methodology table, docs/RELIABILITY.md).
 // Snapped for display only; the computation keeps the unrounded values. Reasons:
-//  - several values carry their own evidence (X1 0.15 from 7 quads RMS 0.145, M1 0.15 from the
+//  - several values carry their own evidence (X1 0.15 from 7 quads RMS 0.145, M3 0.47 from the SemiAnalysis
+//    misses of the price ratio, M1 0.15 from the
 //    Gemini parity controls, the effort and agent terms from live LOOCV); snapping 0.15 to 0.2 or
 //    0.25 to 0.2 would move them by 25–33% with no new data;
 //  - the level thresholds (0.18 / 0.40 / 0.70) sit between buckets, so snapping would move rows
@@ -123,7 +140,7 @@ export function t3HarnessSigma(groups) {
   const raw = Math.sqrt(v);
   return { sigma: Math.min(0.35, Math.max(0.15, raw)), raw: Number(raw.toFixed(4)), groups: g.length };
 }
-export const TRANSFER_KINDS = new Set(["P0", "P1", "P2", "X1", "M1", "M2", "M3", "M3far", "M3proxy", "M4", "M5", "token"]);
+export const TRANSFER_KINDS = new Set(["P0", "P1", "P2", "X1", "M1", "M2", "M3", "M3far", "M3pool", "M3proxy", "M4", "M5", "token"]);
 export const CAPPED_KINDS = new Set(["M4", "M5"]);
 
 export const qsum = (...xs) => Math.sqrt(xs.reduce((a, x) => a + (Number.isFinite(x) ? x * x : 0), 0));
@@ -381,11 +398,12 @@ export function feiChain(row, ctx, depth = 0, seen = new Set()) {
     if (m) {
       anchor = ctx.byId.get(`${row.id.split("::")[0]}::${m[1]}`) || null;
       const r = Number(m[3]);
-      const priceProp = /google|gemini/i.test(row.vendor || "") || /^google_/.test(row.id);
-      if (Math.abs(r - 1) < 1e-6) step = { k: "M1", s: STEP_SIGMA.M1, t: "same pool" };
+      // Google AI plans only (ids google_…); a Gemini model on another vendor's plan is a plain price ratio.
+      const priceProp = /^google_/.test(row.id);
+      // Google AI plans: "same pool at API prices", which SemiAnalysis found false for Gemini 4 Carbon (÷ 3).
+      if (priceProp) step = { k: "M3pool", s: STEP_SIGMA.M3pool, t: "same pool at API prices" };
+      else if (Math.abs(r - 1) < 1e-6) step = { k: "M1", s: STEP_SIGMA.M1, t: "same pool" };
       else if (/fable/i.test(row.model)) step = { k: "M3far", s: STEP_SIGMA.M3far, t: "ruled model weight" };
-      else if (r > 5 || r < 0.2) step = { k: "M3far", s: STEP_SIGMA.M3far, t: "price ratio" };
-      else if (priceProp) step = { k: "M1", s: STEP_SIGMA.M1, t: "price-proportional pool" };
       else step = { k: "M3", s: STEP_SIGMA.M3, t: "price ratio" };
       // r scales the anchor's token allowance by the price ratio; in $ the quota is the same.
       line = `${shortModel(anchor ? ctx.modelName(anchor) : m[1])} tokens × ${Number(r.toFixed(3))} (price ratio)`;

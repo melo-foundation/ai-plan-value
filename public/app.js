@@ -672,6 +672,7 @@ function plainSource(line) {
   const MODEL = "Not measured for this model on this plan.";
   t = t.replace(/^= (.+?) \(same pool, rate card\)$/, `Assumed to use the same quota as $1, priced by OpenAI's rate card. ${MODEL}`)
     .replace(/^= (.+?) \(same pool\)$/, `Assumed to use the same quota as $1 at API prices. ${MODEL}`)
+    .replace(/^= (.+?) \(same pool at API prices\)$/, `Assumed to use the same quota as $1 at API prices. SemiAnalysis measured Gemini 4 Carbon at a third of that on every Google AI plan. ${MODEL}`)
     .replace(/^= (.+?) \(assumed equal\)$/, `Assumed the same as $1. ${MODEL}`)
     .replace(/^(.+?) × ([\d.]+) \(ruled plan ratio\)$/, `Assumed to be $2 × $1, by Fei2411's plan ratio. ${PLAN}`)
     .replace(/^(.+?) × ([\d.]+) \(official plan ratio\)$/, `Assumed to be $2 × $1, by the official plan ratio Fei2411 cites. ${PLAN}`)

@@ -1251,7 +1251,7 @@ test("Assumptions to test: every rule adds a σ step; vendor-stated plan rules a
   assert.ok(rows.length >= 12, `assumption rows: ${rows.length}`);
   const kinds = new Set();
   for (const [, rule, step] of rows) {
-    const ks = [...step.matchAll(/\b(P\d|X1|M\d|M3far|M3proxy|token)\b/g)].map((m) => m[1]);
+    const ks = [...step.matchAll(/\b(P\d|X1|M\d|M3far|M3pool|M3proxy|token)\b/g)].map((m) => m[1]);
     assert.ok(ks.length, `${rule.trim()}: no step kind in "${step.trim()}"`);
     for (const k of ks) {
       assert.ok(REL.STEP_SIGMA[k] > 0, `${rule.trim()}: step ${k} has no σ`);
@@ -1934,7 +1934,7 @@ test("Methodology and RELIABILITY.md show step σ in buckets 0.05 / 0.1 / 0.2 / 
     }
   }
   const S = REL.STEP_SIGMA;
-  for (const [k, shown] of [["S1", 0.05], ["S2", 0.1], ["S6", 0.5], ["P1", 0.2], ["M1", 0.2], ["M3far", 0.5], ["T90", 0.35]]) {
+  for (const [k, shown] of [["S1", 0.05], ["S2", 0.1], ["S6", 0.5], ["P1", 0.2], ["M1", 0.2], ["M3", 0.5], ["M3far", 0.7], ["M3pool", 0.7], ["T90", 0.35]]) {
     assert.equal(REL.bucketSigma(S[k]), shown, `${k} ${S[k]} should show as ${shown}`);
   }
   const doc = fs.readFileSync(path.join(ROOT, "docs", "RELIABILITY.md"), "utf8");
@@ -3844,6 +3844,120 @@ test("SemiAnalysis: Fable 5.2 values are Fable's half of the weekly limit (FABLE
     }
   }
   assert.ok(!entries.some((e) => e.plan === "Claude Pro" && e.baseModelId === "claude-fable-5-2"), "SemiAnalysis gives no Claude Pro × Fable value");
+});
+
+// Measured model ratio (X1), price ratio (M3 / M3far) and Google same pool (M3pool): docs/RELIABILITY.md
+// § Assumptions to test. The rules as revised on SemiAnalysis 2026-12-03.
+const chainSigma = (e) => REL.qsum(...chains[e.rel.chain].steps.map((x) => x.s));
+const RATIO_FAMS = SEMIM.RATIO_FAMILIES.map((f) => ({ ...f, ratios: SEMIM.modelRatios(SEMI.records, f) }));
+const semiCell = (plan, model) => SEMI.records.find((r) => r.plan === plan && r.modelId === model);
+
+test("Measured model ratio: every Claude / Google rule row whose model has a ratio measured on a sibling plan uses it", () => {
+  let n = 0;
+  for (const fam of RATIO_FAMS) {
+    for (const model of fam.ratios.keys()) {
+      for (const plan of fam.plans) {
+        if (semiCell(plan, model)) continue;
+        const rows = semiRows(plan, model);
+        const rule = SEMIM.ratioRule(fam.ratios, model, plan);
+        const anchor = semiRows(plan, fam.anchorModel)[0];
+        if (!rows.length || !rule || !anchor) continue;
+        const direct = rows.filter((e) => !REL.chainDerived(chains[e.rel.chain]));
+        if (direct.length === rows.length) continue;
+        for (const e of rows) {
+          const ch = chains[e.rel.chain];
+          assert.equal(e.origin, "ratio-transfer", `${e.id}: origin ${e.origin}`);
+          assert.ok(near(e.subsidyMultiple, anchor.subsidyMultiple * rule.ratio, 1e-3 * e.subsidyMultiple), `${e.id}: ${e.subsidyMultiple} ≠ ${anchor.subsidyMultiple} × ${rule.ratio}`);
+          const x1 = ch.steps.filter((x) => x.k === "X1");
+          const ratio = ch.steps.filter((x) => x.k === "ratio");
+          assert.ok(x1.length === 1 && x1[0].s === REL.STEP_SIGMA.X1, `${e.id}: X1 ${JSON.stringify(x1)}`);
+          assert.ok(ratio.length === 1 && near(ratio[0].s, rule.s, 1e-4), `${e.id}: ratio step ${JSON.stringify(ratio)} vs ${rule.s}`);
+          assert.ok(!ch.steps.some((x) => /^M3/.test(x.k)), `${e.id} keeps a price-ratio or same-pool step`);
+          assert.match(ch.lines[0], new RegExp(`^Assumed to use the limit at ${rule.ratio.toFixed(2)} × .+'s value per dollar, as SemiAnalysis measured on ${fam.plans.find((p) => p !== plan)}.* Not measured on this plan\\.$`));
+          assert.equal(e.measuredRatio?.source, "semianalysis", `${e.id}: measuredRatio`);
+          n++;
+        }
+      }
+    }
+  }
+  // 2026-12-10: Claude Ultra × Haiku 5.5 = Ultra Opus 5.5 × 0.729 (Pro 0.793, Max 0.670).
+  const haiku = semiRows("Claude Ultra", "claude-haiku-5-5");
+  assert.ok(haiku.length && haiku.every((e) => e.origin === "ratio-transfer" && near(e.measuredRatio.ratio, Math.sqrt((46.7 / 58.9) * (38.4 / 57.3)), 1e-3)), "Claude Ultra × Haiku 5.5 is not the measured ratio");
+  assert.ok(n >= haiku.length, `measured-ratio rows: ${n}`);
+  assert.ok((relStats.semianalysis?.ratioRule || []).some((x) => x.cell === "Claude Ultra|claude-haiku-5-5"), "stats.reliability.semianalysis.ratioRule");
+});
+
+test("Price ratio: M3 0.47 and M3far 0.70 cover SemiAnalysis' misses; no Claude price-ratio row has a measured ratio", () => {
+  const S = REL.STEP_SIGMA;
+  // Largest miss of the rule's published Claude rows: Max Sonnet 5.5 76.8195× vs 42.1×.
+  assert.ok(S.M3 * REL.Z80 >= Math.log(76.8195 / 42.1) - 1e-3, `M3 ${S.M3}`);
+  // Fable 5.2 whole week vs the price ratio from Opus 5.5: ×2.38 on Ultra.
+  assert.ok(S.M3far * REL.Z80 >= Math.log(58.6 / 24.6) - 1e-3, `M3far ${S.M3far}`);
+  let n = 0;
+  const measured = new Map(RATIO_FAMS.map((f) => [f.family, f]));
+  for (const e of entries) {
+    for (const x of chains[e.rel?.chain]?.steps || []) {
+      if (x.k === "M3") assert.equal(x.s, S.M3, `${e.id}: M3 ${x.s}`);
+      if (x.k === "M3far") assert.equal(x.s, S.M3far, `${e.id}: M3far ${x.s}`);
+    }
+    const last = chains[e.rel?.chain]?.steps?.filter((x) => REL.TRANSFER_KINDS.has(x.k)).at(-1);
+    if (last?.k === "M3" || last?.k === "M3far") n++;
+    const fam = /^Claude (Pro|Max|Ultra)$/.test(e.plan) ? measured.get("Claude") : null;
+    if (fam && (last?.k === "M3" || last?.k === "M3far")) {
+      assert.ok(!SEMIM.ratioRule(fam.ratios, e.baseModelId, e.plan), `${e.id}: price ratio although a ratio was measured on a sibling plan`);
+    }
+  }
+  assert.ok(n > 100, `price-ratio rows: ${n}`);
+});
+
+test("Google same pool (M3pool): σ covers ×3; Gemini rows on Google AI plans are measured, measured-ratio or M3pool", () => {
+  const S = REL.STEP_SIGMA;
+  assert.ok(S.M3pool * REL.Z80 >= Math.log(3) - 1e-3, `M3pool ${S.M3pool}`);
+  const g = RATIO_FAMS.find((f) => f.family === "Google AI");
+  assert.ok(g.ratios.get("gemini-4-carbon").every((x) => near(x.ratio, 1 / 3, 1e-3)), "Carbon ÷ Neon ≠ 1/3");
+  for (const e of entries.filter((x) => /^Google AI\b/.test(x.plan) && /^gemini-/.test(x.baseModelId || "") && x.billing === "subscription" && !x.unmetered)) {
+    const steps = chains[e.rel.chain].steps;
+    for (const x of steps) assert.ok(x.k !== "M1", `${e.id}: Google same pool as M1`);
+    if (!REL.chainDerived(chains[e.rel.chain])) continue;
+    const ratio = SEMIM.ratioRule(g.ratios, e.baseModelId, e.plan);
+    if (ratio) assert.equal(e.origin, "ratio-transfer", `${e.id}: has a measured ratio, origin ${e.origin}`);
+    else assert.ok(steps.some((x) => x.k === "M3pool" && x.s === S.M3pool), `${e.id}: unmeasured Gemini model without M3pool`);
+  }
+  // T-pool compares against the measured ratio: Carbon ÷ Neon and Sonnet 5.5 ÷ Opus 5.5 no longer fail.
+  const pools = (relStats.consistency || []).filter((c) => c.type === "pool");
+  for (const c of pools) assert.ok(c.expected > 0, `${JSON.stringify(c)}: no expected ratio`);
+  for (const c of pools.filter((x) => /gemini-4-(neon|hydrogen|carbon)/.test(x.a) && /gemini-4-(neon|hydrogen|carbon)/.test(x.b))) assert.equal(c.verdict, "pass", JSON.stringify(c));
+  for (const c of pools.filter((x) => [x.a, x.b].sort().join() === "claude-opus-5-5,claude-sonnet-5-5")) assert.equal(c.verdict, "pass", JSON.stringify(c));
+});
+
+test("Calibration: each SemiAnalysis Claude / Google cell, left out, falls in the 80% range of the rules", () => {
+  const out = [];
+  for (const fam of RATIO_FAMS) {
+    const priceStep = fam.family === "Google AI" ? "M3pool" : null;
+    for (const [model, list] of fam.ratios) {
+      for (const { plan } of list) {
+        const semi = semiCell(plan, model);
+        const anchor = semiRows(plan, fam.anchorModel)[0];
+        assert.ok(anchor, `${plan}: no ${fam.anchorModel} row`);
+        const sa = chainSigma(anchor);
+        // Rule as now defined, without this cell: the ratio measured on the other plans.
+        const rule = SEMIM.ratioRule(fam.ratios, model, plan);
+        if (rule) {
+          const pred = anchor.subsidyMultiple * rule.ratio;
+          const s = REL.qsum(sa, rule.s, REL.STEP_SIGMA.X1);
+          out.push({ rule: "X1", cell: `${plan} × ${model}`, pred, semi: semi.shared, miss: Math.log(semi.shared / pred), half: REL.Z80 * s });
+        }
+        // Price ratio / same pool (the rule for a model with no measured ratio): same $ pool, factor 1.
+        const k = priceStep || (/fable/.test(model) ? "M3far" : "M3");
+        const s = REL.qsum(sa, REL.STEP_SIGMA[k]);
+        out.push({ rule: k, cell: `${plan} × ${model}`, pred: anchor.subsidyMultiple, semi: semi.shared, miss: Math.log(semi.shared / anchor.subsidyMultiple), half: REL.Z80 * s });
+      }
+    }
+  }
+  assert.ok(out.filter((x) => x.rule === "X1").length >= 13, `cells: ${out.length}`);
+  for (const x of out) console.log(`     ${x.rule.padEnd(6)} ${x.cell.padEnd(42)} pred ${x.pred.toFixed(2).padStart(6)} SemiAnalysis ${x.semi.toFixed(1).padStart(5)} miss ×${Math.exp(Math.abs(x.miss)).toFixed(2)} 80% ×${Math.exp(x.half).toFixed(2)}${Math.abs(x.miss) > x.half ? "  MISS" : ""}`);
+  const misses = out.filter((x) => Math.abs(x.miss) > x.half);
+  assert.deepEqual(misses.map((x) => `${x.rule} ${x.cell}`), [], "SemiAnalysis cells outside the rule's 80% range");
 });
 
 test("Own measurement: other models' Pro rows and every non-ChatGPT plan keep their own values", () => {

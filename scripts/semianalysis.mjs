@@ -61,6 +61,65 @@ export function parseSemiAnalysis(json, { capShare = 0.5 } = {}) {
   return { date: json.date, methodDate: json.method?.date || null, methodUrl: json.method?.url || null, thread: json.thread, records: onSite, notOnSite };
 }
 
+/**
+ * Plan families whose models' ratios to an anchor model SemiAnalysis measured on several plans
+ * (docs/RELIABILITY.md § Assumptions to test, "Measured model ratio"). A rule row of another model on a
+ * family plan is valued as the anchor's row there × the ratio measured on the sibling plans.
+ */
+export const RATIO_FAMILIES = [
+  { family: "Claude", plans: ["Claude Pro", "Claude Max", "Claude Ultra"], anchorModel: "claude-opus-5-5", vendor: "Anthropic" },
+  { family: "Google AI", plans: ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"], anchorModel: "gemini-4-neon", vendor: "Google" },
+];
+// Spread floor of a measured ratio: SemiAnalysis' stated ±5% per rate.
+export const RATIO_SPREAD_FLOOR = 0.05;
+// One sibling plan and no model of the family measured on two: one S4 reading.
+export const RATIO_SPREAD_ONE = 0.2;
+
+/**
+ * Model ÷ anchor ratios per plan of a family, from parsed records (whole-week readings).
+ * @returns {Map<string, {plan:string, ratio:number, lr:number}[]>} modelId → per-plan ratios
+ */
+export function modelRatios(records, { plans, anchorModel }) {
+  const out = new Map();
+  for (const p of plans) {
+    const a = records.find((r) => r.plan === p && r.modelId === anchorModel);
+    if (!a) continue;
+    for (const r of records) {
+      if (r.plan !== p || r.modelId === anchorModel) continue;
+      const ratio = r.shared / a.shared;
+      if (!out.has(r.modelId)) out.set(r.modelId, []);
+      out.get(r.modelId).push({ plan: p, ratio: r4(ratio), lr: Math.log(ratio) });
+    }
+  }
+  return out;
+}
+
+const sdLn = (xs) => {
+  const mu = xs.reduce((a, x) => a + x.lr, 0) / xs.length;
+  return Math.sqrt(xs.reduce((a, x) => a + (x.lr - mu) ** 2, 0) / (xs.length - 1));
+};
+
+/**
+ * Measured-ratio rule for `model` on `plan`: the geometric mean of its ratios on the other plans.
+ * σ (the `ratio` step, before the X1 transfer step): sample sd of the log ratios × √(1 + 1/n), at least
+ * RATIO_SPREAD_FLOOR; with one sibling plan, the largest such sd of the family's other models × √2, else
+ * RATIO_SPREAD_ONE. The cell itself is never used, so the same call is the leave-one-out prediction.
+ * @returns {{ratio:number, s:number, n:number, plans:string[]} | null}
+ */
+export function ratioRule(ratios, model, plan) {
+  const refs = (ratios.get(model) || []).filter((x) => x.plan !== plan);
+  if (!refs.length) return null;
+  const n = refs.length;
+  const mu = refs.reduce((a, x) => a + x.lr, 0) / n;
+  let s;
+  if (n >= 2) s = sdLn(refs) * Math.sqrt(1 + 1 / n);
+  else {
+    const others = [...ratios.entries()].filter(([m, xs]) => m !== model && xs.length >= 2).map(([, xs]) => sdLn(xs));
+    s = others.length ? Math.max(...others) * Math.SQRT2 : RATIO_SPREAD_ONE;
+  }
+  return { ratio: Math.exp(mu), s: r4(Math.max(RATIO_SPREAD_FLOOR, s)), n, plans: refs.map((x) => x.plan) };
+}
+
 /** Newest data/upstream/semianalysis-*.json, or null. */
 export function loadSemiAnalysis(dir = SEMI_DIR) {
   if (!fs.existsSync(dir)) return null;

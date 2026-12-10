@@ -24,7 +24,7 @@ High gates (`REL.highGate`, `entry.rel.gate = "medium"`): a measured-kind row is
 
 | Gate | Step kinds |
 |---|---|
-| transfer (†) | P1, P2, X1, M1, M2, M3, M3far, M3proxy, M4, M5, token |
+| transfer (†) | P0, P1, P2, X1, M1, M2, M3, M3far, M3pool, M3proxy, M4, M5, token |
 | single source (`SINGLE_SOURCE_KINDS`) | S4, S5, S6, S7, T, prelim, unresolved |
 | data older than 45 days | T45, T90, or the latest date in `dataDate` more than 45 days before the build (`HIGH_MAX_AGE`) |
 
@@ -84,15 +84,26 @@ Add-ons: integer % reading over Δ pp `0.41/Δ`; promo period 0.2; attribution i
 | P0 | Sibling plan, usage multiple stated in the plan name (ChatGPT Pro 10x, 20x); exact 0.15 ≥ ln(2.41 ÷ 2) ÷ 1.2816 = 0.146, SemiAnalysis Pro 20x ÷ Plus on GPT-6.2 Sol | 0.2 |
 | P1 | Sibling plan, official ratio | 0.2 |
 | P2 | Sibling plan, ruled ratio (Fei2411) or a fixed ratio in Priors | 0.35 |
-| X1 | Sibling plan via the model's measured ratio to an anchor model | 0.2 + pooled σ of the cells used |
-| M1 | Other model, same pool, vendor-stated price-proportional draw | 0.2 |
+| X1 | Sibling plan via the model's measured ratio to an anchor model (Claude: Opus 5.5; Google AI: Gemini 4 Neon) | 0.2 + ratio spread |
+| M1 | Other model, same pool, vendor-stated price-proportional draw (Devin) | 0.2 |
 | M2 | Other model, same pool, rate card (OpenAI) | 0.35 |
-| M3 | Other model, price ratio assumed (≤ 5× / > 5× or ruled weight) | 0.2 / 0.5 |
+| M3 | Other model, price ratio assumed, any ratio; exact 0.47: ln(76.82 ÷ 42.1) ÷ 1.2816 = 0.469, the largest SemiAnalysis miss (Claude Max × Sonnet 5.5) | 0.5 |
+| M3far | Fable: ruled model weight, or another model's price ratio; exact 0.7: covers SemiAnalysis Fable 5.2 vs the price ratio, ×2.38 | 0.7 |
+| M3pool | Other Gemini model on a Google AI plan, same pool as Gemini 4 Neon at API prices, no measured ratio; exact 0.86 = ln 3 ÷ 1.2816 | 0.7 |
 | M3proxy | Kimi K3 from measured K3.1 Pro traffic; raw-token or $ pool untested | 0.3 |
 | M4 | Successor assumed equal | 0.7 |
 | M5 | Model with its own weight or cap valued by another model's multiple | > 0.7 |
 | token | Other model, same token pool, list-price blend ratio | 0.2 |
 | inconsistent | Fei and Priors disagree on the same plan × model | + \|D\| / 2 |
+
+X1 `ratio` step (`ratioRule`, `scripts/semianalysis.mjs`), from the model ÷ anchor ratios rᵢ SemiAnalysis measured on the family's other plans:
+
+```
+ratio   = exp(mean ln rᵢ)
+σ_ratio = sd(ln rᵢ) × √(1 + 1/n), min 0.05                n ≥ 2
+σ_ratio = largest sd(ln r) of the family's other models × √2   n = 1; 0.2 when no model has n ≥ 2
+value   = anchor model's row on this plan × ratio
+```
 
 ### W. Token mix
 
@@ -371,7 +382,7 @@ No value (empty cell in post 5): Claude Pro × Fable 5.2, Claude Ultra × Haiku 
 | Row on the cell before | Result | Chain |
 |---|---|---|
 | Own measurement, direct | value stays; Confirmation when within ×1.1 and ≤ 45 days | `pooled` |
-| Any transfer step (P0, P1, P2, X1, M1, M3, M3far, token, …), incl. the ChatGPT Pro plan ratio | replaced by the SemiAnalysis value, `origin: "semianalysis"`, `entry.replaced` | S4 |
+| Any transfer step (P0, P1, P2, X1, M1, M3, M3far, M3pool, token, …), incl. the ChatGPT Pro plan ratio | replaced by the SemiAnalysis value, `origin: "semianalysis"`, `entry.replaced` | S4 |
 | Direct Fei2411 / Priors row, pooled or not, \|D\| ≤ 2 × √(σ₁² + 0.2²) | pooled by 1/σ² in log space, `entry.pooled.semianalysis`, `weightSemi` | `pooled` |
 | Direct row outside 2σ | the lower σ kept, + \|D\| / 2 (`inconsistent`) | as before + inconsistent |
 | None | new row; the carry rules (shared pool, ratio transfer) skip the cell | S4 |
@@ -439,7 +450,7 @@ SemiAnalysis: "OpenAI's Nov 26 billing fix cut the value of every ChatGPT Pro ti
 | Check | Rule | Action |
 |---|---|---|
 | T-quad | Plan families (Claude, ChatGPT, Google AI, Kimi, SuperGrok, Cursor); quads with ≥ 3 measured cells; D = ln[S(a,p)/S(b,p)] − ln[S(a,q)/S(b,q)] | \|D\| ≤ ln 1.3 pass; > ln 1.6 or z > 2 fail: listed under Disagreements; no σ change |
-| T-pool | Measured Gemini models on one Google plan; Opus / Sonnet on one Claude plan | > ×1.3 fail: listed under Disagreements; no σ change |
+| T-pool | Measured Gemini models on one Google plan; Opus / Sonnet on one Claude plan; D = ln[S(a,p)/S(b,p)] − ln(expected), expected = a ÷ b as SemiAnalysis measured on the family's plans (geometric mean), else 1 | > ×1.3 fail: listed under Disagreements; no σ change |
 
 Results: `stats.reliability.consistency`.
 
@@ -448,14 +459,18 @@ Results: `stats.reliability.consistency`.
 
 Failed T-quad and T-pool checks change no range and show nothing on the site. Each build lists them in the log line `Disagreements worth measuring` and in `stats.reliability.consistency` (`verdict: "fail"`, `flagged` = the least certain cell). To clear one, measure the flagged cell.
 
-As of 2026-11-29:
+As of 2026-12-10:
 
 | Check | Gap | Measure next |
 |---|---|---|
-| Claude Opus 5 / Opus 5.5, Pro vs Max | ×2.07 | Claude Max, Opus 5 |
-| Claude Opus 5 / Opus 5.5, Pro vs Ultra | ×1.78 | Claude Ultra, Opus 5 |
-| Claude Opus 5 vs Opus 5.5, same pool on Pro | ×1.55 | Claude Pro, Opus 5 |
-| Google Gemini 3.8 Flash vs Gemini 4 Neon, same pool on Pro | ×1.49 | Google AI Pro, Gemini 3.8 Flash |
+| Claude Opus 5 / Opus 5.5, Pro vs Max | ×1.66 | Claude Max, Opus 5 |
+| Claude Opus 5 / Opus 5.5, Pro vs Ultra | ×1.68 | Claude Ultra, Opus 5 |
+| Claude Opus 5 / Sonnet 5.5, Pro vs Max | ×1.76 | Claude Max, Opus 5 |
+| Claude Opus 5 / Sonnet 5.5, Pro vs Ultra | ×1.79 | Claude Ultra, Opus 5 |
+| Claude Haiku 5.5 / Opus 5, Pro vs Ultra | ×1.64 | Claude Ultra, Haiku 5.5 |
+| Claude Opus 5 vs Opus 5.5, same pool on Pro | ×1.58 | Claude Pro, Opus 5 |
+| Claude Opus 5 vs Sonnet 5.5, same pool on Pro | ×2.42 | Claude Pro, Opus 5 |
+| Claude Opus 5 vs Sonnet 5.5, same pool on Ultra | ×1.35 | Claude Ultra, Opus 5 |
 
 Kimi pool accounting (no check; two rules, one value):
 
@@ -476,19 +491,11 @@ SemiAnalysis vs the value there before (more than ×1.3; pooled or replaced as i
 | Google AI Ultra 20x, Gemini 4 Neon | 52.2× | Fei2411 35.0× (28 pp), Priors 48.0× (1 user); pooled 37.32× | ×1.40 vs pooled, ×1.49 vs Fei | Google AI Ultra 20x, Gemini 4 Neon |
 | Google AI Pro, Gemini 4 Neon | 26.1× | Fei2411 17.6×, Priors 20.8× (2 users); pooled 18.60× | ×1.40 vs pooled, ×1.48 vs Fei | Google AI Pro, Gemini 4 Neon |
 | Claude Max, Opus 5.5 | 57.3× | Fei2411 76.82× (1 screenshot, 19 pp, 2026-10-03) | ×1.34 | Claude Max, Opus 5.5 |
-| Claude Max, Sonnet 5.5 | 42.1× | Fei2411 76.82× (Opus 5.5 Max × 2, price ratio) | ×1.82 | Claude Max, Sonnet 5.5 |
-| Claude Max, Haiku 5.5 | 38.4× | Fei2411 54.87× (price ratio) | ×1.43 | Claude Max, Haiku 5.5 |
-| Claude Ultra, Sonnet 5.5 | 42.7× | Fei2411 66.07× (Opus 5.5 Ultra × 2, price ratio) | ×1.55 | Claude Ultra, Sonnet 5.5 |
-| Google AI Pro, Gemini 4 Hydrogen | 26.1× | same pool as Neon, 18.60× | ×1.40 | Google AI Pro, Gemini 4 Hydrogen |
-| Google AI Ultra 20x, Gemini 4 Hydrogen | 52.2× | same pool as Neon, 37.32× | ×1.40 | Google AI Ultra 20x, Gemini 4 Hydrogen |
-| Google AI Pro, Gemini 4 Carbon | 8.7× | same pool as Neon, 18.60× | ×2.14 | Google AI Pro, Gemini 4 Carbon |
-| Google AI Ultra 5x, Gemini 4 Carbon | 8.7× | same pool as Neon, 21.82× | ×2.51 | Google AI Ultra 5x, Gemini 4 Carbon |
-| Google AI Ultra 20x, Gemini 4 Carbon | 17.4× | same pool as Neon, 37.32× | ×2.14 | Google AI Ultra 20x, Gemini 4 Carbon |
 | Kimi Pro, K3.1 Pro | 5.3× | token pool 7.33×; Fei2411 Kimi Allegretto (Pro's old name) 9.60× (1 account, 2026-11-28) | ×1.38; ×1.81 vs Allegretto | Kimi Pro, K3.1 Pro |
 
 - Within ×1.3: Claude Pro / Ultra × Opus 5.5, Claude Pro × Sonnet 5.5, Claude Pro × Haiku 5.5, Claude Max / Ultra × Fable 5.2, Google AI Ultra 5x × Neon (×1.20), Google AI Pro / Ultra 5x × Hydrogen (×1.20 on Ultra 5x), ChatGPT Plus × GPT-6.2 Sol (×1.03), ChatGPT Pro rows (×1.12–1.19 vs 2 × Plus), Kimi Plus, Max, Ultra × K3.1 Pro (×1.26, ×1.17, ×1.16).
-- SemiAnalysis' own figures break the same-pool rule (M1) on Google: Carbon ÷ Neon = 1/3 on every plan; Hydrogen = Neon. The T-pool check now fails on Gemini 4 Neon / Carbon (×2.45–2.72) and Hydrogen / Carbon (×3).
-- Claude T-pool: Sonnet 5.5 ÷ Opus 5.5 at 0.71–0.74 on every plan in SemiAnalysis (fails ×1.3 on Pro, Max, Ultra).
+- Rule rows SemiAnalysis contradicted (Claude Max / Ultra × Sonnet 5.5 ×1.82 / ×1.55, Claude Max × Haiku 5.5 ×1.43 by price ratio; Google AI × Gemini 4 Hydrogen ×1.40, × Gemini 4 Carbon ×2.14–2.51 by same pool) are SemiAnalysis values; the rules are revised in [Assumptions to test](#assumptions-to-test).
+- T-pool compares against the measured ratio: Gemini 4 Neon / Hydrogen / Carbon and Sonnet 5.5 / Opus 5.5 pass on every plan (2026-12-10).
 - Build record: `stats.reliability.semianalysis.disagreements[] { cell, semi, previous, previousOrigin, derived, ratio }` (cells that had a row before SemiAnalysis; cells it added are listed above).
 
 Same cell, upstream vs our measurement (`replaced.shown: true`; no range change, nothing on the site):
@@ -505,7 +512,7 @@ Same cell, upstream vs our measurement (`replaced.shown: true`; no range change,
 
 ## Assumptions to test
 
-Every rule below sets a value on a plan × model cell that no one measured. Each is untested on the cells it covers. Rows: default-visible rows (every effort level), 2026-11-30. The first sources line of each row states the rule and "Not measured on this plan." or "Not measured for this model on this plan." (`plainSource` in `public/app.js`). Plans with no measurement of any model rank first in [kits/NEEDED.md](../kits/NEEDED.md).
+Every rule below sets a value on a plan × model cell that no one measured. Each is untested on the cells it covers. Rows: default-visible rows (every effort level), 2026-11-30; measured model ratio, price ratio, ruled model weight and Google same pool: 2026-12-10. The first sources line of each row states the rule and "Not measured on this plan." or "Not measured for this model on this plan." (`plainSource` in `public/app.js`). Plans with no measurement of any model rank first in [kits/NEEDED.md](../kits/NEEDED.md).
 
 | Rule (code) | Step, σ | Cells | Rows | Assumes | Evidence | Test |
 |---|---|---|---|---|---|---|
@@ -513,12 +520,12 @@ Every rule below sets a value on a plan × model cell that no one measured. Each
 | Priors plan ratio (relay, `scripts/refresh-data.mjs`) | P2, 0.35 | ChatGPT Pro 10x / 20x × GPT-6 Luna, GPT-6 Sol; ChatGPT Pro 500 × GPT-6 Luna, GPT-6 Sol, GPT-6 Astra, GPT-5.6 Luna, GPT-5.6 Terra; X Plus, X Ultra × Grok 4.6, Grok 4.7 | 69 | Priors' fixed ratio to the sibling plan (Plus × 2, SuperGrok × 0.937, SuperGrok × 1.875) | Priors snapshot 2026-11-29: same ratio within 0.2% on every shared model | Codex as above; `node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "X Plus"`, then `run` |
 | Official plan ratio (`feiChain`, `scripts/reliability.mjs`) | P1, 0.25 | ChatGPT Pro 10x × GPT-5.6 Luna, GPT-5.6 Terra, GPT-6 Astra; Kimi Plus / Pro / Max / Ultra × Kimi K3, K3.1 Pro; Kimi Moderato × Kimi K3; MiniMax M Plan Build / Explore (CN) × MiniMax-M3.1-Flash; Cursor Pro+ × Grok 4.6 | 77 | Sibling plan value × the quota ratio the vendor states | Fei2411 derived rows citing an official ratio (`官方`), data 2026-09 to 2026-11 | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3 --plan "Kimi Pro"`, then `run`; `node kits/api-plan/scripts/api-plan.mjs smoke --provider minimax --plan "MiniMax M Plan Build (CN)"`, then `start`; `node kits/harness/scripts/harness-quota.mjs smoke --harness cursor --plan "Cursor Pro+" --included-usd <$>`, then `run`; Codex `--plan pro-10x` |
 | Ruled plan ratio (`feiChain`) | P2, 0.35 | ChatGPT Pro 20x × GPT-5.6 Luna; Claude Max × Claude Opus 5, Claude Fable 5.1; SuperGrok Plus / Heavy × Grok 4.6, Grok 4.7 | 33 | Sibling plan value × a ratio Fei2411 sets, no vendor figure | Fei2411 only, data 2026-08 to 2026-09 | `node kits/claude-code/scripts/quota-probe.mjs probe --oauth`, `probe --ping`, then `start --oauth --plan max --model claude-opus-5 --submitter <your GitHub login>`; `node kits/harness/scripts/harness-quota.mjs smoke --harness grok --plan "SuperGrok Plus"`, then `run` |
-| Ratio transfer (`ratioTransferRules`) | X1, 0.15 + ratio | Claude Max × Claude Fable 5.2 when no measurement; SemiAnalysis measured it 2026-12-03 | 0 | Fable ÷ Opus 5.5 on Max = 1 ÷ 2.51, the ratio on Pro and Ultra | Claude Pro and Ultra Fable 5.2 and Opus 5.5 cells (Fei2411 2026-09, Priors 2026-11-11) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --model claude-fable-5-2 --submitter <your GitHub login>` |
-| Price ratio (`feiChain`, `由同套餐 … ×`) | M3 0.25 / M3far 0.45 | Claude Ultra × Claude Haiku 5.5; Droid Max × 22 models; ChatGPT Plus, Pro 10x / 20x / 500 × GPT-5.6 Terra; ChatGPT Pro 10x × GPT-6 Astra | 129 | The model draws the same $ quota as the measured model, at API list prices | Fei2411 derived rows. T-pool fail on Claude Pro, Opus 5 vs Opus 5.5 ×1.55 (2026-11-29). SemiAnalysis 2026-12-03: Sonnet 5.5 ÷ Opus 5.5 = 0.71–0.74 on Claude Pro, Max, Ultra, not the price ratio | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan pro --model claude-sonnet-5-5 --submitter <your GitHub login>`; `node kits/harness/scripts/harness-quota.mjs smoke --harness factory --plan "Droid Max"`, then `run`; Codex `--plan plus` |
-| Ruled model weight (`feiChain`, Fable) | M3far, 0.45 | Claude Max, Droid Max × Claude Fable 5.1 | 10 | Fable 5.1 weight Fei2411 sets | Fei2411 only | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --model claude-fable-5-1 --submitter <your GitHub login>` |
+| Measured model ratio (`RATIO_FAMILIES`, `ratioRule`, `scripts/semianalysis.mjs`) | X1, 0.15 + ratio spread (0.15 on Claude Ultra × Haiku 5.5) | Claude Pro / Max / Ultra and Google AI Pro / Ultra 5x / Ultra 20x rule rows of a model whose ratio to the anchor (Opus 5.5; Gemini 4 Neon) SemiAnalysis measured on a sibling plan: Claude Ultra × Claude Haiku 5.5 | 6 | Value = anchor's row on this plan × the mean ratio on the sibling plans. Claude Ultra × Haiku 5.5 = 61.40× × 0.729 = 44.75× (was 47.19× by price ratio, M3far 0.45) | SemiAnalysis 2026-12-03, ratios to Opus 5.5: Sonnet 5.5 0.711 / 0.735 / 0.729, Haiku 5.5 0.793 / 0.670, Fable 5.2 (whole week) 0.429 / 0.420 (Pro / Max / Ultra); to Neon: Hydrogen 1.00, Carbon 0.333 on every tier. Each cell left out and predicted from the others: all 13 within the 80% range (largest miss ×1.25, Claude Max × Haiku 5.5, range ×1.36) | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan ultra --model claude-haiku-5-5 --submitter <your GitHub login>` |
+| Price ratio (`feiChain`, `由同套餐 … ×`) | M3, 0.47 (was 0.25 ≤ 5×, 0.45 > 5×) | Droid Max × 18 models; ChatGPT Plus, Pro 10x / 20x × GPT-5.6 Terra; ChatGPT Pro 10x × GPT-6 Astra; inside ChatGPT Pro 500 × GPT-5.6 Terra and Droid Max × Gemini 4 Hydrogen / Carbon (122 rows with the step) | 109 | The model draws the same $ quota as the measured model, at API list prices; every vendor. Used only for a model with no ratio measured on a sibling plan | SemiAnalysis 2026-12-03 vs the rule's published Claude rows: Max Sonnet 5.5 ×1.82 (76.82× vs 42.1×), Ultra Sonnet 5.5 ×1.55, Max Haiku 5.5 ×1.43, Pro Haiku 5.5 ×0.98; RMS 0.41 (80% ×1.70 misses Max Sonnet), so σ = largest miss ÷ 1.2816 = 0.469. Left-out check from the current Opus 5.5 rows: largest miss ×1.58 (Max Haiku 5.5), 80% range ×1.91 | `node kits/harness/scripts/harness-quota.mjs smoke --harness factory --plan "Droid Max"`, then `run`; Codex `--plan plus` |
+| Ruled model weight (`feiChain`, Fable) | M3far, 0.7 (was 0.45) | Claude Max, Droid Max × Claude Fable 5.1 | 10 | Fable 5.1 weight Fei2411 sets (Claude Max), or Fable 5.1's price ratio (Droid Max) | SemiAnalysis 2026-12-03: Fable 5.2 (whole week) = 0.42–0.43 × Opus 5.5, a ×2.33 (Max) / ×2.38 (Ultra) miss for the price ratio; left out from the pooled Opus 5.5 rows: ×2.46 / ×2.50, 80% range ×2.52 / ×2.51 | `node kits/claude-code/scripts/quota-probe.mjs start --oauth --plan max --model claude-fable-5-1 --submitter <your GitHub login>` |
 | K3.1 Pro proxy (`feiChain`) | M3proxy, 0.32 | Kimi Allegretto, Allegro, Moderato, Plus, Pro, Max, Ultra × Kimi K3 | 42 | K3 tokens count one-for-one with the K3.1 Pro tokens measured (token pool): K3 = K3.1 Pro tokens × K3 list price = measured K3.1 Pro value × 1.5. A $ pool gives × 1; [Disagreements worth measuring](#disagreements-worth-measuring) | Fei2411 Allegretto 2026-10-27 (raw K3.1 Pro tokens), Allegro 2026-11-02 (K3.1 Pro $ ÷ K3.1 Pro standard-mix price $0.294), both valued at K3's $0.441. kimi.com help: "Credits are deducted based on actual token usage", "Usage varies with the model"; no per-model rate | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3 --plan "Kimi Allegretto"`, then `run` |
 | Shared $ pool (`feiChain`, `由 … 共享周池`) | M1, 0.15 | Devin Max × GPT-6.1 Sol, Claude Sonnet 5.5, Gemini 4 Neon, Claude Opus 5.5, GPT-6 Astra, Claude Fable 5.2 | 29 | One dollar pool across models at list price | Fei2411 Gemini 4 Carbon, 1 account, 2 pp, 2026-11-21 | `node kits/harness/scripts/harness-quota.mjs smoke --harness devin --plan "Devin Max"`, then `run --harness devin --plan "Devin Max" --acu-usd <$>` |
-| Same pool, price-proportional (`sharedPoolRules`) | M1, 0.15 | Google AI Pro, Ultra 5x, Ultra 20x × Gemini 4 Hydrogen, Gemini 4 Carbon when no measurement; SemiAnalysis measured all six 2026-12-03 | 0 | Same pool as Gemini 4 Neon, drawn at API prices | Gemini parity controls; T-pool fail on Google AI Pro, Gemini 3.8 Flash vs Gemini 4 Neon ×1.49 (2026-11-29). SemiAnalysis 2026-12-03: Hydrogen = Neon, Carbon = Neon ÷ 3 on every plan | `node kits/harness/scripts/harness-quota.mjs smoke --harness antigravity --plan "Google AI Pro"`, then `run` |
+| Same pool at API prices, Google (`sharedPoolRules`, `feiChain` `google_…`, Priors `sameAs`) | M3pool, 0.86 (was M1 0.15) | Google AI Pro, Ultra 5x, Ultra 20x × a Gemini model with no measurement and no ratio measured on a sibling plan; Hydrogen and Carbon are SemiAnalysis values, Argon retired 2026-11-30 | 0 | Same pool as Gemini 4 Neon, drawn at API prices. Known false for Gemini 4 Carbon | SemiAnalysis 2026-12-03: Hydrogen = Neon, Carbon = Neon ÷ 3 on every tier; σ = ln 3 ÷ 1.2816. Left-out check: Carbon ×2.45–2.72, 80% range ×3.05 | `node kits/harness/scripts/harness-quota.mjs smoke --harness antigravity --plan "Google AI Pro"`, then `run` |
 | Assumed equal (Priors `sameAs`) | M4, 0.7 | Droid Max, Command Code GOAT × Gemini 4 Hydrogen, Gemini 4 Argon, Gemini 4 Carbon | 20 | Successor = Gemini 3.8 Flash | Priors assumed rows, 2026-11 | `node kits/harness/scripts/harness-quota.mjs smoke --harness factory --plan "Droid Max"`, then `run` |
 | Token pool (`sharedPoolRules`, Kimi) | token, 0.15 | Kimi Plus / Pro / Max / Ultra × Kimi K3.1 Pro when no measurement; SemiAnalysis measured all four 2026-12-03 | 0 | K3.1 Pro shares Kimi K3's token pool, weighted by list-price blend (× 0.667); drops K3's M3proxy step. Value = measured K3.1 Pro value × official plan ratio under a token pool and a $ pool | Kimi K3 rows of the same plans (themselves official plan ratio + K3.1 Pro proxy) | `node kits/api-plan/scripts/api-plan.mjs smoke --provider kimi --model kimi-k3.1-pro --plan "Kimi Pro"`, then `run` |
 
@@ -728,11 +735,12 @@ The bar chart and the table both show rows at or above the Min confidence settin
 - `stats.billing`: row counts per status, `unmatched` plans, `mismatches` (stored vs official monthly price).
 - `stats.chains[id]`: `steps [{k, s, t}]`, `lines` (nearest step first), `anchors`, `flags`.
 - SemiAnalysis rows: `origin: "semianalysis"`, `entry.semianalysis { multiple, fableHalf, date, url, quote }`, `entry.replaced`; pooled rows: `entry.pooled { fei?, priors?, semianalysis, weightFei?, weightSemi }`; own rows: `entry.confirmedBy[]`. `stats.reliability.semianalysis`.
+- Measured model ratio rows: `origin: "ratio-transfer"`, `entry.measuredRatio { ratio, s, n, plans, anchorModel, source, date }`, `entry.replaced`; `stats.reliability.semianalysis.ratioRule[] { cell, ratio, s, plans, value, previous, previousS, previousSteps }`. T-pool records: `expected`.
 - `stats.reliability`: σ tables, `sigmaBuckets`, thresholds, `levelSigmaHigh`, `highShare`, `recalDue`, `counts`, `countsByMode`, `consistency`, `unresolved`, `priorsSkipped`, `droppedRows`, `t3Harness`, `t3HarnessFit`, `sdkClient`, `calibration`, `lastDeploy`, `history`.
 
 ## Tests
 
-`node scripts/test-site.mjs` fails when: an entry lacks `rel`; Σ step σ² ≠ rel.s²; a derived subsidy is above its anchor's level or a row above its upstream grade; an M4/M5 row is not Speculative; a High measured-kind row has a transfer, single-source or T45 / T90 step, or a data date more than 45 days old; a sampled row older than 90 days is High; Range text is not a point exactly when σ ≤ 0.18; ChatGPT Plus × GPT-6.2 Sol or Astra is not pooled, or GPT-6.1 Sol is; an S3 step does not name 2+ accounts or sources; `highShare` differs from the rows; `recalDue` fails its fixture; an expired promotion or pre-change row is listed; a failed quad or pool check has no cell to measure or still changes a range; the Priors `plans: []` records are missing; Neon is not pooled; Kimi K3.1 Pro ≠ K3 × 0.667; Fable readings are inconsistent; the Claude mix correction does not match the flag; `t3Harness` has < 5 Codex or Claude Code pairs; > 5% of Fei derived rows are unresolved; a subscription row lacks `priceUsdMonthly`; a yearly price exceeds the monthly one; a plan × model shows twice in Monthly or Yearly; the yearly subsidy ≠ subsidy × monthly ÷ yearly; a plan has no billing record; a subscription row lacks `includedCreditsStatus`; a listed credit lacks a URL or check date; Claude Max ≠ $100 or Claude Ultra ≠ $200 API credits; a subsidy changes with `includedCredits`; a plan has no included-credits record; an `unknown` record lacks a valid `reason` or `tried` date; a `listed` or `official` record lacks a URL or check date; the page-watch baseline is malformed or misses a table URL; the watch step is missing, not scheduled-only, before the tests or without `continue-on-error`; the page diff misreports readable / changed / stopped; a SemiAnalysis record maps to no site plan, fee or row, or is not pooled, confirmed, replacing a rule or added; a pooled SemiAnalysis cell differs from 1/σ² pooling of its sources; a ChatGPT Pro × GPT-6.2 Sol or Astra row is not the SemiAnalysis value; a SemiAnalysis Fable row breaks own = shared × 0.5 or the Fable's half setting; P0 < ln(Pro 20x ÷ Plus ÷ 2) ÷ 1.2816.
+`node scripts/test-site.mjs` fails when: an entry lacks `rel`; Σ step σ² ≠ rel.s²; a derived subsidy is above its anchor's level or a row above its upstream grade; an M4/M5 row is not Speculative; a High measured-kind row has a transfer, single-source or T45 / T90 step, or a data date more than 45 days old; a sampled row older than 90 days is High; Range text is not a point exactly when σ ≤ 0.18; ChatGPT Plus × GPT-6.2 Sol or Astra is not pooled, or GPT-6.1 Sol is; an S3 step does not name 2+ accounts or sources; `highShare` differs from the rows; `recalDue` fails its fixture; an expired promotion or pre-change row is listed; a failed quad or pool check has no cell to measure or still changes a range; the Priors `plans: []` records are missing; Neon is not pooled; Kimi K3.1 Pro ≠ K3 × 0.667; Fable readings are inconsistent; the Claude mix correction does not match the flag; `t3Harness` has < 5 Codex or Claude Code pairs; > 5% of Fei derived rows are unresolved; a subscription row lacks `priceUsdMonthly`; a yearly price exceeds the monthly one; a plan × model shows twice in Monthly or Yearly; the yearly subsidy ≠ subsidy × monthly ÷ yearly; a plan has no billing record; a subscription row lacks `includedCreditsStatus`; a listed credit lacks a URL or check date; Claude Max ≠ $100 or Claude Ultra ≠ $200 API credits; a subsidy changes with `includedCredits`; a plan has no included-credits record; an `unknown` record lacks a valid `reason` or `tried` date; a `listed` or `official` record lacks a URL or check date; the page-watch baseline is malformed or misses a table URL; the watch step is missing, not scheduled-only, before the tests or without `continue-on-error`; the page diff misreports readable / changed / stopped; a SemiAnalysis record maps to no site plan, fee or row, or is not pooled, confirmed, replacing a rule or added; a pooled SemiAnalysis cell differs from 1/σ² pooling of its sources; a ChatGPT Pro × GPT-6.2 Sol or Astra row is not the SemiAnalysis value; a SemiAnalysis Fable row breaks own = shared × 0.5 or the Fable's half setting; P0 < ln(Pro 20x ÷ Plus ÷ 2) ÷ 1.2816; a Claude or Google AI rule row whose model has a ratio measured on a sibling plan is not anchor × that ratio with a `ratio` and an X1 step; an M3 step ≠ 0.47 or 0.47 × 1.2816 < ln(76.8195 ÷ 42.1); an M3far step ≠ 0.7 or 0.7 × 1.2816 < ln(58.6 ÷ 24.6); M3pool × 1.2816 < ln 3, or an unmeasured Gemini row on a Google AI plan without M3pool; a T-pool record lacks `expected`, or Neon / Hydrogen / Carbon or Sonnet 5.5 / Opus 5.5 fails it; a SemiAnalysis Claude or Google AI cell, left out, falls outside the 80% range of the measured-ratio rule or of the price-ratio / same-pool rule.
 
 Tests that need history print `SKIP` until the ledger has the data:
 
