@@ -64,7 +64,7 @@ Defaults with GPT-6.2 Sol, medium effort. The measurement starts at the first we
 | Plus | 1 | 3 h 15 min | 1 | 2 h 15 min | 5 h 30 min |
 | Pro 10x | 5 | 3 h 15 min | 6 | 2 h 15 min | 5 h 30 min |
 | Pro 20x | 6 | 3 h 15 min | 6 | 2 h 15 min | 5 h 30 min |
-| Pro 500 | 6 | 3 h 30 min | 6 | 4 h | 7 h 30 min |
+| Pro 500 | 6 | 4 h 5 min | 6 | 4 h 40 min | 8 h 45 min |
 
 Longest times include the 14 min of idle checks of each run. `run --dry-run` prints the tasks at a time, the longest time and the API value of a run for your plan and `--model`.
 

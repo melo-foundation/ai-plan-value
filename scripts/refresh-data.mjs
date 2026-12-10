@@ -141,6 +141,14 @@ const MODEL_ALIASES = {
   "claude-4-5-haiku": "claude-haiku-4-5",
   "gemini-3-1-flash-lite-preview": "gemini-3-1-flash-lite",
   "inkling-2-mini": "inkling-2",
+  // Same model under Fei2411 / Priors / scrape ids (identical Intelligence Index and cost per task, 2026-12-09).
+  "hy4-flash": "tencent-hy4-flash",
+  "hy-4-flash": "tencent-hy4-flash",
+  "qwen-4-35b-a3b": "qwen4-35b-a3b",
+  "aa-solar-mini-4-5": "solar-mini-4-5",
+  "aa-amazon-ergo": "amazon-ergo",
+  "aa-nemotron-3-5-super-vl": "nemotron-3-5-super-vl",
+  "gemma-4-26b": "gemma-4-26b-a4b",
 };
 
 function compareVersions(a, b) {
@@ -1122,7 +1130,13 @@ function parsePriorsSnapshot(snapshot, aaByNorm, openRouterIndex = null) {
       continue;
     }
 
-    const baseDisplay = normalizeBaseDisplay(aaHeadline?.shortName || modelMeta?.name || rawModelId);
+    // AA's own name for the variant's model before Priors' model name: Priors 2026-12-08 names its
+    // "aa-step-5" model "Step 5" while that variant is AA's Step 5 Preview.
+    const aaOwnName =
+      vMeta?.sourceModel && /artificialanalysis\.ai/.test(vMeta.sourceModel.url || "") && normSlug(vMeta.sourceModel.slug) === baseSlug
+        ? String(vMeta.sourceModel.name).replace(/\s*\((?:non-reasoning|reasoning|none|low|medium|high|xhigh|max)\)$/i, "")
+        : null;
+    const baseDisplay = normalizeBaseDisplay(aaHeadline?.shortName || aaOwnName || modelMeta?.name || rawModelId);
     const effortSuffix = EFFORT_LABELS[effort];
     const displayName = effortSuffix ? `${baseDisplay} (${effortSuffix})` : baseDisplay;
 
@@ -2621,6 +2635,13 @@ function extrapolateMissingEfforts(aaVariantsByBase, openRouterIndex, aaByNorm, 
             estCpt = Number(Math.max(0.001, anchor.v.costPerTaskUsd * costRatio).toFixed(4));
             estimateSource = "arc-agi-2";
             arcExtrapCount++;
+            // ARC-AGI-2 can score a lower effort above a higher one (Nemotron 3.5 Super VL, 2026-12-09):
+            // an Intelligence Index estimate never moves against the effort order.
+            if ((targetIdx > anchor.idx ? estIntel < anchor.v.intelligenceIndex : estIntel > anchor.v.intelligenceIndex)) {
+              estIntel = null;
+              estCpt = null;
+              arcExtrapCount--;
+            }
           }
         }
         // Fallback 2b: same-family ARC-AGI-2 logit-space step curve (e.g. Kimi K3.1 Pro from Kimi K3)
@@ -3474,6 +3495,20 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
           if (
             Math.abs((pv.intelligenceIndex ?? 0) - fv.intelligenceIndex) < 0.35 &&
             Math.abs((pv.costPerTaskUsd ?? 0) - fv.costPerTaskUsd) < 0.02
+          ) {
+            targetEff = existingEff;
+            break;
+          }
+        }
+      }
+      // The same AA observation filed under another level (2026-12-03: Fei "medium", Priors "high" for the
+      // level-less Mistral Medium 3.5): one variant, under the level the site already uses.
+      if (!target.has(targetEff)) {
+        for (const [existingEff, pv] of target.entries()) {
+          if (
+            existingEff !== "default" &&
+            Math.abs((pv.intelligenceIndex ?? -1) - fv.intelligenceIndex) < 0.01 &&
+            Math.abs((pv.costPerTaskUsd ?? -1) - fv.costPerTaskUsd) < 0.001
           ) {
             targetEff = existingEff;
             break;
@@ -4642,7 +4677,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   // ---- Priors rows that relay a plan ratio (P2) ----
   // Priors republishes realapipricing.com tables in which some plans are a sibling plan's value × a fixed
   // ratio (2026-11-30: ChatGPT Pro 10x / 20x / 500 = 2 × ChatGPT Plus; X Plus = 15/16 × SuperGrok;
-  // X Ultra = 2 × X Plus). Such a row is no measurement of its plan, so its chain becomes the anchor's
+  // X Ultra = 2 × X Plus; since 2026-12-07 X Plus / X Super / X Ultra are fixed multiples of Priors' own X Premium,
+  // no first-hand anchor, so they keep their Priors grade). Such a row is no measurement of its plan, so its chain becomes the anchor's
   // chain plus a P2 step. Test: a graded Priors row on plan p whose value ÷ the value on plan q of the
   // same family is the same within 0.2% for every model the two plans share (≥ 2 models), or, with one
   // shared model, a whole number ≥ 2 within 0.2%. Two independent measurements do not agree to 0.2%.

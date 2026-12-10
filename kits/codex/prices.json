@@ -1,8 +1,8 @@
 {
-  "source": "AI Plan Value public/data/combined.json, entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
-  "asOf": "2026-11-29",
-  "fetchedAt": "2026-11-29T18:56:52.574Z",
-  "siteGeneratedAt": "2026-11-29T18:56:52.574Z",
+  "source": "AI Plan Value site data (combined.json), entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
+  "asOf": "2026-12-10",
+  "fetchedAt": "2026-12-10T00:44:52.319Z",
+  "siteGeneratedAt": "2026-12-10T00:44:52.319Z",
   "unit": "USD per 1M tokens",
   "convention": "input_tokens includes cached_input_tokens (priced at cachedInput); uncached = input − cached (priced at input); output_tokens includes reasoning (priced at output)",
   "models": {
@@ -10,28 +10,28 @@
       "input": 2,
       "cachedInput": 0.1,
       "output": 10,
-      "asOf": "2026-11-29",
+      "asOf": "2026-12-10",
       "baseModelId": "gpt-6-2-sol"
     },
     "gpt-6.1-sol": {
       "input": 2,
       "cachedInput": 0.1,
       "output": 10,
-      "asOf": "2026-11-29",
+      "asOf": "2026-12-10",
       "baseModelId": "gpt-6-1-sol"
     },
     "gpt-6.2-astra": {
       "input": 8,
       "cachedInput": 0.4,
       "output": 40,
-      "asOf": "2026-11-29",
+      "asOf": "2026-12-10",
       "baseModelId": "gpt-6-2-astra"
     },
     "gpt-6-astra": {
       "input": 10,
       "cachedInput": 1,
       "output": 50,
-      "asOf": "2026-11-29",
+      "asOf": "2026-12-10",
       "baseModelId": "gpt-6-astra"
     }
   },
@@ -55,7 +55,7 @@
       "basis": "upstream",
       "origin": "fei2411",
       "chain": [
-        "2 accounts, 6 pp, 2026-11-09"
+        "1 account, 6 pp, 2026-11-09"
       ],
       "siteValue": {
         "id": "own-measurement::chatgpt-plus::gpt-6.1-sol",
@@ -79,10 +79,10 @@
       "id": "chatgpt_plus::gpt-6-astra",
       "subsidy": 11.6865,
       "level": "medium",
-      "sigma": 0.2062,
+      "sigma": 0.2693,
       "dataDate": "2026-09-11",
       "chain": [
-        "2 accounts, 26 pp, 2026-09-11"
+        "1 account, 26 pp, 2026-09-11"
       ],
       "basis": "site"
     },
@@ -109,7 +109,7 @@
         "basis": "upstream",
         "origin": "fei2411",
         "chain": [
-          "2 accounts, 6 pp, 2026-11-09"
+          "1 account, 6 pp, 2026-11-09"
         ],
         "siteValue": {
           "id": "own-measurement::chatgpt-plus::gpt-6.1-sol",
@@ -133,27 +133,25 @@
         "id": "chatgpt_plus::gpt-6-astra",
         "subsidy": 11.6865,
         "level": "medium",
-        "sigma": 0.2062,
+        "sigma": 0.2693,
         "dataDate": "2026-09-11",
         "chain": [
-          "2 accounts, 26 pp, 2026-09-11"
+          "1 account, 26 pp, 2026-09-11"
         ],
         "basis": "site"
       }
     },
     "ChatGPT Pro 10x": {
       "gpt-6.2-sol": {
-        "id": "priors-repo::chatgpt-pro-10x::gpt-6-2-sol",
-        "subsidy": 19.424,
-        "basis": "upstream",
-        "origin": "priors-repo",
+        "id": "semianalysis::chatgpt-pro-10x::gpt-6-2-sol",
+        "subsidy": 21.8,
+        "level": "medium",
+        "sigma": 0.2,
+        "dataDate": "2026-12-03",
         "chain": [
-          "Priors high, 2026-11-27"
+          "SemiAnalysis measured 21.8× (2026-12-03), per-token-type experiments at ±5%."
         ],
-        "siteValue": {
-          "id": "own-measurement::chatgpt-pro-10x::gpt-6-2-sol",
-          "subsidy": 19.1806
-        }
+        "basis": "site"
       },
       "gpt-6.1-sol": {
         "id": "priors-repo::chatgpt-pro-10x::gpt-6-1-sol",
@@ -169,17 +167,15 @@
         }
       },
       "gpt-6.2-astra": {
-        "id": "priors-repo::chatgpt-pro-10x::gpt-6-2-astra",
-        "subsidy": 15.312,
-        "basis": "upstream",
-        "origin": "priors-repo",
+        "id": "semianalysis::chatgpt-pro-10x::gpt-6-2-astra",
+        "subsidy": 17.6,
+        "level": "medium",
+        "sigma": 0.2,
+        "dataDate": "2026-12-03",
         "chain": [
-          "Priors high, 2026-11-27"
+          "SemiAnalysis measured 17.6× (2026-12-03), per-token-type experiments at ±5%."
         ],
-        "siteValue": {
-          "id": "own-measurement::chatgpt-pro-10x::gpt-6-2-astra",
-          "subsidy": 14.94
-        }
+        "basis": "site"
       },
       "gpt-6-astra": {
         "id": "chatgpt_pro_10x::gpt-6-astra",
@@ -196,17 +192,15 @@
     },
     "ChatGPT Pro 20x": {
       "gpt-6.2-sol": {
-        "id": "priors-repo::chatgpt-pro-20x::gpt-6-2-sol",
-        "subsidy": 19.424,
-        "basis": "upstream",
-        "origin": "priors-repo",
+        "id": "semianalysis::chatgpt-pro-20x::gpt-6-2-sol",
+        "subsidy": 22.4,
+        "level": "medium",
+        "sigma": 0.2,
+        "dataDate": "2026-12-03",
         "chain": [
-          "Priors medium, 2026-11-27"
+          "SemiAnalysis measured 22.4× (2026-12-03), per-token-type experiments at ±5%."
         ],
-        "siteValue": {
-          "id": "own-measurement::chatgpt-pro-20x::gpt-6-2-sol",
-          "subsidy": 19.1806
-        }
+        "basis": "site"
       },
       "gpt-6.1-sol": {
         "id": "priors-repo::chatgpt-pro-20x::gpt-6-1-sol",
@@ -222,17 +216,15 @@
         }
       },
       "gpt-6.2-astra": {
-        "id": "priors-repo::chatgpt-pro-20x::gpt-6-2-astra",
-        "subsidy": 15.312,
-        "basis": "upstream",
-        "origin": "priors-repo",
+        "id": "semianalysis::chatgpt-pro-20x::gpt-6-2-astra",
+        "subsidy": 17.7,
+        "level": "medium",
+        "sigma": 0.2,
+        "dataDate": "2026-12-03",
         "chain": [
-          "Priors medium, 2026-11-27"
+          "SemiAnalysis measured 17.7× (2026-12-03), per-token-type experiments at ±5%."
         ],
-        "siteValue": {
-          "id": "own-measurement::chatgpt-pro-20x::gpt-6-2-astra",
-          "subsidy": 14.94
-        }
+        "basis": "site"
       },
       "gpt-6-astra": {
         "id": "chatgpt_pro_20x::gpt-6-astra",
@@ -248,17 +240,15 @@
     },
     "ChatGPT Pro 500": {
       "gpt-6.2-sol": {
-        "id": "priors-repo::chatgpt-pro-500::gpt-6-2-sol",
-        "subsidy": 19.424,
-        "basis": "upstream",
-        "origin": "priors-repo",
+        "id": "semianalysis::chatgpt-pro-500::gpt-6-2-sol",
+        "subsidy": 22.4,
+        "level": "medium",
+        "sigma": 0.2,
+        "dataDate": "2026-12-03",
         "chain": [
-          "Priors medium, 2026-11-27"
+          "SemiAnalysis measured 22.4× (2026-12-03), per-token-type experiments at ±5%."
         ],
-        "siteValue": {
-          "id": "own-measurement::chatgpt-pro-500::gpt-6-2-sol",
-          "subsidy": 19.1806
-        }
+        "basis": "site"
       },
       "gpt-6.1-sol": {
         "id": "priors-repo::chatgpt-pro-500::gpt-6-1-sol",
@@ -274,26 +264,25 @@
         }
       },
       "gpt-6.2-astra": {
-        "id": "priors-repo::chatgpt-pro-500::gpt-6-2-astra",
-        "subsidy": 15.312,
-        "basis": "upstream",
-        "origin": "priors-repo",
+        "id": "semianalysis::chatgpt-pro-500::gpt-6-2-astra",
+        "subsidy": 16.7,
+        "level": "medium",
+        "sigma": 0.2,
+        "dataDate": "2026-12-03",
         "chain": [
-          "Priors medium, 2026-11-27"
+          "SemiAnalysis measured 16.7× (2026-12-03), per-token-type experiments at ±5%."
         ],
-        "siteValue": {
-          "id": "own-measurement::chatgpt-pro-500::gpt-6-2-astra",
-          "subsidy": 14.94
-        }
+        "basis": "site"
       },
       "gpt-6-astra": {
         "id": "priors-repo::chatgpt-pro-500::gpt-6-astra",
         "subsidy": 23.373,
-        "level": "medium",
-        "sigma": 0.22,
+        "level": "low",
+        "sigma": 0.4416,
         "dataDate": "2026-09-07~2026-09-21",
         "chain": [
-          "Priors medium, 2026-09-21"
+          "GPT-6 Astra Plus × 2 (Priors plan ratio)",
+          "GPT-6 Astra Plus: 1 account, 26 pp, 2026-09-11"
         ],
         "basis": "site"
       }

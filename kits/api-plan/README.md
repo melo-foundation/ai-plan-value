@@ -45,7 +45,7 @@ Terms (pp, arm, set, cycle, tick, whole-% meter, holdout, `low_precision`): [glo
 |---|---|---|---|---|---|---|---|
 | `kimi` | Kimi Moderato, Allegretto, Allegro, Plus, Pro, Max, Ultra | `KIMI_API_KEY` | `kimi-k3` | manual | dashboard | https://www.kimi.com/membership/subscription?tab=quota | Untested |
 | `glm` | GLM Coding Lite, Pro, Max | `ZAI_API_KEY` | `glm-5.3` | automatic | `GET api.z.ai/api/monitor/usage/quota/limit` (undocumented) | https://z.ai/manage-apikey/coding-plan/personal/my-plan | Untested |
-| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | `MiniMax-M3` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | Untested |
+| `minimax` | MiniMax M Plan Go, Explore, Build; Token Plan Plus, Max, Ultra | `MINIMAX_API_KEY` | `MiniMax-M4` | automatic | `GET www.minimax.io/v1/token_plan/remains` (documented endpoint, undocumented fields) | https://platform.minimax.io/console/usage | Untested |
 | `bailian` | 阿里云百炼 Token Plan Lite, Essential, Standard, Pro; Qwen Token Plan Standard (`--region intl`, meter unverified) | `BAILIAN_API_KEY` (`sk-sp-…`) | `qwen4-max` | automatic | `bl usage token-plan --output json` (documented command, undocumented fields) | https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan | Untested |
 | `deeprelay` | DeepRelay Base, Plus | `DEEPRELAY_API_KEY` | `deepseek-v4.1-flash-1017` | automatic | `deeprelay billing subscription -o json` (documented) | https://deeprelay.ai/dashboard | Untested |
 | `ollama` | Ollama Pro, Max | `OLLAMA_API_KEY` | `glm-5.3` | automatic | `GET ollama.com/api/balance` (documented) | https://ollama.com/settings | Untested |

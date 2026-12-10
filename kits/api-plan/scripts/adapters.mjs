@@ -446,7 +446,7 @@ export const ADAPTERS = {
   },
   minimax: {
     id: "minimax",
-    defaultModel: "MiniMax-M3",
+    defaultModel: "MiniMax-M4",
     provider: "MiniMax",
     plans: ["M Plan Go / Explore / Build", "Token Plan Plus / Max / Ultra"],
     planTest: (p) => /^MiniMax\b/.test(p),

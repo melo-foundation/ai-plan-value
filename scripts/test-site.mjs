@@ -3340,7 +3340,8 @@ const missFactorOf = (e, m) => {
 const missTopOf = () => ({ ratio: 1 / (1 - MISS_SUM.hi), top: "runs" });
 const UPSTREAM_NAME = { fei2411: "Fei2411", "priors-repo": "Priors" };
 const upstreamLine = (e) => `${UPSTREAM_NAME[e.replaced.origin]} measured ${fmtX(e.replaced.subsidy)} (${e.replaced.lines[0]}) and did not state the workload; it is not used for this row.`;
-const ownSubsidyOf = (e, m) => REL.r4(ownCellOf(e).subsidy.est) * (missFactorOf(e, m)?.f ?? 1);
+// Rounded to 4 places like the build's subsidyByMode, so the page and the test format the same stored value.
+const ownSubsidyOf = (e, m) => REL.r4(REL.r4(ownCellOf(e).subsidy.est) * (missFactorOf(e, m)?.f ?? 1));
 // Confirmation pool: the replaced upstream row is direct, at most 45 days old and within ×1.1 of ours.
 const ownConfirmed = (plus) => {
   const cell = ownCellOf(plus);
@@ -4104,7 +4105,19 @@ test("Priors rows that are a fixed multiple of a sibling plan carry the sibling'
     assert.match(ch.lines[0], / × [\d.]+ \(Priors plan ratio\)$/, e.id);
     assert.ok(ch.anchors.length > 0 && e.rel.sd === true, `${e.id}: no anchor or not marked derived`);
   }
-  for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 500", "X Plus", "X Ultra"]) assert.ok(relayed.some((e) => e.plan === plan), `${plan}: no relayed row`);
+  for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 500"]) assert.ok(relayed.some((e) => e.plan === plan), `${plan}: no relayed row`);
+  // X Plus / X Ultra: Priors 2026-11-30 gave them as a fixed multiple of SuperGrok (relayed); since 2026-12-07 they
+  // are a fixed multiple of Priors' own X Premium, which is no first-hand anchor. Relayed exactly when the value
+  // over SuperGrok is one ratio for every shared Grok model.
+  const superGrok = new Map(entries.filter((e) => e.plan === "SuperGrok" && e.billing === "subscription").map((e) => [e.modelId, e]));
+  const relayRef = (a) => a.replaced?.subsidy ?? a.pooled?.priors ?? a.subsidyMultiple;
+  for (const plan of ["X Plus", "X Ultra"]) {
+    const rows = entries.filter((e) => e.plan === plan && e.origin === "priors-repo" && superGrok.has(e.modelId));
+    const bases = new Set(rows.map((e) => e.baseModelId || e.modelId));
+    const lr = rows.map((e) => Math.log(e.subsidyMultiple / relayRef(superGrok.get(e.modelId))));
+    const fixed = bases.size >= 2 && Math.max(...lr) - Math.min(...lr) <= Math.log(1.002);
+    assert.equal(relayed.some((e) => e.plan === plan), fixed, `${plan}: relayed ≠ fixed multiple of SuperGrok (${lr.map((x) => Math.exp(x).toFixed(4)).join(", ")})`);
+  }
   // Official quota tables give fixed ratios by design: never treated as a relayed ratio.
   assert.ok(!relayed.some((e) => /^(MiMo|GLM|Ollama|OpenCode)\b/.test(e.plan)), "an official quota table was treated as a relay");
 });
