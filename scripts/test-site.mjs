@@ -21,9 +21,12 @@ import { BILLING_PERIODS, UNKNOWN_REASONS, isAnnualVariant } from "./billing-per
 import * as PP from "./check-pricing-pages.mjs";
 import { INCLUDED_CREDITS, applyIncludedCredits } from "./included-credits.mjs";
 import * as QW from "./fit-quota-weights.mjs";
+import * as SEMIM from "./semianalysis.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const SEMI_FILE = SEMIM.loadSemiAnalysis();
+const SEMI = SEMIM.parseSemiAnalysis(SEMI_FILE.json);
 const DATA_PATH = path.join(ROOT, "public", "data", "combined.json");
 const HTML_PATH = path.join(ROOT, "public", "index.html");
 const APP_PATH = path.join(ROOT, "public", "app.js");
@@ -1064,7 +1067,7 @@ test("High gates: a High measured row has no †, no single-source step and no a
   console.log(`     High measured rows: ${measured}`);
 });
 
-test("Confirmation pooling: Plus GPT-6.2 Sol and Astra are pooled with Priors; GPT-6.1 Sol stays S4", () => {
+test("Confirmation pooling: Plus GPT-6.2 Sol and Astra are pooled with Priors, Sol also with SemiAnalysis; GPT-6.1 Sol stays S4", () => {
   const cellRows = (m) => entries.filter((e) => e.plan === "ChatGPT Plus" && e.baseModelId === m);
   for (const m of ["gpt-6-2-sol", "gpt-6-2-astra"]) {
     const rows = cellRows(m);
@@ -1077,13 +1080,27 @@ test("Confirmation pooling: Plus GPT-6.2 Sol and Astra are pooled with Priors; G
       assert.ok(REL.daysBetween(e.replaced.pooled.date, genDate) <= 45, `${e.id}: upstream older than 45 days`);
       // The upstream row predates the measurement it confirms.
       assert.ok(e.replaced.pooled.date < e.dataDate, `${e.id}: upstream ${e.replaced.pooled.date} not before ${e.dataDate}`);
-      assert.ok(Math.abs(e.rel.s - 0.148) < 0.002, `${e.id}: σ_S ${e.rel.s}`);
-      assert.ok(Math.abs(e.rel.sigma - 0.172) < 0.003, `${e.id}: σ ${e.rel.sigma}`);
-      assert.ok(/^Priors measured \d+\.\d+× \(\d{4}-\d{2}-\d{2}\), within \d+% of this measurement\.$/.test(c.lines.at(-1)), `${e.id}: ${c.lines.at(-1)}`);
+      // GPT-6.2 Sol: SemiAnalysis 9.3× (2026-12-03) confirms too; σ_S = 1/√(1/0.2² + 1/0.22² + 1/0.2²) = 0.119.
+      const semi = m === "gpt-6-2-sol";
+      assert.deepEqual((e.confirmedBy || []).map((x) => x.origin), semi ? ["semianalysis"] : [], `${e.id} confirmedBy`);
+      assert.ok(Math.abs(e.rel.s - (semi ? 0.119 : 0.148)) < 0.002, `${e.id}: σ_S ${e.rel.s}`);
+      const expS = 1 / Math.sqrt(1 / REL.STEP_SIGMA.S4 ** 2 + 1 / e.replaced.pooled.s ** 2 + (e.confirmedBy || []).reduce((a, x) => a + 1 / x.s ** 2, 0));
+      assert.ok(Math.abs(e.rel.s - expS) < 1e-3, `${e.id}: σ_S ${e.rel.s} ≠ ${expS}`);
+      if (!semi) assert.ok(Math.abs(e.rel.sigma - 0.172) < 0.003, `${e.id}: σ ${e.rel.sigma}`);
+      assert.ok(/^Priors measured \d+\.\d+× \(\d{4}-\d{2}-\d{2}\), within \d+% of this measurement\.$/.test(c.lines.at(semi ? -2 : -1)), `${e.id}: ${c.lines.at(-2)}`);
+      if (semi) {
+        assert.equal(c.lines.at(-1), "SemiAnalysis measured 9.30× (2026-12-03), within 4% of this measurement.");
+        const tw = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "quota-measurements", "chatgpt-plus-token-weights.json"), "utf8"));
+        const est = tw.cells.find((x) => x.plan === "ChatGPT Plus" && x.siteModelId === m).subsidy.est;
+        assert.equal(e.subsidyMultiple, REL.r4(est), `${e.id}: confirmation changed the value`);
+      }
       assert.ok(!c.lines.some((l) => /\b(our|we)\b/i.test(l)), `${e.id}: first person in sources`);
     }
   }
   for (const e of cellRows("gpt-6-1-sol")) assert.deepEqual(chains[e.rel.chain].steps.map((x) => x.k), ["S4"], `${e.id} steps`);
+  // No SemiAnalysis value for ChatGPT Plus × GPT-6.2 Astra or GPT-6.1 Sol.
+  for (const m of ["gpt-6-2-astra", "gpt-6-1-sol"]) assert.ok(cellRows(m).every((e) => !e.confirmedBy), `${m}: SemiAnalysis confirmation`);
+  assert.deepEqual(relStats.semianalysis.cells.filter((c) => c.action === "confirmed").map((c) => c.cell), ["ChatGPT Plus|gpt-6-2-sol"]);
   const pooled = relStats.ownMeasurements.pooled || [];
   assert.deepEqual(pooled.map((x) => x.cell).sort(), ["ChatGPT Plus|gpt-6-2-astra", "ChatGPT Plus|gpt-6-2-sol"]);
   assert.ok("pooled" in REL.STEP_SIGMA, "pooled missing from STEP_SIGMA");
@@ -1164,12 +1181,14 @@ test("Priors records with plans: [] are parsed (ratio, readings, sameAs, paid); 
   const fable = entries.filter((e) => e.plan === "Claude Ultra" && e.baseModelId === "claude-fable-5-2");
   assert.ok(fable.length > 0, "Missing Fable 5.2 × Claude Ultra");
   for (const e of fable) {
-    assert.ok(e.subsidyMultiple > 25 && e.subsidyMultiple < 30, `Fable 5.2 × Ultra ${e.subsidyMultiple}× not ≈27×`);
-    assert.ok(e.subsidyReadings && Math.abs(e.subsidyReadings.own - 13.6) < 0.5, `Fable 5.2 × Ultra "own" reading ${e.subsidyReadings?.own}`);
+    // Priors' whole-week reading (≈27.2×) pooled with SemiAnalysis' Fable half 12.3× × 2 = 24.6×.
     assert.equal(e.origin, "priors-repo");
+    assert.ok(e.pooled && Math.abs(e.pooled.priors - 27.2) < 0.5 && e.pooled.semianalysis === 24.6, `Fable 5.2 × Ultra pool ${JSON.stringify(e.pooled)}`);
+    assert.ok(e.subsidyMultiple > 24.6 && e.subsidyMultiple < e.pooled.priors, `Fable 5.2 × Ultra ${e.subsidyMultiple}× outside its sources`);
+    assert.ok(e.subsidyReadings && Math.abs(e.subsidyReadings.own - e.subsidyMultiple * 0.5) < 1e-3, `Fable 5.2 × Ultra "own" reading ${e.subsidyReadings?.own}`);
   }
   const max = entries.filter((e) => e.plan === "Claude Max" && e.baseModelId === "claude-fable-5-2");
-  assert.ok(max.length > 0 && max.every((e) => e.origin === "ratio-transfer" && e.subsidyMultiple > 25 && e.subsidyMultiple < 37), "Fable 5.2 × Claude Max must come from ratio transfer (≈31×)");
+  assert.ok(max.length > 0 && max.every((e) => e.origin === "semianalysis" && e.subsidyMultiple === 24.6 && e.subsidyReadings?.own === 12.3), "Fable 5.2 × Claude Max must be SemiAnalysis' 12.3× Fable half (24.6× whole week)");
   assert.ok(entries.some((e) => /^Command Code Max/.test(e.plan) && e.baseModelId === "muse-wonder"), "Missing Priors ratio record Command Code Max 10× × Muse Wonder");
   assert.ok(!entries.some((e) => /free tier/i.test(e.plan)), "A free tier became a paid plan");
   const ALLOWED = new Set(["free tier", "carried by shared-pool rule", "no list price"]);
@@ -1178,19 +1197,23 @@ test("Priors records with plans: [] are parsed (ratio, readings, sameAs, paid); 
   }
 });
 
-test("Neon anchor pools Fei direct and Priors preliminary by 1/σ²", () => {
+test("Neon anchor pools Fei direct, Priors preliminary and SemiAnalysis by 1/σ²", () => {
   for (const plan of ["Google AI Pro", "Google AI Ultra 5x", "Google AI Ultra 20x"]) {
     const rows = entries.filter((e) => e.plan === plan && e.baseModelId === "gemini-4-neon");
     assert.ok(rows.length > 0, `Missing Neon on ${plan}`);
     assert.ok(rows.every((e) => e.origin === "fei2411" && e.pooled), `Neon on ${plan} is not a pooled Fei row`);
     const p = rows[0].pooled;
-    const lo = Math.min(p.fei, p.priors), hi = Math.max(p.fei, p.priors);
+    const lo = Math.min(p.fei, p.priors, p.semianalysis), hi = Math.max(p.fei, p.priors, p.semianalysis);
     assert.ok(rows[0].subsidyMultiple >= lo - 1e-6 && rows[0].subsidyMultiple <= hi + 1e-6, `Pooled Neon on ${plan} outside its sources`);
     assert.ok(p.weightFei > 0 && p.weightFei < 1, `Bad pooling weight on ${plan}`);
-    assert.ok(chains[rows[0].rel.chain].flags.includes("pooled"));
+    assert.ok(p.weightSemi > 0 && p.weightSemi < 1, `Bad SemiAnalysis weight on ${plan}`);
+    const ch = chains[rows[0].rel.chain];
+    assert.ok(ch.flags.includes("pooled"));
+    assert.match(ch.lines[0], /^pooled [\d.]+× Fei \+ [\d.]+× Priors \+ [\d.]+× SemiAnalysis$/);
+    // Hydrogen and Carbon: SemiAnalysis measured them, so the same-pool rule does not carry Neon there.
     for (const t of ["gemini-4-carbon", "gemini-4-hydrogen"]) {
-      const c = entries.find((e) => e.plan === plan && e.baseModelId === t);
-      assert.ok(c && Math.abs(c.subsidyMultiple - rows[0].subsidyMultiple) < 1e-3, `${t} on ${plan} must carry the pooled Neon multiple`);
+      const c = entries.filter((e) => e.plan === plan && e.baseModelId === t);
+      assert.ok(c.length && c.every((e) => e.origin === "semianalysis" && chains[e.rel.chain].steps.every((x) => x.k === "S4")), `${t} on ${plan} is not SemiAnalysis' value`);
     }
   }
 });
@@ -1198,13 +1221,15 @@ test("Neon anchor pools Fei direct and Priors preliminary by 1/σ²", () => {
 test("Kimi K3.1 Pro carries K3's token pool × list-price blend ratio (≈0.667)", () => {
   for (const plan of ["Kimi Plus", "Kimi Pro", "Kimi Max", "Kimi Ultra"]) {
     const k3 = entries.find((e) => e.plan === plan && e.baseModelId === "kimi-k3");
-    const k31 = entries.find((e) => e.plan === plan && e.baseModelId === "kimi-k3-1-pro");
+    const k31 = entries.find((e) => e.plan === plan && e.baseModelId === "kimi-k3-1-pro" && e.origin === "shared-pool-assumed");
     if (!k3 || !k31) continue;
     const r = k31.subsidyMultiple / k3.subsidyMultiple;
     assert.ok(Math.abs(r - 2 / 3) < 0.01, `${plan}: K3.1 Pro / K3 = ${r.toFixed(3)}`);
   }
+  // SemiAnalysis measured K3.1 Pro on Kimi Plus / Pro / Max / Ultra: no token-pool rows remain there.
   const rows = entries.filter((e) => /^Kimi (Plus|Pro|Max|Ultra)$/.test(e.plan) && e.baseModelId === "kimi-k3-1-pro" && e.origin === "shared-pool-assumed");
-  assert.ok(rows.length >= 4, `Kimi K3.1 Pro token-pool rows: ${rows.length}`);
+  const semiKimi = entries.filter((e) => /^Kimi (Plus|Pro|Max|Ultra)$/.test(e.plan) && e.baseModelId === "kimi-k3-1-pro");
+  assert.ok(semiKimi.length >= 4 && semiKimi.every((e) => e.origin === "semianalysis"), "Kimi K3.1 Pro on the v2 plans is not SemiAnalysis' value");
   assert.ok(REL.STEP_SIGMA.token > 0, "token step has no σ");
   for (const e of rows) {
     const steps = chains[e.rel.chain].steps;
@@ -2001,7 +2026,14 @@ test("Calibration ledger lines are well formed; workflow commits the ledger back
     skip(name, "no previous deploy recorded");
   } else {
     test(name, () => {
-      const now = (relStats.consistency || []).filter((q) => q.type === "quad" && q.verdict === "fail").length;
+      let fails = (relStats.consistency || []).filter((q) => q.type === "quad" && q.verdict === "fail");
+      // A deploy before SemiAnalysis (no `semi` on its line) had fewer measured cells, so fewer quads ran:
+      // compare only quads with no SemiAnalysis cell.
+      if (!lastDeploy.semi) {
+        const semiCell = new Set(entries.filter((e) => e.origin === "semianalysis" || e.pooled?.semianalysis || e.confirmedBy).map((e) => `${e.plan}|${e.baseModelId}`));
+        fails = fails.filter((q) => ![[q.p, q.a], [q.p, q.b], [q.q, q.a], [q.q, q.b]].some(([pl, m]) => semiCell.has(`${pl}|${m}`)));
+      }
+      const now = fails.length;
       assert.ok(now <= lastDeploy.quadFails + 2, `${now} quad fails vs ${lastDeploy.quadFails} at ${lastDeploy.d}`);
     });
   }
@@ -3316,6 +3348,13 @@ const ownConfirmed = (plus) => {
   return Boolean(d && REL.daysBetween(d, genDate) <= 45 && Math.abs(Math.log(plus.replaced.subsidy / REL.r4(cell.subsidy.est))) <= Math.log(1.1));
 };
 const pooledS = (upstreamS) => REL.r4(1 / Math.sqrt(1 / REL.STEP_SIGMA.S4 ** 2 + 1 / upstreamS ** 2));
+// σ_S of an own cell: S4 pooled with every confirming source (the replaced upstream row, then SemiAnalysis).
+const confirmedS = (e) =>
+  REL.r4(1 / Math.sqrt(1 / REL.STEP_SIGMA.S4 ** 2 + (e.replaced?.pooled ? 1 / e.replaced.pooled.s ** 2 : 0) + (e.confirmedBy || []).reduce((a, c) => a + 1 / c.s ** 2, 0)));
+const confirmLines = (e) => {
+  const ours = REL.r4(ownCellOf(e).subsidy.est);
+  return (e.confirmedBy || []).map((c) => `SemiAnalysis measured ${fmtX(c.subsidy)} (${c.date}), within ${Math.max(1, Math.ceil(Math.abs(c.subsidy / ours - 1) * 100))}% of this measurement.`);
+};
 const pooledLine = (e) => {
   const ours = REL.r4(ownCellOf(e).subsidy.est);
   return `${UPSTREAM_NAME[e.replaced.origin]} measured ${fmtX(e.replaced.subsidy)} (${e.replaced.pooled.date}), within ${Math.max(1, Math.ceil(Math.abs(e.replaced.subsidy / ours - 1) * 100))}% of this measurement.`;
@@ -3514,7 +3553,7 @@ test("Own measurement: graded S4 (σ 0.2) or pooled with a confirming upstream r
     const pooled = ownConfirmed(e);
     assert.equal(Boolean(e.replaced.pooled), pooled, `${e.id} replaced.pooled`);
     assert.deepEqual(ch.steps.map((x) => x.k), [pooled ? "pooled" : "S4"], `${e.id} steps ${ch.steps.map((x) => x.k)}`);
-    assert.ok(near(e.rel.s, pooled ? pooledS(e.replaced.pooled.s) : REL.STEP_SIGMA.S4, 1e-4), `${e.id} σ_S ${e.rel.s}`);
+    assert.ok(near(e.rel.s, confirmedS(e), 1e-4), `${e.id} σ_S ${e.rel.s}`);
     assert.equal(e.rel.sd, false, `${e.id} still marked derived`);
     assert.ok(!REL.chainDerived(ch), `${e.id} chain has a transfer step`);
     assert.equal(e.rel.cap, null, `${e.id} cap ${e.rel.cap}`);
@@ -3524,6 +3563,7 @@ test("Own measurement: graded S4 (σ 0.2) or pooled with a confirming upstream r
       `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`,
       ...(e.replaced.shown ? [upstreamLine(e)] : []),
       ...(pooled ? [pooledLine(e)] : []),
+      ...confirmLines(e),
     ]);
     assert.ok(!(pooled && e.replaced.shown), `${e.id}: pooled and shown`);
     // An upstream measurement more than ×1.3 away is shown beside ours, never dropped.
@@ -3545,9 +3585,10 @@ test("Own measurement: graded S4 (σ 0.2) or pooled with a confirming upstream r
         const cf = missFactorOf(r, mode);
         assert.equal(src[0], `Measured with Codex: 1 account, ${cell.pp}% of the weekly limit, ${r.dataDate}`);
         assert.equal(src[1], token);
-        const n = r.replaced.shown || r.replaced.pooled ? 3 : 2;
+        const n = (r.replaced.shown || r.replaced.pooled ? 3 : 2) + (r.confirmedBy?.length || 0);
         if (r.replaced.shown) assert.equal(src[2], app.plainSource(upstreamLine(r)));
         if (r.replaced.pooled) assert.equal(src[2], app.plainSource(pooledLine(r)));
+        confirmLines(r).forEach((l, i) => assert.equal(src[3 + i], app.plainSource(l)));
         if (cf) {
           const base = S / cf.f;
           const shares = MISS_SUM.shares.map(pct);
@@ -3597,9 +3638,11 @@ const plusTwinOf = (e) => entries.find((p) => p.plan === e.planRatio.from && p.m
 test("Own measurement: ChatGPT Pro rows of the measured models are the plan ratio × the Plus value in every metric", () => {
   const stats = relStats.ownMeasurements.planRatios;
   assert.deepEqual([...new Set(PRO_ROWS.map((e) => `${e.plan}|${e.baseModelId}`))].sort(), stats.map((x) => x.cell).sort());
+  // Every Pro plan carries the ratio for a measured Plus model, except where SemiAnalysis measured that plan × model.
   for (const cell of OWN_CELLS) {
     const plans = [...new Set(PRO_ROWS.filter((e) => e.baseModelId === cell.siteModelId).map((e) => e.plan))].sort();
-    assert.deepEqual(plans, [...new Set(entries.filter((e) => /^ChatGPT Pro/.test(e.plan)).map((e) => e.plan))].sort(), `${cell.siteModelId}: Pro plans with the ratio`);
+    const semiPlans = new Set(SEMI.records.filter((r) => r.modelId === cell.siteModelId).map((r) => r.plan));
+    assert.deepEqual(plans, [...new Set(entries.filter((e) => /^ChatGPT Pro/.test(e.plan) && !semiPlans.has(e.plan)).map((e) => e.plan))].sort(), `${cell.siteModelId}: Pro plans with the ratio`);
   }
   for (const e of PRO_ROWS) {
     const plus = plusTwinOf(e);
@@ -3640,14 +3683,19 @@ test("Own measurement: ChatGPT Pro rows of the measured models are the plan rati
     const feeX = usageX ? e.priceUsd / plus.priceUsd : null;
     const stated = usageX > 0 && Math.abs(usageX / feeX - k) < 0.01;
     assert.equal(e.planRatio.statedBy === "OpenAI", stated, `${e.id}: plan-name ratio`);
+    // SemiAnalysis' Pro ÷ Plus ratio on GPT-6.2 Sol, when it measured both plans.
+    const sPro = SEMI.records.find((r) => r.plan === e.plan && r.modelId === "gpt-6-2-sol");
+    const sPlus = SEMI.records.find((r) => r.plan === "ChatGPT Plus" && r.modelId === "gpt-6-2-sol");
+    const semiNote = sPro && sPlus ? ` SemiAnalysis measured ${(sPro.shared / sPlus.shared).toFixed(2)} times the Plus value on this plan with GPT-6.2 Sol (${fmtX(sPro.shared)} and ${fmtX(sPlus.shared)}, ${sPro.date}).` : "";
+    assert.ok(near(e.planRatio.semianalysis?.ratio ?? 0, sPro && sPlus ? REL.r4(sPro.shared / sPlus.shared) : 0, 1e-9), `${e.id} planRatio.semianalysis`);
     assert.equal(ch.lines[0], stated
-      ? `${k === 2 ? "Twice" : `${k} times`} the ChatGPT Plus measurement: OpenAI's plan name gives ${usageX}× the Plus usage at ${Number.isInteger(feeX) ? feeX : feeX.toFixed(1)}× the price, and ${from} ${from.includes(" and ") ? "list" : "lists"} the same ratio. Not measured on this plan.`
-      : `${k === 2 ? "Twice" : `${k} times`} the ChatGPT Plus measurement, from the Plus-to-Pro ratio in ${from}. Not measured on this plan.`);
+      ? `${k === 2 ? "Twice" : `${k} times`} the ChatGPT Plus measurement: OpenAI's plan name gives ${usageX}× the Plus usage at ${Number.isInteger(feeX) ? feeX : feeX.toFixed(1)}× the price, and ${from} ${from.includes(" and ") ? "list" : "lists"} the same ratio.${semiNote} Not measured on this plan.`
+      : `${k === 2 ? "Twice" : `${k} times`} the ChatGPT Plus measurement, from the Plus-to-Pro ratio in ${from}.${semiNote} Not measured on this plan.`);
     assert.equal(ch.lines[1], `The limit counts every kind of token at its API price, which gives ${fmtX(cell.subsidy.est)}.`);
     assert.equal(ch.lines.length, far ? 3 : 2, ch.lines.join(" | "));
     if (far) assert.equal(ch.lines[2], `${UPSTREAM_NAME[e.replaced.origin]} lists ${fmtX(e.replaced.subsidy)} for this plan as of ${e.replaced.lines[0].slice(-10)} and did not state the workload; it is not used for this row.`);
   }
-  assert.ok(PRO_ROWS.some((e) => e.replaced.shown) && PRO_ROWS.some((e) => !e.replaced.shown), "expected one shown and one agreeing upstream value");
+  assert.ok(PRO_ROWS.length > 0, "no plan-ratio Pro rows");
   // Page: Pro real cost = Plus real cost × (API cost ratio) ÷ plan ratio, in every metric.
   for (const m of OWN_MODES) {
     const app = appWithData();
@@ -3662,6 +3710,139 @@ test("Own measurement: ChatGPT Pro rows of the measured models are the plan rati
       for (const l of src) assert.ok(!/\bpp\b|σ|\bS4\b|\bP1\b|lucky/.test(l), `jargon in source line: ${l}`);
     }
   }
+});
+
+
+// ---- SemiAnalysis (data/upstream/semianalysis-*.json) ----
+const semiRows = (plan, model) => entries.filter((e) => e.billing === "subscription" && e.plan === plan && e.baseModelId === model && !e.isOffPeak);
+
+test("SemiAnalysis: records parse and map to site plans, fees and model ids", () => {
+  assert.equal(SEMI.date, "2026-12-03");
+  assert.equal(SEMI.methodDate, "2026-10-05");
+  assert.equal(SEMI.records.length, 30);
+  assert.deepEqual(SEMI.notOnSite.map((x) => x.sourcePlan), ["Muse Code Everyday", "Muse Code High", "Muse Code Power"]);
+  const billing = new Map(BILLING_PERIODS.map((b) => [b.plan, b]));
+  for (const r of SEMI.records) {
+    assert.ok(billing.has(r.plan), `${r.plan}: not a site plan`);
+    assert.ok(Math.abs(billing.get(r.plan).monthly - r.sourceFeeUsd) <= 0.011, `${r.plan}: fee ${r.sourceFeeUsd} vs site ${billing.get(r.plan).monthly}`);
+    assert.ok(semiRows(r.plan, r.modelId).length > 0, `${r.plan} × ${r.modelId}: no row`);
+    assert.ok(/^https:\/\/x\.com\/SemiAnalysis_\/status\/\d+$/.test(r.url) && r.date === "2026-12-03" && r.quote, `${r.plan} × ${r.modelId}: url / date / quote`);
+    assert.equal(r.shared, r.fableHalf ? REL.r4(r.multiple / 0.5) : r.multiple, `${r.plan} × ${r.modelId}: shared reading`);
+    assert.equal(r.fableHalf, /^claude-fable-/.test(r.modelId), `${r.plan} × ${r.modelId}: Fable-half flag`);
+  }
+  // ChatGPT Pro 100 / 200 / 500 are the site's Pro 10x / 20x / 500.
+  assert.deepEqual([...new Set(SEMI.records.filter((r) => /^ChatGPT Pro/.test(r.plan)).map((r) => `${r.sourcePlan}=${r.plan}`))], ["ChatGPT Pro 100=ChatGPT Pro 10x", "ChatGPT Pro 200=ChatGPT Pro 20x", "ChatGPT Pro 500=ChatGPT Pro 500"]);
+  assert.throws(() => SEMIM.parseSemiAnalysis({ ...SEMI_FILE.json, schema: "x" }), /schema/);
+  assert.throws(() => SEMIM.parseSemiAnalysis({ ...SEMI_FILE.json, records: [SEMI_FILE.json.records[0], SEMI_FILE.json.records[0]] }), /duplicate/);
+  assert.ok(dataset.sources.semianalysis?.ok && dataset.sources.semianalysis.recordCount === 30, "sources.semianalysis");
+  // Every on-site record became a row with its value, or was pooled into / confirmed the row there.
+  const actions = new Map(relStats.semianalysis.cells.map((c) => [c.cell, c.action]));
+  for (const r of SEMI.records) assert.ok(["pooled", "confirmed", "replaced-rule", "added"].includes(actions.get(`${r.plan}|${r.modelId}`)), `${r.plan} × ${r.modelId}: ${actions.get(`${r.plan}|${r.modelId}`)}`);
+});
+
+test("SemiAnalysis: grade S4 and 1/σ² pooling with Fei2411 / Priors rows of the same cell", () => {
+  assert.equal(SEMIM.SEMI_STEP.k, "S4");
+  assert.equal(SEMIM.SEMI_STEP.s, REL.STEP_SIGMA.S4);
+  const p = SEMIM.poolLog([{ x: 20, s: 0.2 }, { x: 40, s: 0.2 }]);
+  assert.ok(near(p.value, Math.sqrt(800), 1e-12) && near(p.s, 0.2 / Math.SQRT2, 1e-12) && near(p.weights[0], 0.5, 1e-12), "equal-σ pool");
+  const q = SEMIM.poolLog([{ x: 10, s: 0.1 }, { x: 20, s: 0.2 }]);
+  assert.ok(near(q.weights[0], 0.8, 1e-12) && near(q.value, Math.exp(0.8 * Math.log(10) + 0.2 * Math.log(20)), 1e-12) && near(q.s, 1 / Math.sqrt(125), 1e-12), "weighted pool");
+  assert.equal(SEMIM.poolOrKeep({ x: 10, s: 0.1 }, { x: 11, s: 0.2 }).action, "pool");
+  assert.equal(SEMIM.poolOrKeep({ x: 10, s: 0.05 }, { x: 30, s: 0.2 }).action, "keep");
+  assert.equal(SEMIM.poolOrKeep({ x: 10, s: 0.3 }, { x: 40, s: 0.2 }).action, "replace");
+  const pooled = relStats.semianalysis.cells.filter((c) => c.action === "pooled");
+  assert.deepEqual(pooled.map((c) => c.cell).sort(), [
+    "Claude Max|claude-opus-5-5", "Claude Pro|claude-opus-5-5", "Claude Pro|claude-sonnet-5-5", "Claude Ultra|claude-fable-5-2", "Claude Ultra|claude-opus-5-5",
+    "Google AI Pro|gemini-4-neon", "Google AI Ultra 20x|gemini-4-neon", "Google AI Ultra 5x|gemini-4-neon",
+  ]);
+  for (const c of pooled) {
+    const exp = SEMIM.poolLog([{ x: c.previous, s: c.previousS }, { x: c.semi, s: 0.2 }]);
+    const [plan, model] = c.cell.split("|");
+    for (const e of semiRows(plan, model)) {
+      assert.ok(near(e.subsidyMultiple, REL.r4(exp.value), 1e-4), `${e.id}: ${e.subsidyMultiple} ≠ ${exp.value}`);
+      const ch = chains[e.rel.chain];
+      assert.deepEqual(ch.steps.map((x) => x.k), ["pooled"], `${e.id} steps`);
+      assert.ok(near(ch.steps[0].s, REL.r4(exp.s), 1e-4), `${e.id} σ ${ch.steps[0].s} ≠ ${exp.s}`);
+      assert.ok(/ \+ [\d.]+× SemiAnalysis$/.test(ch.lines[0]) && /^SemiAnalysis measured /.test(ch.lines.at(-1)), `${e.id} lines ${ch.lines.join(" | ")}`);
+      assert.ok(e.pooled?.semianalysis === c.semi && e.pooled.weightSemi > 0 && e.pooled.weightSemi < 1, `${e.id} pooled ${JSON.stringify(e.pooled)}`);
+      assert.ok(!ch.lines.some((l) => /\b(our|we)\b/i.test(l)), `${e.id}: first person in sources`);
+    }
+  }
+  const app = appWithData();
+  assert.equal(app.plainSource("pooled 35.0× Fei + 48.0× Priors + 52.2× SemiAnalysis"), "average of Fei (35.0×), Priors (48.0×) and SemiAnalysis (52.2×)");
+  assert.equal(app.plainSource("pooled 63.8× Fei + 58.9× SemiAnalysis"), "average of Fei (63.8×) and SemiAnalysis (58.9×)");
+});
+
+test("SemiAnalysis: a direct value replaces a rule-derived row; new cells skip the carry rules", () => {
+  for (const c of relStats.semianalysis.cells.filter((x) => x.action === "replaced-rule" || x.action === "added")) {
+    const [plan, model] = c.cell.split("|");
+    const rows = semiRows(plan, model);
+    assert.ok(rows.length, `${c.cell}: no rows`);
+    for (const e of rows) {
+      const ch = chains[e.rel.chain];
+      assert.equal(e.origin, "semianalysis", `${e.id} origin`);
+      assert.deepEqual(ch.steps.map((x) => x.k), ["S4"], `${e.id} steps`);
+      assert.equal(e.rel.sd, false, `${e.id} marked derived`);
+      assert.equal(e.subsidyMultiple, c.semi, `${e.id} value`);
+      assert.equal(e.dataDate, "2026-12-03");
+      assert.match(ch.lines[0], /^SemiAnalysis measured [\d.]+× (for Fable's half of the weekly limit )?\(2026-12-03\), per-token-type experiments at ±5%(; doubled to count the whole week)?\.$/);
+      if (c.action === "replaced-rule") assert.ok(c.derived && e.replaced?.origin, `${e.id}: replaced ${JSON.stringify(e.replaced)}`);
+    }
+  }
+  for (const id of ["shared-pool::google-ai-pro::gemini-4-carbon", "shared-pool::kimi-plus::kimi-k3-1-pro", "ratio-transfer::claude-max::claude-fable-5-2"]) {
+    assert.ok(!entries.some((e) => e.id.replace(/@.*/, "") === id), `${id}: a carry row next to SemiAnalysis' value`);
+  }
+});
+
+test("SemiAnalysis: ChatGPT Pro 10x / 20x / 500 × GPT-6.2 Sol and Astra are the measurement, not 2 × Plus", () => {
+  const pro = SEMI.records.filter((r) => /^ChatGPT Pro/.test(r.plan));
+  assert.equal(pro.length, 6);
+  for (const r of pro) {
+    const rows = semiRows(r.plan, r.modelId);
+    assert.ok(rows.length, `${r.plan} × ${r.modelId}: no rows`);
+    for (const e of rows) {
+      assert.equal(e.origin, "semianalysis");
+      assert.equal(e.subsidyMultiple, r.multiple, `${e.id}`);
+      assert.ok(!e.planRatio && !e.subsidyByMode && !e.ownMeasurement && !e.cacheMiss, `${e.id}: still a plan-ratio row`);
+      assert.equal(e.replaced?.origin, "own-measurement", `${e.id}: replaced ${e.replaced?.origin}`);
+      assert.ok(e.replaced.subsidy > 0 && Number.isInteger(Math.round(e.replaced.subsidy)), `${e.id}: replaced value`);
+      assert.deepEqual(chains[e.rel.chain].steps.map((x) => x.k), ["S4"], `${e.id} steps`);
+    }
+  }
+  // The rule's σ covers SemiAnalysis' Pro ÷ Plus ratio on GPT-6.2 Sol: ln(22.4 / 9.3 / 2) / z80 ≤ P0.
+  const r20 = pro.find((r) => r.plan === "ChatGPT Pro 20x" && r.modelId === "gpt-6-2-sol").shared;
+  const rPlus = SEMI.records.find((r) => r.plan === "ChatGPT Plus" && r.modelId === "gpt-6-2-sol").shared;
+  assert.ok(Math.log(r20 / rPlus / 2) / REL.Z80 <= REL.STEP_SIGMA.P0, `P0 ${REL.STEP_SIGMA.P0} < ${Math.log(r20 / rPlus / 2) / REL.Z80}`);
+  assert.equal(REL.STEP_SIGMA.P0, 0.15);
+  assert.ok(REL.STEP_SIGMA.P0 < REL.STEP_SIGMA.P1, "P0 (plan name) above P1 (official ratio)");
+  // The rule now sets only GPT-6.1 Sol on Pro (no SemiAnalysis value); P0 on 10x / 20x carries the new σ.
+  const ruled = entries.filter((e) => e.planRatio);
+  assert.deepEqual([...new Set(ruled.map((e) => e.baseModelId))], ["gpt-6-1-sol"]);
+  for (const e of ruled.filter((x) => x.planRatio.statedBy)) {
+    const st = chains[e.rel.chain].steps.find((x) => x.k === "P0");
+    assert.ok(st && st.s === 0.15, `${e.id}: P0 step ${JSON.stringify(st)}`);
+  }
+});
+
+test("SemiAnalysis: Fable 5.2 values are Fable's half of the weekly limit (FABLE_CAP_SHARE)", () => {
+  const fable = SEMI.records.filter((r) => r.fableHalf);
+  assert.deepEqual(fable.map((r) => `${r.plan}:${r.multiple}`), ["Claude Max:12.3", "Claude Ultra:12.3"]);
+  const app = appWithData();
+  const value = (cap) => {
+    app.state.fableCap = cap;
+    return new Map(app.getAllEntriesResolved().map((r) => [r.id, r.subsidy]));
+  };
+  const shared = value("shared");
+  const own = value("own");
+  for (const r of fable) {
+    for (const e of semiRows(r.plan, r.modelId)) {
+      assert.equal(e.capShare, 0.5, `${e.id} capShare`);
+      assert.ok(near(e.subsidyReadings.own, e.subsidyMultiple * 0.5, 1e-4) && e.subsidyMultiple === e.subsidyReadings.shared, `${e.id} readings`);
+      if (e.origin === "semianalysis") assert.ok(e.subsidyReadings.own === r.multiple && e.subsidyMultiple === r.shared, `${e.id}: ${JSON.stringify(e.subsidyReadings)}`);
+      assert.ok(near(own.get(e.id) / shared.get(e.id), 0.5, 1e-4), `${e.id}: Fable's half setting ${own.get(e.id)} vs whole week ${shared.get(e.id)}`);
+    }
+  }
+  assert.ok(!entries.some((e) => e.plan === "Claude Pro" && e.baseModelId === "claude-fable-5-2"), "SemiAnalysis gives no Claude Pro × Fable value");
 });
 
 test("Own measurement: other models' Pro rows and every non-ChatGPT plan keep their own values", () => {
@@ -3740,7 +3921,7 @@ test("Own measurement: public JSON carries no identifying fields", () => {
 
 test("Methodology names our ChatGPT Plus measurement and links the kit", () => {
   const dlg = html.match(/<dialog id="methodDialog"[\s\S]*?<\/dialog>/)?.[0] || "";
-  assert.ok(/Subsidies: Real API Pricing, Priors and <span id="methodOwnMeasurement">our own measurements<\/span>/.test(dlg), "Methodology lacks the measurement sentence");
+  assert.ok(/Subsidies: Real API Pricing, Priors, SemiAnalysis and <span id="methodOwnMeasurement">our own measurements<\/span>/.test(dlg), "Methodology lacks the measurement sentence");
   assert.ok(
     dlg.includes('Have some spare inference this week? Consider contributing by using our <a id="contributeLink" href="https://github.com/melo-foundation/ai-plan-value/tree/main/kits" target="_blank" rel="noopener noreferrer">subsidy measuring kit</a>.'),
     "Methodology lacks the kit line"
@@ -3889,13 +4070,14 @@ test("Most needed: a plan never measured, with a value from a rule, ranks above 
   const firstOther = listed.findIndex((p) => !p.neverMeasured);
   assert.ok(lastNever < firstOther, "a measured plan ranks above a never-measured one");
   for (const p of never) assert.match(p.reasons[0], /^never measured: values from /, `${p.plan}: ${p.reasons[0]}`);
-  for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 500"]) {
+  // ChatGPT Pro 10x / 20x / 500: SemiAnalysis measured GPT-6.2 Sol and Astra on each plan, so none is never-measured;
+  // GPT-6.1 Sol still comes from the Plus × 2 rule and is named as borrowed.
+  for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 20x", "ChatGPT Pro 500"]) {
     const p = listed.find((x) => x.plan === plan);
-    assert.ok(p?.neverMeasured, `${plan} is not never-measured`);
-    assert.equal(p.reasons[0], plan === "ChatGPT Pro 10x" ? "never measured: values from the Plus × 2 ratio in the plan name" : "never measured: values from the Plus × 2 rule", plan);
+    assert.ok(p && !p.neverMeasured, `${plan} is never-measured`);
+    const rule = plan === "ChatGPT Pro 500" ? "the Plus × 2 rule" : "the Plus × 2 ratio in the plan name";
+    assert.ok(p.reasons.some((r) => r.includes(`GPT-6.1 Sol from ${rule}`)), `${plan}: ${p.reasons.join(" | ")}`);
   }
-  // Pro 20x has one first-hand measurement (GPT-6 Astra); it still ranks right after the never-measured plans.
-  assert.ok(listed.findIndex((p) => p.plan === "ChatGPT Pro 20x") <= firstOther + 2, "ChatGPT Pro 20x is not near the top");
   const table = neededRows(MN.renderNeeded(dataset)).map((r) => r.why).join("\n");
   assert.ok(!/every source gives|\.\s|measurement:/.test(table), "a sources sentence is quoted in What's wrong");
 });
@@ -4391,11 +4573,12 @@ test("Contribute: the generated --model follows the Model choice, in the prompt 
   const app = contribApp();
   const p500 = contribPlan("ChatGPT Pro 500");
   const ends = (model, size) => app.contributeEnds(p500, contribOpts({ model, size }));
-  assert.equal(ends("gpt-6.2-sol", "full"), "Ends within ~8 h");
+  assert.equal(ends("gpt-6.2-sol", "full"), "Ends within ~9 h");
   assert.equal(ends("gpt-6.2-astra", "full"), "Ends within ~6 h");
-  // the default model's times are the Codex page's Values table (Pro 500: 3 h 30 min, 7 h 30 min)
-  assert.equal(p500.ends.byModel["gpt-6.2-sol"].run.standard, 210);
-  assert.equal(p500.ends.byModel["gpt-6.2-sol"].run.full, 450);
+  // from this build's site data: Pro 500 × GPT-6.2 Sol at SemiAnalysis' 22.4× (4 h 5 min, 8 h 45 min). The Codex page's
+  // Values table follows kits/codex/prices.json, regenerated with the committed combined.json.
+  assert.equal(p500.ends.byModel["gpt-6.2-sol"].run.standard, 245);
+  assert.equal(p500.ends.byModel["gpt-6.2-sol"].run.full, 525);
 });
 
 const contribPromptBlocks = () => {

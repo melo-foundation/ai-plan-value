@@ -45,7 +45,9 @@ export const STEP_SIGMA = {
   raw: 0.1, // raw token total, no per-kind breakdown
   // Sibling plan whose name states its usage multiple of the measured plan (ChatGPT Pro 10x / 20x =
   // 10× / 20× Plus usage at 5× / 10× the price): vendor-stated; the step covers rounding and per-model limits.
-  P0: 0.1,
+  // SemiAnalysis measured Pro 200 ÷ Plus = 22.4 / 9.3 = 2.41 on GPT-6.2 Sol, not 2: the 80% range of the
+  // rule must reach that ratio, ln(2.41 / 2) / 1.2816 = 0.146, rounded up (was 0.1).
+  P0: 0.15,
   P1: 0.25, // sibling plan, official ratio
   P2: 0.35, // sibling plan, ruled ratio or window multiplier
   X1: 0.15, // sibling plan via the model's measured ratio to an anchor model (+ σ of the cells used)

@@ -1,0 +1,67 @@
+{
+  "schema": "ai-plan-value.upstream-subsidies/1",
+  "source": "SemiAnalysis",
+  "origin": "semianalysis",
+  "date": "2026-12-03",
+  "thread": "https://x.com/SemiAnalysis_/status/2128294227326926985",
+  "method": {
+    "url": "https://newsletter.semianalysis.com/p/anthropic-subscriptions-offer-5x",
+    "date": "2026-10-05",
+    "summary": "Per-token-type isolated experiments of repeated calls (fresh input with random tags, cache writes, cache reads with a fixed tag, long output). Partial meter steps at the start and end of each run dropped; each rate tracked until within ±5%. Cache reads free if 500M cache-read tokens do not move the meter. Weights applied to a typical agentic coding token mix (their September usage) at API list prices; full limit used every week.",
+    "precision": "±5% per rate",
+    "accounts": null,
+    "runDates": null
+  },
+  "grade": {
+    "step": "S4",
+    "sigma": 0.2
+  },
+  "billingFix": {
+    "date": "2026-11-26",
+    "quote": "OpenAI's Nov 26 billing fix cut the value of every ChatGPT Pro tier on GPT-6.2 by 25–44%. Since launch, GPT-6.2 usage had been under-charged.",
+    "before": [
+      { "plan": "ChatGPT Pro 20x", "siteModelId": "gpt-6-2-sol", "usdPerMonth": 5980 },
+      { "plan": "ChatGPT Pro 20x", "siteModelId": "gpt-6-2-astra", "usdPerMonth": 5998 }
+    ]
+  },
+  "records": [
+    { "plan": "Claude Pro", "sourcePlan": "Claude Pro", "sourceFeeUsd": 20, "siteModelId": "claude-opus-5-5", "multiple": 58.9, "usdPerMonth": "$1.2K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro $20: Opus 5.5 58.9× $1.2K" },
+    { "plan": "Claude Pro", "sourcePlan": "Claude Pro", "sourceFeeUsd": 20, "siteModelId": "claude-sonnet-5-5", "multiple": 41.9, "usdPerMonth": "$837", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro $20: Sonnet 5.5 41.9× $837" },
+    { "plan": "Claude Pro", "sourcePlan": "Claude Pro", "sourceFeeUsd": 20, "siteModelId": "claude-haiku-5-5", "multiple": 46.7, "usdPerMonth": "$934", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro $20: Haiku 5.5 46.7× $934" },
+    { "plan": "Claude Max", "sourcePlan": "Claude Max", "sourceFeeUsd": 100, "siteModelId": "claude-opus-5-5", "multiple": 57.3, "usdPerMonth": "$5.7K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Max $100: Opus 5.5 57.3× $5.7K" },
+    { "plan": "Claude Max", "sourcePlan": "Claude Max", "sourceFeeUsd": 100, "siteModelId": "claude-fable-5-2", "multiple": 12.3, "usdPerMonth": "$1.2K", "fableHalf": true, "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Max $100: Fable 5.2 12.3× $1.2K; \"Fable 5.2 uses up Claude Ultra's limit 3.6× faster than Opus 5.5, and it is capped at half the weekly limit.\" (post 2)" },
+    { "plan": "Claude Max", "sourcePlan": "Claude Max", "sourceFeeUsd": 100, "siteModelId": "claude-sonnet-5-5", "multiple": 42.1, "usdPerMonth": "$4.2K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Max $100: Sonnet 5.5 42.1× $4.2K" },
+    { "plan": "Claude Max", "sourcePlan": "Claude Max", "sourceFeeUsd": 100, "siteModelId": "claude-haiku-5-5", "multiple": 38.4, "usdPerMonth": "$3.8K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Max $100: Haiku 5.5 38.4× $3.8K" },
+    { "plan": "Claude Ultra", "sourcePlan": "Claude Ultra", "sourceFeeUsd": 200, "siteModelId": "claude-opus-5-5", "multiple": 58.6, "usdPerMonth": 11726, "post": 1, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Claude Ultra ($200) × Claude Opus 5.5: 58.6× ($11,726/mo)" },
+    { "plan": "Claude Ultra", "sourcePlan": "Claude Ultra", "sourceFeeUsd": 200, "siteModelId": "claude-fable-5-2", "multiple": 12.3, "usdPerMonth": 2460, "fableHalf": true, "post": 2, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Claude Ultra × Claude Fable 5.2: 12.3× ($2,460/mo). \"Fable 5.2 uses up Claude Ultra's limit 3.6× faster than Opus 5.5, and it is capped at half the weekly limit.\"" },
+    { "plan": "Claude Ultra", "sourcePlan": "Claude Ultra", "sourceFeeUsd": 200, "siteModelId": "claude-sonnet-5-5", "multiple": 42.7, "usdPerMonth": "$8.5K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Ultra $200: Sonnet 5.5 42.7× $8.5K" },
+    { "plan": "Google AI Pro", "sourcePlan": "Google AI Pro", "sourceFeeUsd": 20, "siteModelId": "gemini-4-neon", "multiple": 26.1, "usdPerMonth": "$521", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro $20: Gemini 4 Neon 26.1× $521" },
+    { "plan": "Google AI Pro", "sourcePlan": "Google AI Pro", "sourceFeeUsd": 20, "siteModelId": "gemini-4-hydrogen", "multiple": 26.1, "usdPerMonth": "$521", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro $20: Gemini 4 Hydrogen 26.1× $521" },
+    { "plan": "Google AI Pro", "sourcePlan": "Google AI Pro", "sourceFeeUsd": 20, "siteModelId": "gemini-4-carbon", "multiple": 8.7, "usdPerMonth": "$174", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro $20: Gemini 4 Carbon 8.7× $174" },
+    { "plan": "Google AI Ultra 5x", "sourcePlan": "Google AI Ultra (5x)", "sourceFeeUsd": 100, "siteModelId": "gemini-4-neon", "multiple": 26.1, "usdPerMonth": "$2.6K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Ultra (5x) $100: Gemini 4 Neon 26.1× $2.6K" },
+    { "plan": "Google AI Ultra 5x", "sourcePlan": "Google AI Ultra (5x)", "sourceFeeUsd": 100, "siteModelId": "gemini-4-hydrogen", "multiple": 26.1, "usdPerMonth": "$2.6K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Ultra (5x) $100: Gemini 4 Hydrogen 26.1× $2.6K" },
+    { "plan": "Google AI Ultra 5x", "sourcePlan": "Google AI Ultra (5x)", "sourceFeeUsd": 100, "siteModelId": "gemini-4-carbon", "multiple": 8.7, "usdPerMonth": "$869", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Ultra (5x) $100: Gemini 4 Carbon 8.7× $869" },
+    { "plan": "Google AI Ultra 20x", "sourcePlan": "Google AI Ultra (20x)", "sourceFeeUsd": 200, "siteModelId": "gemini-4-neon", "multiple": 52.2, "usdPerMonth": 10436, "post": 1, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Google AI Ultra (20x) ($200) × Gemini 4 Neon: 52.2× ($10,436/mo)" },
+    { "plan": "Google AI Ultra 20x", "sourcePlan": "Google AI Ultra (20x)", "sourceFeeUsd": 200, "siteModelId": "gemini-4-hydrogen", "multiple": 52.2, "usdPerMonth": "$10.4K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Ultra (20x) $200: Gemini 4 Hydrogen 52.2× $10.4K" },
+    { "plan": "Google AI Ultra 20x", "sourcePlan": "Google AI Ultra (20x)", "sourceFeeUsd": 200, "siteModelId": "gemini-4-carbon", "multiple": 17.4, "usdPerMonth": 3477, "post": 1, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Google AI Ultra (20x) × Gemini 4 Carbon: 17.4× ($3,477/mo)" },
+    { "plan": "ChatGPT Plus", "sourcePlan": "ChatGPT Plus", "sourceFeeUsd": 20, "siteModelId": "gpt-6-2-sol", "multiple": 9.3, "usdPerMonth": "$186", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Plus $20: GPT-6.2 Sol 9.3× $186" },
+    { "plan": "ChatGPT Pro 10x", "sourcePlan": "ChatGPT Pro 100", "sourceFeeUsd": 100, "siteModelId": "gpt-6-2-sol", "multiple": 21.8, "usdPerMonth": "$2.2K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro 100 $100: GPT-6.2 Sol 21.8× $2.2K" },
+    { "plan": "ChatGPT Pro 10x", "sourcePlan": "ChatGPT Pro 100", "sourceFeeUsd": 100, "siteModelId": "gpt-6-2-astra", "multiple": 17.6, "usdPerMonth": "$1.8K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro 100 $100: GPT-6.2 Astra 17.6× $1.8K" },
+    { "plan": "ChatGPT Pro 20x", "sourcePlan": "ChatGPT Pro 200", "sourceFeeUsd": 200, "siteModelId": "gpt-6-2-sol", "multiple": 22.4, "usdPerMonth": 4484, "post": 1, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "ChatGPT Pro 200 × GPT-6.2 Sol: 22.4× ($4,484/mo)" },
+    { "plan": "ChatGPT Pro 20x", "sourcePlan": "ChatGPT Pro 200", "sourceFeeUsd": 200, "siteModelId": "gpt-6-2-astra", "multiple": 17.7, "usdPerMonth": 3538, "post": 1, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "ChatGPT Pro 200 × GPT-6.2 Astra: 17.7× ($3,538/mo)" },
+    { "plan": "ChatGPT Pro 500", "sourcePlan": "ChatGPT Pro 500", "sourceFeeUsd": 500, "siteModelId": "gpt-6-2-sol", "multiple": 22.4, "usdPerMonth": "$11.2K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro 500 $500: GPT-6.2 Sol 22.4× $11.2K" },
+    { "plan": "ChatGPT Pro 500", "sourcePlan": "ChatGPT Pro 500", "sourceFeeUsd": 500, "siteModelId": "gpt-6-2-astra", "multiple": 16.7, "usdPerMonth": "$8.4K", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Pro 500 $500: GPT-6.2 Astra 16.7× $8.4K" },
+    { "plan": "Kimi Plus", "sourcePlan": "Kimi Code Plus", "sourceFeeUsd": 19, "siteModelId": "kimi-k3-1-pro", "multiple": 2.4, "usdPerMonth": "$46", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Kimi Code Plus $19: Kimi K3.1 Pro 2.4× $46" },
+    { "plan": "Kimi Pro", "sourcePlan": "Kimi Code Pro", "sourceFeeUsd": 39, "siteModelId": "kimi-k3-1-pro", "multiple": 5.3, "usdPerMonth": "$207", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Kimi Code Pro $39: Kimi K3.1 Pro 5.3× $207" },
+    { "plan": "Kimi Max", "sourcePlan": "Kimi Code Max", "sourceFeeUsd": 99, "siteModelId": "kimi-k3-1-pro", "multiple": 6.6, "usdPerMonth": "$653", "post": 5, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Kimi Code Max $99: Kimi K3.1 Pro 6.6× $653" },
+    { "plan": "Kimi Ultra", "sourcePlan": "Kimi Code Ultra", "sourceFeeUsd": 199, "siteModelId": "kimi-k3-1-pro", "multiple": 6.5, "usdPerMonth": 1284, "post": 1, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Kimi Code Ultra 6.5× ($1,284/mo)" },
+    { "plan": null, "sourcePlan": "Muse Code Everyday", "sourceFeeUsd": 5, "siteModelId": "muse-wonder", "multiple": 5.1, "usdPerMonth": "$25", "post": 5, "notOnSite": true, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Muse Code Everyday $5: Muse Wonder 5.1× $25" },
+    { "plan": null, "sourcePlan": "Muse Code High", "sourceFeeUsd": 15, "siteModelId": "muse-wonder", "multiple": 8.1, "usdPerMonth": "$121", "post": 5, "notOnSite": true, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Muse Code High $15: Muse Wonder 8.1× $121" },
+    { "plan": null, "sourcePlan": "Muse Code Power", "sourceFeeUsd": 50, "siteModelId": "muse-wonder", "multiple": 10.1, "usdPerMonth": "$504", "post": 5, "notOnSite": true, "url": "https://x.com/SemiAnalysis_/status/2128294227326926985", "date": "2026-12-03", "quote": "Muse Code Power $50: Muse Wonder 10.1× $504" }
+  ],
+  "noValue": [
+    { "plan": "Claude Pro", "siteModelId": "claude-fable-5-2" },
+    { "plan": "Claude Ultra", "siteModelId": "claude-haiku-5-5" },
+    { "plan": "ChatGPT Plus", "siteModelId": "gpt-6-2-astra" }
+  ]
+}

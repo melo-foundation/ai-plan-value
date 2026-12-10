@@ -3,6 +3,7 @@
  * Fetches and merges live data from 7 upstream sources:
  *   1. Fei2411/real-api-pricing (derived/points.csv + benchmark-configurations.csv) — empirical subscription quotas & workloads
  *   2. adamholter/priors (data/snapshots/latest.json.gz) — clean raw-GitHub snapshot for secondary backfill
+ *   3. SemiAnalysis (data/upstream/semianalysis-*.json) — subsidy multiples from their per-token-type experiments
  *   3. Artificial Analysis free API (/api/v2/language/models/free, AA_API_KEY) — per-level Intelligence Index,
  *      cost per task, capability indices, token prices, speed; artificialanalysis.ai/models (#price-cost SSR) as fallback
  *   4. OpenRouter Models API (https://openrouter.ai/api/v1/models) — context window, open-weights, domain scores & gateway catalog
@@ -19,6 +20,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import * as REL from "./reliability.mjs";
+import * as SEMI from "./semianalysis.mjs";
 const DISCONTINUED = (() => {
   try {
     return JSON.parse(fs.readFileSync(new URL("../data/discontinued.json", import.meta.url), "utf8")).items || [];
@@ -3070,6 +3072,15 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       rowCount: 0,
       error: null,
     },
+    semianalysis: {
+      name: "SemiAnalysis (data/upstream)",
+      url: "https://x.com/SemiAnalysis_/status/2128294227326926985",
+      ok: false,
+      file: null,
+      dataDate: null,
+      recordCount: 0,
+      error: null,
+    },
     priorsRepo: {
       name: "adamholter/priors (backfill only)",
       url: "https://github.com/adamholter/priors",
@@ -4687,6 +4698,188 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   }
   if (priorsRelays.length) log(`Priors plan ratios: ${priorsRelays.length} row(s) carried as a sibling plan × a fixed ratio (P2)`);
 
+  // ---- SemiAnalysis (data/upstream/semianalysis-*.json; docs/RELIABILITY.md § SemiAnalysis) ----
+  // Grade S4 (σ 0.2). Per cell, against the row there now:
+  //   own measurement, direct: Confirmation (within ×POOL_MAX_RATIO, ≤ POOL_MAX_AGE days) pools σ_S, value stays ours
+  //   a rule or transfer (any TRANSFER_KINDS step, incl. the ChatGPT Pro plan ratio P0 / P1): replaced
+  //   a direct Fei2411 / Priors row (pooled or not): pooled by 1/σ² within 2σ, else the lower σ kept + |D|/2
+  //   no row: a new row (the carry rules below then skip the cell)
+  // Runs after the own-measurement and Priors-relay passes, so the chains say which rows are rules.
+  const semiStats = { file: null, date: null, methodDate: null, cells: [], notOnSite: [], disagreements: [] };
+  {
+    let semi = null;
+    try {
+      const loaded = SEMI.loadSemiAnalysis();
+      if (loaded) {
+        semi = SEMI.parseSemiAnalysis(loaded.json, { capShare: FABLE_CAP_SHARE });
+        semiStats.file = loaded.file;
+      }
+      sourceStatus.semianalysis.ok = Boolean(semi);
+      if (!semi) sourceStatus.semianalysis.error = "no data/upstream/semianalysis-*.json";
+    } catch (err) {
+      sourceStatus.semianalysis.error = err.message;
+      log("SemiAnalysis parse error:", err.message);
+    }
+    if (semi) {
+      sourceStatus.semianalysis.recordCount = semi.records.length;
+      sourceStatus.semianalysis.dataDate = semi.date;
+      sourceStatus.semianalysis.file = semiStats.file;
+      semiStats.date = semi.date;
+      semiStats.methodDate = semi.methodDate;
+      semiStats.notOnSite = semi.notOnSite;
+    }
+    const NAME = { fei2411: "Fei", "priors-repo": "Priors", "priors-preliminary": "Priors", semianalysis: "SemiAnalysis" };
+    const fmtX = (x) => `${x.toFixed(x >= 10 ? 1 : 2)}×`;
+    const replacedIds = new Set();
+    const toSemiRow = (e, r, extraSteps = []) => {
+      const prev = { id: e.id.replace(/@.*/, ""), origin: e.origin, subsidy: e.subsidyMultiple, lines: e._chain?.lines ?? [] };
+      replacedIds.add(prev.id);
+      e.id = `semianalysis::${normPlanSlug(e.plan)}::${e.modelId}`;
+      e.origin = "semianalysis";
+      e.isPreliminary = false;
+      e.estimateType = null;
+      e.replacesId = null;
+      e.confidence = "medium";
+      e.dataDate = r.date;
+      e.sourceNote = `SemiAnalysis, ${r.url}`;
+      e.decisionNote = null;
+      e.preliminary = null;
+      e.monthlyTokens = null;
+      e.subsidyMultiple = REL.r4(r.shared);
+      e.realUsdPerMtok = e.listBlendedUsdPerMtok > 0 ? e.listBlendedUsdPerMtok / r.shared : null;
+      for (const k of ["subsidyByMode", "ownMeasurement", "planRatio", "pooled", "upstreamSubsidyMultiple", "_own", "_x1", "_feiRow", "_pooledParts", "_sampleKind"]) delete e[k];
+      e._sampleMix = null;
+      if (isFableOnClaude(e.plan, e.modelId)) {
+        e.capShare = FABLE_CAP_SHARE;
+        e.subsidyReadings = { shared: e.subsidyMultiple, own: REL.r4(e.subsidyMultiple * FABLE_CAP_SHARE) };
+      } else {
+        delete e.subsidyReadings;
+      }
+      e.semianalysis = { multiple: r.multiple, fableHalf: r.fableHalf, date: r.date, url: r.url, quote: r.quote };
+      e.replaced = prev;
+      e._chain = REL.makeChain({ steps: [{ ...SEMI.SEMI_STEP }, ...extraSteps], lines: [r.line] });
+      return prev;
+    };
+    for (const r of semi?.records || []) {
+      const rows = entries.filter((e) => e.billing === "subscription" && !e._drop && !e.unmetered && !e.isOffPeak && e.plan === r.plan && e.modelId === r.modelId);
+      const cell = { cell: `${r.plan}|${r.modelId}`, semi: r.shared, ...(r.fableHalf ? { fableHalf: r.multiple } : {}) };
+      if (!rows.length) {
+        const sib = entries.find((e) => e.billing === "subscription" && e.plan === r.plan && !e.unmetered && !e.isOffPeak && e.priceUsd > 0);
+        const e = sib
+          ? makeCarryEntry({
+              planName: r.plan,
+              targetSlug: r.modelId,
+              anchor: sib,
+              origin: "semianalysis",
+              estimateType: null,
+              subsidy: r.shared,
+              chain: REL.makeChain({ steps: [{ ...SEMI.SEMI_STEP }], lines: [r.line] }),
+              rule: { vendor: sib.vendor, fallbackUrl: sib.planUrl },
+              sourceNote: `SemiAnalysis, ${r.url}`,
+              decisionNote: null,
+            })
+          : null;
+        if (!e) {
+          log(`SemiAnalysis ${cell.cell}: no plan row or model data; not added`);
+          semiStats.cells.push({ ...cell, action: "skipped" });
+          continue;
+        }
+        toSemiRow(e, r);
+        delete e.replaced;
+        replacedIds.delete(e.id);
+        e.planLocal = sib.planLocal || r.plan;
+        entries.push(e);
+        semiStats.cells.push({ ...cell, action: "added", id: e.id });
+        continue;
+      }
+      for (const e of rows) {
+        const prev = e.subsidyMultiple;
+        const prevOrigin = e.origin;
+        const derived = !e._chain || REL.chainDerived(e._chain);
+        const gap = Math.abs(Math.log(r.shared / prev));
+        const rec = { ...cell, id: e.id.replace(/@.*/, ""), previous: prev, previousOrigin: prevOrigin, previousS: e._chain ? REL.r4(e._chain.s) : null, derived };
+        if (gap > Math.log(1.3)) semiStats.disagreements.push({ cell: cell.cell, semi: r.shared, previous: prev, previousOrigin: prevOrigin, derived, ratio: REL.r4(Math.exp(gap)) });
+        if (e.origin === "own-measurement" && !derived) {
+          // Confirmation: same rule as an upstream row replaced by the measurement (§ Own measurements).
+          const ours = e.subsidyMultiple;
+          const ok = REL.daysBetween(r.date, today) <= POOL_MAX_AGE && gap <= Math.log(POOL_MAX_RATIO);
+          if (ok) {
+            const s0 = e._chain.steps[0];
+            const s = REL.r4(1 / Math.sqrt(1 / (e._chain.s * e._chain.s) + 1 / (SEMI.SEMI_STEP.s * SEMI.SEMI_STEP.s)));
+            const pct = Math.max(1, Math.ceil(Math.abs(r.shared / ours - 1) * 100));
+            e._chain = REL.makeChain({
+              steps: [{ k: "pooled", s, t: `${s0.t} + SemiAnalysis` }],
+              lines: [...e._chain.lines, `SemiAnalysis measured ${fmtX(r.shared)} (${r.date}), within ${pct}% of this measurement.`],
+              cap: e._chain.cap,
+              flags: [...new Set([...e._chain.flags, "pooled"])],
+            });
+            e.confirmedBy = [...(e.confirmedBy || []), { origin: "semianalysis", subsidy: r.shared, date: r.date, s: SEMI.SEMI_STEP.s }];
+          }
+          semiStats.cells.push({ ...rec, action: ok ? "confirmed" : "not-confirmed", s: REL.r4(e._chain.s) });
+          continue;
+        }
+        if (derived) {
+          toSemiRow(e, r);
+          semiStats.cells.push({ ...rec, action: "replaced-rule" });
+          continue;
+        }
+        const dec = SEMI.poolOrKeep({ x: prev, s: e._chain.s }, { x: r.shared, s: SEMI.SEMI_STEP.s });
+        if (dec.action === "pool") {
+          const name = NAME[e.origin] || "Another source";
+          const parts = e.pooled ? { ...e.pooled } : { [name.toLowerCase()]: prev };
+          const scale = dec.value / prev;
+          if (e.monthlyTokens) e.monthlyTokens = Math.round(e.monthlyTokens * scale);
+          if (e.realUsdPerMtok) e.realUsdPerMtok = e.realUsdPerMtok / scale;
+          const head = e.pooled && /^pooled /.test(e._chain.lines[0]) ? e._chain.lines[0] : `pooled ${prev.toFixed(1)}× ${name}`;
+          const rest = e.pooled ? e._chain.lines.slice(1) : [`${name}: ${e._chain.lines[0]}`, ...e._chain.lines.slice(1)];
+          const t0 = e.pooled ? e._chain.steps.find((x) => x.k === "pooled")?.t || name : name;
+          e.pooled = { ...parts, semianalysis: REL.r4(r.shared), weightSemi: REL.r4(dec.weights[1]) };
+          e.subsidyMultiple = REL.r4(dec.value);
+          if (e.subsidyReadings) e.subsidyReadings = { shared: e.subsidyMultiple, own: REL.r4(e.subsidyMultiple * FABLE_CAP_SHARE) };
+          e._chain = REL.makeChain({
+            steps: [{ k: "pooled", s: REL.r4(dec.s), t: `${t0} + SemiAnalysis` }],
+            lines: [`${head} + ${r.shared.toFixed(1)}× SemiAnalysis`, ...rest, r.line],
+            cap: e._chain.cap,
+            flags: [...new Set([...e._chain.flags, "pooled"])],
+          });
+          semiStats.cells.push({ ...rec, action: "pooled", value: e.subsidyMultiple, s: REL.r4(dec.s), weightSemi: e.pooled.weightSemi });
+        } else if (dec.action === "keep") {
+          REL.addPenalty(e._chain, dec.widen, `disagrees with SemiAnalysis ${r.shared.toFixed(1)}×`, "inconsistent");
+          semiStats.cells.push({ ...rec, action: "kept", s: REL.r4(e._chain.s) });
+        } else {
+          const name = NAME[prevOrigin] || "Another source";
+          toSemiRow(e, r, [{ k: "inconsistent", s: REL.r4(dec.widen), t: `disagrees with ${name} ${prev.toFixed(1)}×` }]);
+          e._chain.flags.push("inconsistent");
+          semiStats.cells.push({ ...rec, action: "replaced-inconsistent", s: REL.r4(e._chain.s) });
+        }
+      }
+    }
+    // Plan-ratio rows left (models SemiAnalysis did not report): the first sources line gives the ratio
+    // SemiAnalysis measured between the same two plans on GPT-6.2 Sol.
+    const semiCell = (plan, model) => semi?.records.find((x) => x.plan === plan && x.modelId === model);
+    for (const e of entries) {
+      if (!e.planRatio || e.origin !== "own-measurement" || !e._chain) continue;
+      const pro = semiCell(e.plan, "gpt-6-2-sol");
+      const plus = semiCell(e.planRatio.from, "gpt-6-2-sol");
+      if (!pro || !plus) continue;
+      const k = pro.shared / plus.shared;
+      e.planRatio.semianalysis = { ratio: REL.r4(k), model: "gpt-6-2-sol", date: pro.date };
+      e._chain.lines[0] = e._chain.lines[0].replace(
+        / Not measured on this plan\.$/,
+        ` SemiAnalysis measured ${k.toFixed(2)} times the ${e.planRatio.from.replace(/^\S+ /, "")} value on this plan with GPT-6.2 Sol (${fmtX(pro.shared)} and ${fmtX(plus.shared)}, ${pro.date}). Not measured on this plan.`
+      );
+    }
+    // Rule rows the measurement replaced are no longer plan ratios.
+    if (ownMeasurementStats.planRatios) ownMeasurementStats.planRatios = ownMeasurementStats.planRatios.filter((x) => !replacedIds.has(x.id.replace(/@.*/, "")));
+    if (semi) {
+      const n = (a) => semiStats.cells.filter((c) => c.action === a).length;
+      log(`SemiAnalysis ${semi.date}: ${semi.records.length} cell(s): ${n("pooled")} pooled, ${n("confirmed")} confirmed, ${n("replaced-rule")} replaced a rule, ${n("added")} added, ${n("kept")} kept, ${n("replaced-inconsistent")} replaced (inconsistent); ${semi.notOnSite.length} not on the site (${semi.notOnSite.map((x) => x.sourcePlan).join(", ")})`);
+      if (semiStats.disagreements.length) {
+        log(`SemiAnalysis vs the previous value, more than ×1.3: ${semiStats.disagreements.map((d) => `${d.cell} ${d.semi}× vs ${d.previousOrigin} ${d.previous}×${d.derived ? " (rule)" : ""}`).join("; ")}`);
+      }
+    }
+  }
+
   // ---- Cross-plan consistency (T-quad) and price proportionality (T-pool) ----
   const CONSISTENCY_FAMILIES = [
     { name: "Claude", plans: ["Claude Pro", "Claude Max", "Claude Ultra"], pool: /^claude-(opus|sonnet)-/ },
@@ -5482,6 +5675,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     t3Sigma: REL.r4(CS.t3Harness),
     highShare,
   };
+  // Quad checks with SemiAnalysis cells start here; test-site compares older deploys without them.
+  if (semiStats.file) deployLine.semi = true;
   const ledger = [...historyLines, ...newCells, deployLine];
   const calibration = REL.calibrate(ledger);
   const recal = REL.recalDue(ledger);
@@ -5516,6 +5711,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const reliabilityStats = {
     claudeMixCorrection,
     ownMeasurements: ownMeasurementStats,
+    semianalysis: semiStats,
     levels: REL.LEVELS,
     levelSigma: REL.LEVEL_SIGMA,
     levelSigmaHigh: REL.LEVEL_SIGMA_HIGH,

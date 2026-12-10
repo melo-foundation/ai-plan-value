@@ -18,6 +18,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(here, "..", "scripts", "codex-quota.mjs");
 const FAKE = path.join(here, "fake-codex.mjs");
 const REAL_PRICES = JSON.parse(fs.readFileSync(path.join(here, "..", "prices.json"), "utf8"));
+// What the CLI reads under test (CODEX_QUOTA_SCRATCH set): the fixed fixture, not the live repo copy.
+const FIXTURE_PRICES = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "prices.json"), "utf8"));
 const parseSim = (sim) => sim.sessions.map((s) => RF.parseRolloutText(s.text, s.name));
 const codes = (r) => r.flags.map((f) => f.code);
 const within = (x, truth, rel) => Math.abs(x - truth) / truth <= rel;
@@ -270,7 +272,7 @@ test("run on Pro 20x, weekly only, 3 tasks at a time: the rule runs on weekly re
     assert.equal(result.planPriceUsd, billed("ChatGPT Pro 20x"));
     assert.ok(within(result.windows.weekly.usdPerPp.est, 1, 0.1), String(result.windows.weekly.usdPerPp.est));
     assert.ok(result.subsidy.site, "site reference on Pro 20x");
-    assert.equal(result.subsidy.site.value, siteRefFor(REAL_PRICES, "gpt-6.2-sol", "ChatGPT Pro 20x").subsidy);
+    assert.equal(result.subsidy.site.value, siteRefFor(FIXTURE_PRICES, "gpt-6.2-sol", "ChatGPT Pro 20x").subsidy);
     assert.ok(r.stdout.includes("site gpt-6.2-sol Pro 20x"), r.stdout);
     assert.ok(!codes(result).includes("plan_mismatch"));
     const a = cli(["analyse", "--dir", path.join(tmp, "scratch", "runs", tag, "rollouts"), "--out", path.join(tmp, "x.json")], { CODEX_QUOTA_SCRATCH: path.join(tmp, "scratch") });

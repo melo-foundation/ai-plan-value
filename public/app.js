@@ -683,6 +683,10 @@ function plainSource(line) {
     .replace(/^Fable only ÷ 0\.5 \(50% cap\)$/, "Fable-only use: counts Fable's half of the weekly limit; the other half is for other Claude models")
     .replace(/^Fable-only reading ÷ 0\.5 \(converted to whole week\)$/, "source assumed Fable alone (half the week); doubled to count the whole week")
     .replace(/^pooled ([\d.]+)× Fei \+ ([\d.]+)× Priors$/, "average of Fei ($1×) and Priors ($2×)")
+    .replace(/^pooled ((?:[\d.]+× [A-Za-z]+(?: \+ |$))+)$/, (_, list) => {
+      const parts = list.split(" + ").map((p) => p.replace(/^([\d.]+×) (.+)$/, "$2 ($1)"));
+      return `average of ${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+    })
     .replace(/^derived \(official plan ratio\)$/, `Assumed from a sibling plan by the official plan ratio Fei2411 cites. ${PLAN}`)
     .replace(/^(.+?) tokens × 1 \(price ratio\)$/, `Assumed to use the same quota as $1. ${MODEL}`)
     .replace(/^(.+?) tokens × ([\d.]+) \(price ratio\)$/, (_, m, r) => {
