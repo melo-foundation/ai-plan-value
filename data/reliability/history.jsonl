@@ -351,3 +351,69 @@
 {"t":"deploy","d":"2026-12-02T01:15:28.110Z","counts":{"high":842,"medium":935,"low":652,"speculative":139},"quadFails":2,"t3":{"codex":0.6943,"antigravity-cli":0.3083,"claude-code":0.1789,"opencode":0.1755},"t3Sigma":0.15,"highShare":{"published":0.5611,"measured":0.5786}}
 {"t":"deploy","d":"2026-12-03T10:03:52.778Z","counts":{"high":840,"medium":959,"low":659,"speculative":139},"quadFails":2,"t3":{"codex":0.6768,"antigravity-cli":0.3029,"claude-code":0.1796,"muse-code":0.3696},"t3Sigma":0.15,"highShare":{"published":0.5553,"measured":0.5872}}
 {"t":"deploy","d":"2026-12-03T10:40:27.826Z","counts":{"high":840,"medium":959,"low":659,"speculative":139},"quadFails":2,"t3":{"codex":0.6748,"antigravity-cli":0.3029,"claude-code":0.1796,"opencode":0.1803,"muse-code":0.3696},"t3Sigma":0.15,"highShare":{"published":0.5553,"measured":0.5872}}
+{"d":"2026-12-12","id":"ChatGPT Pro 20x|gpt-5-6-luna","v":21.459,"s":0.5071,"lo":11.2,"hi":41.1,"k":["S4","reading","T90","P2"],"x":1}
+{"d":"2026-12-12","id":"Claude Pro|claude-sonnet-5-5","v":40.979,"s":0.1414,"lo":34.19,"hi":49.12,"k":["pooled"],"x":0}
+{"d":"2026-12-12","id":"Cursor Pro+|grok-4-6","v":19.418,"s":0.45,"lo":10.91,"hi":34.57,"k":["S4","raw","T90","P1"],"x":1}
+{"d":"2026-12-12","id":"Kimi Allegretto|kimi-k3","v":22.026,"s":0.4182,"lo":12.89,"hi":37.65,"k":["S4","raw","T45","M3proxy"],"x":1}
+{"d":"2026-12-12","id":"Kimi Moderato|kimi-k3","v":9.0253,"s":0.4872,"lo":4.834,"hi":16.85,"k":["S4","raw","T45","M3proxy","P1"],"x":1}
+{"d":"2026-12-12","id":"Kimi Plus|kimi-k3","v":4.5269,"s":0.4872,"lo":2.424,"hi":8.453,"k":["S4","raw","T45","M3proxy","P1"],"x":1}
+{"d":"2026-12-12","id":"Kimi Pro|kimi-k3","v":11.001,"s":0.4872,"lo":5.892,"hi":20.54,"k":["S4","raw","T45","M3proxy","P1"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Plus|gpt-5-6-terra","v":18.116,"s":0.6007,"lo":8.389,"hi":39.12,"k":["S4","raw","T90","M3"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 10x|gpt-5-6-terra","v":36.232,"s":0.562,"lo":17.63,"hi":74.45,"k":["unresolved","P1","M3"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 20x|gpt-5-6-terra","v":37.879,"s":0.7235,"lo":14.99,"hi":95.73,"k":["S6","raw","T90","M3"],"x":1}
+{"d":"2026-12-12","id":"Claude Max|claude-fable-5-1","v":12.829,"s":0.8902,"lo":4.099,"hi":40.15,"k":["S4","promo","raw","T90","P2","M3far"],"x":1}
+{"d":"2026-12-12","id":"Claude Pro|claude-haiku-5-5","v":46.7,"s":0.2,"lo":36.14,"hi":60.34,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Claude Ultra|claude-sonnet-5-5","v":42.7,"s":0.2,"lo":33.05,"hi":55.18,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Claude Max|claude-sonnet-5-5","v":42.1,"s":0.2,"lo":32.58,"hi":54.4,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Claude Max|claude-haiku-5-5","v":38.4,"s":0.2,"lo":29.72,"hi":49.62,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"ChatGPT Pro 10x|gpt-6-astra","v":26.754,"s":0.562,"lo":13.02,"hi":54.98,"k":["unresolved","P1","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|claude-fable-5-1","v":4.0669,"s":0.7503,"lo":1.555,"hi":10.64,"k":["S4","reading","T45","M3far"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|claude-opus-5","v":7.7422,"s":0.5421,"lo":3.865,"hi":15.51,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|claude-sonnet-5-5","v":5.292,"s":0.5421,"lo":2.642,"hi":10.6,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|gpt-6-astra","v":7.7422,"s":0.5421,"lo":3.865,"hi":15.51,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|gpt-6-sol","v":7.7422,"s":0.5421,"lo":3.865,"hi":15.51,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|gpt-6-luna","v":7.7422,"s":0.5421,"lo":3.865,"hi":15.51,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|gpt-5-6-terra","v":7.9948,"s":0.5421,"lo":3.991,"hi":16.02,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|gpt-5-6-luna","v":7.9948,"s":0.5421,"lo":3.991,"hi":16.02,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|grok-4-7","v":14.588,"s":0.5421,"lo":7.282,"hi":29.22,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|grok-4-6","v":14.588,"s":0.5421,"lo":7.282,"hi":29.22,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|inkling","v":16.389,"s":0.5421,"lo":8.181,"hi":32.83,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|mistral-medium-3-5","v":7.7422,"s":0.5421,"lo":3.865,"hi":15.51,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|glm-5-3-flash","v":12.222,"s":0.5421,"lo":6.101,"hi":24.48,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|glm-5-3","v":11.473,"s":0.5421,"lo":5.727,"hi":22.98,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|kimi-k3","v":7.7422,"s":0.5421,"lo":3.865,"hi":15.51,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|qwen-3-8-max","v":8.4621,"s":0.5421,"lo":4.224,"hi":16.95,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|nemotron-3-ultra","v":6.195,"s":0.5421,"lo":3.092,"hi":12.41,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|deepseek-v4-1-flash-1017","v":3.5692,"s":0.5421,"lo":1.782,"hi":7.15,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|minimax-m3","v":12.39,"s":0.5421,"lo":6.185,"hi":24.82,"k":["S4","reading","T45","M3"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 500|gpt-5-6-luna","v":21.456,"s":0.5071,"lo":11.2,"hi":41.1,"k":["S4","reading","T90","P2"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 500|gpt-6-astra","v":23.373,"s":0.5123,"lo":12.12,"hi":45.07,"k":["S4","raw","T90","P2"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 20x|gpt-6-1-sol","v":19.061,"s":0.25,"lo":13.84,"hi":26.26,"k":["S4","P0"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 10x|gpt-6-1-sol","v":19.061,"s":0.25,"lo":13.84,"hi":26.26,"k":["S4","P0"],"x":1}
+{"d":"2026-12-12","id":"X Plus|grok-4-6","v":24.438,"s":0.45,"lo":13.73,"hi":43.5,"k":["priors"],"x":0}
+{"d":"2026-12-12","id":"X Ultra|grok-4-6","v":17.3,"s":0.45,"lo":9.718,"hi":30.8,"k":["priors"],"x":0}
+{"d":"2026-12-12","id":"X Plus|grok-4-7","v":24.438,"s":0.45,"lo":13.73,"hi":43.5,"k":["priors"],"x":0}
+{"d":"2026-12-12","id":"X Ultra|grok-4-7","v":17.3,"s":0.45,"lo":9.718,"hi":30.8,"k":["priors"],"x":0}
+{"d":"2026-12-12","id":"Kimi Allegretto, legacy|kimi-k3","v":22.005,"s":0.5999,"lo":10.2,"hi":47.47,"k":["S4","raw","T45","M3proxy","P1","P2"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 500|gpt-5-6-terra","v":36.222,"s":0.6953,"lo":14.86,"hi":88.3,"k":["S4","raw","T90","M3","P2"],"x":1}
+{"d":"2026-12-12","id":"ChatGPT Pro 500|gpt-6-2-astra","v":16.7,"s":0.2,"lo":12.92,"hi":21.58,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"ChatGPT Pro 20x|gpt-6-2-astra","v":17.7,"s":0.2,"lo":13.7,"hi":22.87,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"ChatGPT Pro 10x|gpt-6-2-astra","v":17.6,"s":0.2,"lo":13.62,"hi":22.74,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"ChatGPT Pro 500|gpt-6-2-sol","v":22.4,"s":0.2,"lo":17.34,"hi":28.94,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"ChatGPT Pro 20x|gpt-6-2-sol","v":22.4,"s":0.2,"lo":17.34,"hi":28.94,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"ChatGPT Pro 10x|gpt-6-2-sol","v":21.8,"s":0.2,"lo":16.87,"hi":28.17,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Droid Max|gemini-4-carbon","v":8.1691,"s":0.8854,"lo":2.626,"hi":25.41,"k":["S4","reading","T45","M3","M4"],"x":1}
+{"d":"2026-12-12","id":"Droid Max|gemini-4-hydrogen","v":8.1691,"s":0.8854,"lo":2.626,"hi":25.41,"k":["S4","reading","T45","M3","M4"],"x":1}
+{"d":"2026-12-12","id":"Claude Max|claude-fable-5-2","v":24.6,"s":0.2,"lo":19.04,"hi":31.79,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Google AI Pro|gemini-4-hydrogen","v":26.1,"s":0.2,"lo":20.2,"hi":33.73,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Google AI Pro|gemini-4-carbon","v":8.7,"s":0.2,"lo":6.733,"hi":11.24,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Google AI Ultra 5x|gemini-4-hydrogen","v":26.1,"s":0.2,"lo":20.2,"hi":33.73,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Google AI Ultra 5x|gemini-4-carbon","v":8.7,"s":0.2,"lo":6.733,"hi":11.24,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Google AI Ultra 20x|gemini-4-hydrogen","v":52.2,"s":0.2,"lo":40.4,"hi":67.45,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Google AI Ultra 20x|gemini-4-carbon","v":17.4,"s":0.2,"lo":13.47,"hi":22.48,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Kimi Plus|kimi-k3-1-pro","v":2.4,"s":0.2,"lo":1.857,"hi":3.101,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Kimi Pro|kimi-k3-1-pro","v":5.3,"s":0.2,"lo":4.102,"hi":6.848,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Kimi Max|kimi-k3-1-pro","v":6.6,"s":0.2,"lo":5.108,"hi":8.528,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Kimi Ultra|kimi-k3-1-pro","v":6.5,"s":0.2,"lo":5.03,"hi":8.399,"k":["S4"],"x":0}
+{"d":"2026-12-12","id":"Claude Ultra|claude-haiku-5-5","v":44.755,"s":0.2611,"lo":32.03,"hi":62.54,"k":["pooled","ratio","X1"],"x":1}
+{"t":"deploy","d":"2026-12-12T08:11:54.484Z","counts":{"high":907,"medium":931,"low":748,"speculative":215},"quadFails":5,"t3":{"codex":0.8382,"antigravity-cli":0.2833,"claude-code":0.2221,"muse-code":0.3479},"t3Sigma":0.15,"highShare":{"published":0.5816,"measured":0.7313},"semi":true}
