@@ -190,7 +190,7 @@ export const isDefaultVisible = (e) =>
   e.billing === "subscription" && !e.isLegacy && !e.isOffPeak && e.billingOnly !== "yearly";
 
 const baseName = (display) =>
-  String(display || "").replace(/\s*\((none|non-reasoning|minimal|low|medium|high|xhigh|max)\)$/i, "");
+  String(display || "").replace(/\s*\((none|non-reasoning|minimal|low|medium|high|xhigh|max|persistent)\)$/i, "");
 
 /** Last calendar day named by a dataDate ("2026-09-29~2026-10-03", "2026-08", "2026-11-28"). */
 function dataEnd(dataDate) {
@@ -213,7 +213,8 @@ function monthText(t, refYear) {
 function basisText(chain) {
   const st = chain?.steps || [];
   const pick = (k) => st.find((s) => s.k === k);
-  if (pick("pooled")) return "Fei + Priors";
+  // the pooled sources as the step names them ("Fei + SemiAnalysis", "1 account, own logs + Priors" → "1 account + Priors")
+  if (pick("pooled")) return pick("pooled").t.replace(", own logs", "");
   if (pick("S3")) return pick("S3").t;
   if (pick("S4")) return "1 account";
   if (pick("S5")) return "1 screenshot";

@@ -1,8 +1,8 @@
 {
   "source": "AI Plan Value site data (combined.json), entries[].aaPricing (Artificial Analysis: price1mInputTokens → inputPer1M, cacheHitPrice → cacheHitPer1M, price1mOutputTokens → outputPer1M)",
-  "asOf": "2026-12-10",
-  "fetchedAt": "2026-12-10T00:44:52.319Z",
-  "siteGeneratedAt": "2026-12-10T00:44:52.319Z",
+  "asOf": "2026-12-13",
+  "fetchedAt": "2026-12-13T04:07:45.558Z",
+  "siteGeneratedAt": "2026-12-13T04:07:45.558Z",
   "unit": "USD per 1M tokens",
   "convention": "input_tokens includes cached_input_tokens (priced at cachedInput); uncached = input − cached (priced at input); output_tokens includes reasoning (priced at output)",
   "models": {
@@ -10,28 +10,35 @@
       "input": 2,
       "cachedInput": 0.1,
       "output": 10,
-      "asOf": "2026-12-10",
+      "asOf": "2026-12-13",
       "baseModelId": "gpt-6-2-sol"
     },
     "gpt-6.1-sol": {
       "input": 2,
       "cachedInput": 0.1,
       "output": 10,
-      "asOf": "2026-12-10",
+      "asOf": "2026-12-13",
       "baseModelId": "gpt-6-1-sol"
+    },
+    "gpt-6.3-astra": {
+      "input": 8,
+      "cachedInput": 0.4,
+      "output": 40,
+      "asOf": "2026-12-13",
+      "baseModelId": "gpt-6-3-astra"
     },
     "gpt-6.2-astra": {
       "input": 8,
       "cachedInput": 0.4,
       "output": 40,
-      "asOf": "2026-12-10",
+      "asOf": "2026-12-13",
       "baseModelId": "gpt-6-2-astra"
     },
     "gpt-6-astra": {
       "input": 10,
       "cachedInput": 1,
       "output": 50,
-      "asOf": "2026-12-10",
+      "asOf": "2026-12-13",
       "baseModelId": "gpt-6-astra"
     }
   },
@@ -62,6 +69,20 @@
         "subsidy": 9.5305
       }
     },
+    "gpt-6.3-astra": {
+      "id": "successor-rule::chatgpt-plus::gpt-6-3-astra",
+      "subsidy": 22.41,
+      "level": "medium",
+      "sigma": 0.2905,
+      "dataDate": "2026-11-30",
+      "chain": [
+        "Assumed to be 3 × GPT-6.2 Astra on this plan, as OpenAI states GPT-6.3 Astra gives about 3 times GPT-6.2 Astra's included usage on ChatGPT Plus and Pro. Not measured for this model on this plan.",
+        "GPT-6.2 Astra Plus: Measured with Codex: 1 account, 38% of the weekly limit, 2026-11-30",
+        "The limit counts every kind of token at its API price, which gives 7.47×.",
+        "Priors measured 7.66× (2026-11-27), within 3% of this measurement."
+      ],
+      "basis": "site"
+    },
     "gpt-6.2-astra": {
       "id": "priors-repo::chatgpt-plus::gpt-6-2-astra",
       "subsidy": 7.656,
@@ -79,7 +100,7 @@
       "id": "chatgpt_plus::gpt-6-astra",
       "subsidy": 11.6865,
       "level": "medium",
-      "sigma": 0.2693,
+      "sigma": 0.3742,
       "dataDate": "2026-09-11",
       "chain": [
         "1 account, 26 pp, 2026-09-11"
@@ -116,6 +137,20 @@
           "subsidy": 9.5305
         }
       },
+      "gpt-6.3-astra": {
+        "id": "successor-rule::chatgpt-plus::gpt-6-3-astra",
+        "subsidy": 22.41,
+        "level": "medium",
+        "sigma": 0.2905,
+        "dataDate": "2026-11-30",
+        "chain": [
+          "Assumed to be 3 × GPT-6.2 Astra on this plan, as OpenAI states GPT-6.3 Astra gives about 3 times GPT-6.2 Astra's included usage on ChatGPT Plus and Pro. Not measured for this model on this plan.",
+          "GPT-6.2 Astra Plus: Measured with Codex: 1 account, 38% of the weekly limit, 2026-11-30",
+          "The limit counts every kind of token at its API price, which gives 7.47×.",
+          "Priors measured 7.66× (2026-11-27), within 3% of this measurement."
+        ],
+        "basis": "site"
+      },
       "gpt-6.2-astra": {
         "id": "priors-repo::chatgpt-plus::gpt-6-2-astra",
         "subsidy": 7.656,
@@ -133,7 +168,7 @@
         "id": "chatgpt_plus::gpt-6-astra",
         "subsidy": 11.6865,
         "level": "medium",
-        "sigma": 0.2693,
+        "sigma": 0.3742,
         "dataDate": "2026-09-11",
         "chain": [
           "1 account, 26 pp, 2026-09-11"
@@ -166,6 +201,18 @@
           "subsidy": 19.061
         }
       },
+      "gpt-6.3-astra": {
+        "id": "successor-rule::chatgpt-pro-10x::gpt-6-3-astra",
+        "subsidy": 52.8,
+        "level": "medium",
+        "sigma": 0.3202,
+        "dataDate": "2026-12-03",
+        "chain": [
+          "Assumed to be 3 × GPT-6.2 Astra on this plan, as OpenAI states GPT-6.3 Astra gives about 3 times GPT-6.2 Astra's included usage on ChatGPT Plus and Pro. Not measured for this model on this plan.",
+          "GPT-6.2 Astra Pro 10x: SemiAnalysis measured 17.6× (2026-12-03), per-token-type experiments at ±5%."
+        ],
+        "basis": "site"
+      },
       "gpt-6.2-astra": {
         "id": "semianalysis::chatgpt-pro-10x::gpt-6-2-astra",
         "subsidy": 17.6,
@@ -181,7 +228,7 @@
         "id": "chatgpt_pro_10x::gpt-6-astra",
         "subsidy": 26.754,
         "level": "low",
-        "sigma": 0.4,
+        "sigma": 0.562,
         "dataDate": "2026-07-30~2026-10-30",
         "chain": [
           "GPT 5.6 Sol tokens × 0.295 (price ratio)",
@@ -214,6 +261,18 @@
           "id": "own-measurement::chatgpt-pro-20x::gpt-6-1-sol",
           "subsidy": 19.061
         }
+      },
+      "gpt-6.3-astra": {
+        "id": "successor-rule::chatgpt-pro-20x::gpt-6-3-astra",
+        "subsidy": 53.1,
+        "level": "medium",
+        "sigma": 0.3202,
+        "dataDate": "2026-12-03",
+        "chain": [
+          "Assumed to be 3 × GPT-6.2 Astra on this plan, as OpenAI states GPT-6.3 Astra gives about 3 times GPT-6.2 Astra's included usage on ChatGPT Plus and Pro. Not measured for this model on this plan.",
+          "GPT-6.2 Astra Pro 20x: SemiAnalysis measured 17.7× (2026-12-03), per-token-type experiments at ±5%."
+        ],
+        "basis": "site"
       },
       "gpt-6.2-astra": {
         "id": "semianalysis::chatgpt-pro-20x::gpt-6-2-astra",
@@ -263,6 +322,18 @@
           "subsidy": 19.061
         }
       },
+      "gpt-6.3-astra": {
+        "id": "successor-rule::chatgpt-pro-500::gpt-6-3-astra",
+        "subsidy": 50.1,
+        "level": "medium",
+        "sigma": 0.3202,
+        "dataDate": "2026-12-03",
+        "chain": [
+          "Assumed to be 3 × GPT-6.2 Astra on this plan, as OpenAI states GPT-6.3 Astra gives about 3 times GPT-6.2 Astra's included usage on ChatGPT Plus and Pro. Not measured for this model on this plan.",
+          "GPT-6.2 Astra Pro 500: SemiAnalysis measured 16.7× (2026-12-03), per-token-type experiments at ±5%."
+        ],
+        "basis": "site"
+      },
       "gpt-6.2-astra": {
         "id": "semianalysis::chatgpt-pro-500::gpt-6-2-astra",
         "subsidy": 16.7,
@@ -278,7 +349,7 @@
         "id": "priors-repo::chatgpt-pro-500::gpt-6-astra",
         "subsidy": 23.373,
         "level": "low",
-        "sigma": 0.4416,
+        "sigma": 0.5123,
         "dataDate": "2026-09-07~2026-09-21",
         "chain": [
           "GPT-6 Astra Plus × 2 (Priors plan ratio)",

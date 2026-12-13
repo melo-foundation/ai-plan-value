@@ -53,6 +53,11 @@ export const STEP_SIGMA = {
   // Sibling plan via the model's measured ratio to an anchor model (+ a `ratio` step: the spread of the
   // measured ratios across plans, scripts/semianalysis.mjs ratioRule).
   X1: 0.15,
+  // Other model on the same plan, valued as a vendor-stated multiple of a measured model's usage (OpenAI:
+  // GPT-6.3 Astra gets "about 3×" GPT-6.2 Astra's included usage on Plus and Pro). The same evidence as P1, a
+  // vendor's stated ratio for a cell no one measured, so the same σ: it covers the "about" and a meter
+  // that might not count every token kind at a third.
+  M0: 0.25,
   M1: 0.15, // other model, same pool, vendor-stated price-proportional draw (Devin's shared $ pool)
   M2: 0.3, // other model, same pool, official rate card not guaranteed (OpenAI)
   // Other model, price ratio assumed (the model draws the same $ quota at API list prices), any ratio.
@@ -140,7 +145,7 @@ export function t3HarnessSigma(groups) {
   const raw = Math.sqrt(v);
   return { sigma: Math.min(0.35, Math.max(0.15, raw)), raw: Number(raw.toFixed(4)), groups: g.length };
 }
-export const TRANSFER_KINDS = new Set(["P0", "P1", "P2", "X1", "M1", "M2", "M3", "M3far", "M3pool", "M3proxy", "M4", "M5", "token"]);
+export const TRANSFER_KINDS = new Set(["P0", "P1", "P2", "X1", "M0", "M1", "M2", "M3", "M3far", "M3pool", "M3proxy", "M4", "M5", "token"]);
 export const CAPPED_KINDS = new Set(["M4", "M5"]);
 
 export const qsum = (...xs) => Math.sqrt(xs.reduce((a, x) => a + (Number.isFinite(x) ? x * x : 0), 0));

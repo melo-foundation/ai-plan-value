@@ -402,7 +402,8 @@ function passesModelSpecs(entry) {
   return true;
 }
 
-const EFFORT_ORDER = { none: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, default: 6 };
+// persistent: GPT-6.3 Astra's persistent mode, more time per request than max; above max, outside the Min / Max effort choices.
+const EFFORT_ORDER = { none: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, persistent: 6, default: 7 };
 const NAMED_EFFORTS = new Set(["none", "low", "medium", "high", "xhigh", "max"]);
 const EFFORT_COL_TITLE = {
   none: "Non-reasoning",
@@ -411,13 +412,14 @@ const EFFORT_COL_TITLE = {
   high: "High",
   xhigh: "XHigh",
   max: "Max",
+  persistent: "Persistent",
   default: "Default",
 };
 
 function passesEffortBounds(entry) {
   if (state.minEffort === "any" && state.maxEffort === "any") return true;
   const eff = entry.effort || "default";
-  if (!NAMED_EFFORTS.has(eff)) return false;
+  if (!NAMED_EFFORTS.has(eff) && eff !== "persistent") return false;
   const rank = EFFORT_ORDER[eff];
   if (state.minEffort !== "any" && rank < EFFORT_ORDER[state.minEffort]) return false;
   if (state.maxEffort !== "any" && rank > EFFORT_ORDER[state.maxEffort]) return false;
@@ -593,7 +595,7 @@ function renderPlanDrawer(planName, allResolved) {
     const key = e.baseModelId || e.modelId;
     if (!byModel.has(key)) {
       const baseName = String(e.modelDisplay || key).replace(
-        /\s*\((?:max|xhigh|high|medium|low|non-reasoning)\)\s*$/i,
+        /\s*\((?:persistent|max|xhigh|high|medium|low|non-reasoning)\)\s*$/i,
         ""
       );
       byModel.set(key, { baseName, aaUrl: e.aaUrl, byEffort: new Map(), maxScore: -1 });
@@ -711,7 +713,7 @@ function renderProvenance(planEntries, models) {
     const val = subsidyText(e);
     const sources = subsidySources(e);
     const key = `${e.rel?.chain}|${val}|${sources.join("|")}`;
-    const baseName = String(e.modelDisplay || e.baseModelId).replace(/\s*\((?:max|xhigh|high|medium|low|non-reasoning)\)\s*$/i, "");
+    const baseName = String(e.modelDisplay || e.baseModelId).replace(/\s*\((?:persistent|max|xhigh|high|medium|low|non-reasoning)\)\s*$/i, "");
     if (!groups.has(key)) groups.set(key, { val, sources, names: new Set(), rank: Infinity });
     const g = groups.get(key);
     g.names.add(baseName);

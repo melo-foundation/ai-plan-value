@@ -345,6 +345,7 @@ test("AA API fixture: name and slug map to base slug + level", () => {
     ["Claude Sonnet 4.6 (Non-reasoning, High)", "claude-sonnet-4-6", "claude-sonnet-4-6", "none", true, "Claude Sonnet 4.6"],
     ["Qwen3.8 Max (0902)", "qwen3-8-max", "qwen3-8-max", "default", true, "Qwen3.8 Max (0902)"],
     ["Inkling (Xhigh)", "inkling", "inkling", "xhigh", true, "Inkling"],
+    ["GPT-6.3 Astra (Persistent)", "gpt-6-3-astra-persistent", "gpt-6-3-astra", "persistent", false, "GPT-6.3 Astra"],
   ];
   for (const [name, slug, base, effort, headline, baseName] of cases) {
     const r = RD.parseAaApiLevel(name, slug);
@@ -3958,6 +3959,78 @@ test("Calibration: each SemiAnalysis Claude / Google cell, left out, falls in th
   for (const x of out) console.log(`     ${x.rule.padEnd(6)} ${x.cell.padEnd(42)} pred ${x.pred.toFixed(2).padStart(6)} SemiAnalysis ${x.semi.toFixed(1).padStart(5)} miss ×${Math.exp(Math.abs(x.miss)).toFixed(2)} 80% ×${Math.exp(x.half).toFixed(2)}${Math.abs(x.miss) > x.half ? "  MISS" : ""}`);
   const misses = out.filter((x) => Math.abs(x.miss) > x.half);
   assert.deepEqual(misses.map((x) => `${x.rule} ${x.cell}`), [], "SemiAnalysis cells outside the rule's 80% range");
+});
+
+// GPT-6.3 Astra (AA 2026-12-11) is its own model; persistent mode is one of its levels (AA: "6 effort levels:
+// persistent, max, xhigh, high, medium, and low"; OpenAI: the same gpt-6.3-astra id, "Reasoning effort is fixed
+// while Persistent mode is active").
+test("GPT-6.3 Astra: its own base model, persistent is its level, Intelligence Index and cost per task are AA's", async () => {
+  const { gunzipSync } = await import("node:zlib");
+  const snap = JSON.parse(gunzipSync(fs.readFileSync(path.join(ROOT, "data", "aa-api", "models-free.json.gz"))).toString("utf8"));
+  const aa = new Map(snap.data.filter((m) => /^gpt-6-3-astra/.test(m.slug)).map((m) => [m.slug, m]));
+  assert.ok(aa.size >= 6, `AA snapshot: ${aa.size} GPT-6.3 Astra levels`);
+  const rows = entries.filter((e) => e.baseModelId === "gpt-6-3-astra");
+  assert.ok(!entries.some((e) => e.baseModelId === "gpt-6-3-astra-persistent"), "Persistent shown as a model of its own");
+  assert.ok(!rows.some((e) => e.effort === "default"), "a level-less GPT-6.3 Astra row (Persistent filed as default)");
+  const effSlug = (eff) => (eff === "max" ? "gpt-6-3-astra" : `gpt-6-3-astra-${eff}`);
+  const efforts = new Set(rows.map((e) => e.effort));
+  for (const eff of ["low", "medium", "high", "xhigh", "max", "persistent"]) assert.ok(efforts.has(eff), `no GPT-6.3 Astra ${eff} row`);
+  for (const e of rows) {
+    const a = aa.get(effSlug(e.effort));
+    assert.ok(a, `${e.id}: no AA record ${effSlug(e.effort)}`);
+    assert.equal(e.intelligenceIndex, a.evaluations.artificial_analysis_intelligence_index, `${e.id}: II ${e.intelligenceIndex}`);
+    assert.ok(near(e.aaCostPerTaskUsd, a.artificial_analysis_intelligence_index_cost.cost_per_task.total_cost, 1e-3), `${e.id}: $/task ${e.aaCostPerTaskUsd}`);
+    assert.equal(e.modelCreator, "OpenAI", e.id);
+    assert.equal(e.color, "#1f1f1f", `${e.id}: colour ${e.color}`);
+    assert.match(e.modelDisplay, /^GPT-6\.3 Astra \((low|medium|high|xhigh|max|persistent)\)$/, e.id);
+  }
+  // GPT-6.2 Astra stays a model of its own: no 6.3 score or price on its rows, and the reverse.
+  const old = entries.filter((e) => e.baseModelId === "gpt-6-2-astra");
+  assert.ok(old.length > 0, "no GPT-6.2 Astra rows");
+  const astraColor = new Set([...old, ...entries.filter((e) => e.baseModelId === "gpt-6-astra")].map((e) => e.color));
+  assert.deepEqual([...astraColor], ["#1f1f1f"], "Astra family colours differ");
+  for (const e of old) {
+    assert.ok(!/6\.3/.test(e.modelDisplay) && !/6-3/.test(e.aaUrl || ""), `${e.id} carries GPT-6.3 Astra`);
+    assert.ok(!(chains[e.rel?.chain]?.anchors || []).some((x) => /gpt-6-3-astra/.test(x)), `${e.id} anchored on GPT-6.3 Astra`);
+  }
+  for (const e of rows) assert.ok(!/6\.2/.test(e.modelDisplay) && !/6-2-astra/.test(e.aaUrl || ""), `${e.id} carries GPT-6.2 Astra`);
+  // Every subscription row has a source line; every ChatGPT row is the successor rule on a GPT-6.2 Astra row of the same plan.
+  for (const e of rows.filter((x) => x.billing === "subscription")) {
+    const ch = chains[e.rel?.chain];
+    assert.ok(ch?.lines?.length && e.sourceNote, `${e.id}: no source`);
+  }
+});
+
+test("Successor rule: GPT-6.3 Astra on ChatGPT plans = 3 × GPT-6.2 Astra on the plan, M0 step, OpenAI's statement first", () => {
+  const app = appWithData();
+  const plans = ["ChatGPT Plus", "ChatGPT Pro 10x", "ChatGPT Pro 20x", "ChatGPT Pro 500"];
+  const rows = entries.filter((e) => e.baseModelId === "gpt-6-3-astra" && /^ChatGPT\b/.test(e.plan));
+  assert.deepEqual([...new Set(rows.map((e) => e.plan))].sort(), [...plans].sort(), "GPT-6.3 Astra ChatGPT plans");
+  for (const e of rows) {
+    const anchor = entries.find((x) => x.plan === e.plan && x.baseModelId === "gpt-6-2-astra" && x.effort === "medium");
+    assert.ok(anchor, `${e.id}: no GPT-6.2 Astra row on ${e.plan}`);
+    assert.equal(e.origin, "successor-rule", `${e.id}: origin ${e.origin}`);
+    assert.ok(near(e.subsidyMultiple, REL.r4(anchor.subsidyMultiple * 3), 1e-4), `${e.id}: ${e.subsidyMultiple} vs 3 × ${anchor.subsidyMultiple}`);
+    assert.deepEqual(e.successor && [e.successor.from, e.successor.ratio, e.successor.statedBy], ["gpt-6-2-astra", 3, "OpenAI"], `${e.id}: successor`);
+    assert.match(e.successor.source, /^https:\/\/help\.openai\.com\//, e.id);
+    const ch = chains[e.rel.chain];
+    const m0 = ch.steps.filter((x) => x.k === "M0");
+    assert.equal(m0.length, 1, `${e.id}: M0 steps ${m0.length}`);
+    assert.equal(m0[0].s, REL.STEP_SIGMA.M0, `${e.id}: M0 σ`);
+    assert.ok(near(e.rel.s, REL.qsum(anchor.rel.s, REL.STEP_SIGMA.M0), 1e-3), `${e.id}: σ_S ${e.rel.s} vs anchor ${anchor.rel.s} + M0`);
+    assert.ok(REL.chainDerived(ch) && e.rel.gate === "medium", `${e.id}: not gated as a transfer`);
+    assert.equal(ch.lines[0], app.plainSource(ch.lines[0]), `${e.id}: first line rewritten by plainSource`);
+    assert.match(ch.lines[0], /^Assumed to be 3 × GPT-6\.2 Astra on this plan, as OpenAI states .* Not measured for this model on this plan\.$/, e.id);
+    // Our Plus measurement reaches GPT-6.3 Astra only through the stated ratio: no measurement fields on the row.
+    assert.ok(!e.subsidyByMode && !e.cacheMiss && !e.ownMeasurement && !e.planRatio, `${e.id} took a measurement's fields`);
+    // Priors' preliminary 3× of its own GPT-6.2 Astra reading is the same statement: replaced, not pooled.
+    if (e.replaced) assert.equal(e.replaced.origin, "priors-preliminary", `${e.id}: replaced ${e.replaced.origin}`);
+    assert.ok(!e.pooled && !e.confirmedBy, `${e.id}: pooled with a copy of the same rule`);
+  }
+  // No other plan × GPT-6.3 Astra row borrows a ChatGPT value.
+  for (const e of entries.filter((x) => x.baseModelId === "gpt-6-3-astra" && !/^ChatGPT\b/.test(x.plan))) {
+    assert.ok(e.origin !== "successor-rule" && !(chains[e.rel?.chain]?.steps || []).some((x) => x.k === "M0"), `${e.id}: successor rule off ChatGPT`);
+  }
 });
 
 test("Own measurement: other models' Pro rows and every non-ChatGPT plan keep their own values", () => {

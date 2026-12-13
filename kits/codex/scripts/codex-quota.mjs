@@ -72,7 +72,7 @@ const WORK_BASE = SCRATCH ? path.join(SCRATCH, "work") : path.join(os.homedir(),
 const SESSIONS_DIR = path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "sessions");
 export const DEFAULT_MODEL = "gpt-6.2-sol";
 /** Models `prices` reads from the site by default. Codex slug → site baseModelId: dots become hyphens. */
-export const PRICED_MODELS = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6-astra"];
+export const PRICED_MODELS = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-astra"];
 const siteBaseId = (slug) => slug.replace(/\./g, "-");
 // Arms A and B stop on the shared rule (kits/lib/stop.mjs): ±--precision of the fitted weekly $/pp
 // over 2+ whole cycles, or +--max-pct weekly pp since the start; maxHours is one more cap (once the

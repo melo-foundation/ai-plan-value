@@ -140,7 +140,7 @@ function summarizeModels(dataset) {
     if (!existing) {
       map.set(key, {
         modelId: key,
-        modelDisplay: String(e.modelDisplay || key).replace(/\s*\((?:max|xhigh|high|medium|low|non-reasoning)\)\s*$/i, ""),
+        modelDisplay: String(e.modelDisplay || key).replace(/\s*\((?:persistent|max|xhigh|high|medium|low|non-reasoning)\)\s*$/i, ""),
         creator: e.modelCreator || e.vendor,
         intelligenceIndex: e.intelligenceIndex,
         aaCostPerTaskUsd: e.aaCostPerTaskUsd,

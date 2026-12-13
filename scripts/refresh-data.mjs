@@ -73,6 +73,28 @@ const MODEL_RETIREMENTS = [
   { model: "gemini-4-argon", after: "2026-11-30" },
   { model: "gemini-3-8-flash", after: "2026-11-30" },
 ];
+// A successor model's usage on a plan, stated by the vendor as a multiple of its predecessor's (docs/RELIABILITY.md
+// § Assumptions to test, step M0). Value = the predecessor's row on the same plan × ratio; it replaces a row that
+// applies the same statement to another value of the predecessor (`upstreamSameRule`: Priors' preliminary 3×
+// of its own GPT-6.2 Astra reading) and any rule row; a measurement of the cell stays.
+const SUCCESSOR_RULES = [
+  {
+    model: "gpt-6-3-astra",
+    from: "gpt-6-2-astra",
+    ratio: 3,
+    plans: ["ChatGPT Plus", "ChatGPT Pro 10x", "ChatGPT Pro 20x", "ChatGPT Pro 500"],
+    vendor: "OpenAI",
+    // help.openai.com/en/articles/20001354, checked 2026-12-13: "you get about 3× as much included usage with
+    // GPT-6.3 Astra as with GPT-6.2 Astra on the same plan" (Plus, Pro; Business seats with Work and Codex);
+    // "Overall plan limits and paid credit rates stay the same". openai.com/index/introducing-gpt-6-3-astra:
+    // "We're increasing GPT-6.3 Astra usage by 3x compared to GPT-6.2 Astra for ChatGPT Plus, Pro, and Business
+    // users", API prices unchanged. learn.chatgpt.com/docs/pricing: local messages per 5 h on Plus 18-150 vs
+    // 6-50, the same credit rates per token. Business is not on the site.
+    source: "https://help.openai.com/en/articles/20001354-choosing-a-model-in-chatgpt",
+    line: "Assumed to be 3 × GPT-6.2 Astra on this plan, as OpenAI states GPT-6.3 Astra gives about 3 times GPT-6.2 Astra's included usage on ChatGPT Plus and Pro.",
+    upstreamSameRule: /3 times GPT-6\.2 Astra/i,
+  },
+];
 // Fable on Claude plans may use at most half the weekly limit (support.claude.com/en/articles/15424964).
 // A vendor-stated plan rule, not an assumption: the conversion adds no σ step.
 const FABLE_CAP_SHARE = 0.5;
@@ -182,6 +204,12 @@ const EFFORT_LABELS = {
   high: "high",
   xhigh: "xhigh",
   max: "max",
+  // OpenAI GPT-6.3 Astra's persistent mode (Codex, Responses API): the same model and prices, more time per
+  // request than max effort ("Reasoning effort is fixed while Persistent mode is active", learn.chatgpt.com
+  // long-running-work). AA and Priors file it as one of GPT-6.3 Astra's levels ("6 effort levels: persistent,
+  // max, …"), so it is a level of that model, not a model of its own. Not on ORDERED_NAMED_EFFORTS: it is
+  // no step on the effort ladder (AA 2026-12-11: Intelligence 63 at $18.53 a task, max 64 at $6.13).
+  persistent: "persistent",
   default: "",
 };
 
@@ -309,7 +337,7 @@ function round1(v) {
 
 function normalizeBaseDisplay(name) {
   let s = String(name || "")
-    .replace(/\s*\((?:max|xhigh|high|medium|low|non-reasoning|default fallback)[^)]*\)\s*$/i, "")
+    .replace(/\s*\((?:persistent|max|xhigh|high|medium|low|non-reasoning|default fallback)[^)]*\)\s*$/i, "")
     .trim();
   if (/^(?:Opus|Sonnet|Haiku)\s+\d/i.test(s)) {
     s = `Claude ${s}`;
@@ -758,8 +786,9 @@ const AA_API_LEVEL_WORDS = {
   minimal: "minimal",
   "non-reasoning": "none",
   reasoning: "default",
+  persistent: "persistent",
 };
-const AA_API_SLUG_LEVEL_RE = /-(max|xhigh|high|medium|low|minimal|non-reasoning|reasoning)$/;
+const AA_API_SLUG_LEVEL_RE = /-(persistent|max|xhigh|high|medium|low|minimal|non-reasoning|reasoning)$/;
 
 function parseAaApiLevel(name, slug) {
   const rawName = String(name || "").trim();
@@ -1134,7 +1163,7 @@ function parsePriorsSnapshot(snapshot, aaByNorm, openRouterIndex = null) {
     // "aa-step-5" model "Step 5" while that variant is AA's Step 5 Preview.
     const aaOwnName =
       vMeta?.sourceModel && /artificialanalysis\.ai/.test(vMeta.sourceModel.url || "") && normSlug(vMeta.sourceModel.slug) === baseSlug
-        ? String(vMeta.sourceModel.name).replace(/\s*\((?:non-reasoning|reasoning|none|low|medium|high|xhigh|max)\)$/i, "")
+        ? String(vMeta.sourceModel.name).replace(/\s*\((?:non-reasoning|reasoning|none|low|medium|high|xhigh|max|persistent)\)$/i, "")
         : null;
     const baseDisplay = normalizeBaseDisplay(aaHeadline?.shortName || aaOwnName || modelMeta?.name || rawModelId);
     const effortSuffix = EFFORT_LABELS[effort];
@@ -4986,6 +5015,56 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
   }
 
+  // ---- Successor rule (M0): a vendor-stated multiple of the predecessor's usage on the same plan ----
+  // Runs after the own-measurement and SemiAnalysis passes, so the predecessor row is the best value of
+  // its cell (ChatGPT Plus: our measurement; Pro: SemiAnalysis). Our Plus measurement of GPT-6.2 Astra
+  // reaches GPT-6.3 Astra only through OpenAI's stated ratio, and the first sources line says so.
+  const successorStats = [];
+  for (const rule of SUCCESSOR_RULES) {
+    for (const planName of rule.plans) {
+      const anchor = liveCell(planName, rule.from);
+      const rows = entries.filter((e) => e.billing === "subscription" && e.plan === planName && e.modelId === rule.model && !e.isOffPeak && !e.unmetered);
+      if (!anchor) {
+        log(`Successor rule ${planName} × ${rule.model}: no ${rule.from} row on the plan; not applied`);
+        continue;
+      }
+      // Rows that are the same statement applied to another value, or another rule, give way; a measurement stays.
+      const sameRule = (e) => rule.upstreamSameRule.test(`${e.preliminary?.note || ""} ${e.preliminary?.short || ""}`);
+      const keep = rows.filter((e) => !sameRule(e) && e._chain && !REL.chainDerived(e._chain));
+      if (keep.length) {
+        successorStats.push({ cell: `${planName}|${rule.model}`, action: "kept", id: keep[0].id, origin: keep[0].origin, value: keep[0].subsidyMultiple });
+        continue;
+      }
+      const chain = REL.extendChain(
+        structuredClone(anchor._chain),
+        { k: "M0", s: REL.STEP_SIGMA.M0, t: `${rule.vendor}-stated ${rule.ratio}× of ${REL.shortModel(anchor.modelDisplay)}` },
+        `${rule.line} Not measured for this model on this plan.`,
+        { at: cellName(anchor), anchorId: anchor.id }
+      );
+      const e = makeCarryEntry({
+        planName,
+        targetSlug: rule.model,
+        anchor,
+        origin: "successor-rule",
+        estimateType: "derived",
+        subsidy: anchor.subsidyMultiple * rule.ratio,
+        chain,
+        rule: { vendor: rule.vendor, fallbackUrl: anchor.planUrl },
+        sourceNote: `Successor rule: ${planName} ${anchor.modelDisplay} ${anchor.subsidyMultiple.toFixed(2)}× × ${rule.ratio} (${rule.source})`,
+        decisionNote: `S = S(${rule.from}, ${planName}) × ${rule.ratio}, ${rule.vendor}: ${rule.source}`,
+      });
+      if (!e) continue;
+      e.id = `successor-rule::${normPlanSlug(planName)}::${rule.model}`;
+      e.successor = { from: rule.from, ratio: rule.ratio, statedBy: rule.vendor, source: rule.source, anchorId: anchor.id };
+      const prev = rows[0];
+      if (prev) e.replaced = { id: prev.id.replace(/@.*/, ""), origin: prev.origin, subsidy: prev.subsidyMultiple, lines: prev._chain?.lines ?? [] };
+      for (const r of rows) r._drop = true;
+      entries.splice(0, entries.length, ...entries.filter((x) => !x._drop));
+      entries.push(e);
+      successorStats.push({ cell: `${planName}|${rule.model}`, action: prev ? "replaced" : "added", id: e.id, from: anchor.id, anchor: anchor.subsidyMultiple, ratio: rule.ratio, value: e.subsidyMultiple, previous: prev?.subsidyMultiple ?? null, previousOrigin: prev?.origin ?? null });
+    }
+  }
+  if (successorStats.length) log(`Successor rule: ${successorStats.map((x) => `${x.cell} ${x.action}${x.value != null ? ` ${x.value}×` : ""}${x.previous != null ? ` (was ${x.previousOrigin} ${x.previous}×)` : ""}`).join("; ")}`);
 
   // ---- Cross-plan consistency (T-quad) and price proportionality (T-pool) ----
   const CONSISTENCY_FAMILIES = [
@@ -5371,7 +5450,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   const breakdownByBase = new Map();
   const t3ByVariant = new Map();
   const t3ByBase = new Map();
-  const EFF_RANK = { none: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, default: 6 };
+  const EFF_RANK = { none: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, persistent: 6, default: 7 };
   for (const e of expandedEntries) {
     if (e.aaCostPerTaskBreakdown?.total > 0) {
       breakdownByVariant.set(e.modelId, e.aaCostPerTaskBreakdown);
@@ -5775,6 +5854,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     claudeMixCorrection,
     ownMeasurements: ownMeasurementStats,
     semianalysis: semiStats,
+    successorRule: successorStats,
     levels: REL.LEVELS,
     levelSigma: REL.LEVEL_SIGMA,
     levelSigmaHigh: REL.LEVEL_SIGMA_HIGH,

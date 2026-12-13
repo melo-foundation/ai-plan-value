@@ -380,7 +380,7 @@ function apiPlan(plan, id, P, dataset) {
   };
 }
 
-const baseName = (display) => String(display || "").replace(/\s*\((none|non-reasoning|minimal|low|medium|high|xhigh|max)\)$/i, "");
+const baseName = (display) => String(display || "").replace(/\s*\((none|non-reasoning|minimal|low|medium|high|xhigh|max|persistent)\)$/i, "");
 
 /**
  * The plan's model list: [{ id, name }] in the dialog's order, and the default id.

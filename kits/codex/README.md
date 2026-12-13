@@ -369,7 +369,7 @@ It prints one line: `zero-cached calls billed as uncached`, `billed as cached` o
 | `--arm` | `A`, `B`, `cache`, `input`, `output`, `reasoning` | none |
 | `--cache-mode` | `resume`, `fresh` | `resume` |
 | `--plan` | `plus`, `pro-10x`, `pro-20x`, `pro-500` | from `plan_type`; required on Pro |
-| `--model` | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-6-astra` | `gpt-6.2-sol` |
+| `--model` | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6-astra` | `gpt-6.2-sol` |
 | `--tag` | letters, digits, `.` `_` `-` | first free `<plan>-<arm>N`, e.g. `plus-A1` |
 | `--precision` | 95% half-width ÷ estimate of weekly $/pp to stop at | 0.1 |
 | `--max-pct` | weekly points since the start | 10 |
