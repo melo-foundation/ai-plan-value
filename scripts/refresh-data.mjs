@@ -1433,6 +1433,8 @@ function aaAgentTokens(mean) {
 function parseAaCodingAgentsHtml(html) {
   const rsc = extractNextRscText(html);
   const configs = [];
+  const skipped = []; // rows AA lists that give no usable config, named in the refresh log
+  configs.skipped = skipped;
   const seen = new Set();
   const re = /\{"id":"[0-9a-f]{32}","isDefault":/g;
   let m;
@@ -1469,7 +1471,11 @@ function parseAaCodingAgentsHtml(html) {
     }
     const index = Number(o.indexScore);
     const cost = Number(o.mean?.costUsd);
-    if (!baseSlug || o.isUnavailable || !Number.isFinite(index) || !(cost > 0)) continue;
+    if (!baseSlug || o.isUnavailable || !Number.isFinite(index) || !(cost > 0)) {
+      const why = !baseSlug ? "no model" : o.isUnavailable ? "unavailable" : !Number.isFinite(index) ? "no score" : "no cost";
+      skipped.push(`${label || baseSlug || "?"} in ${o.agentName || o.display?.agent || o.agentSlug} (${why})`);
+      continue;
+    }
     configs.push({
       agentSlug: o.agentSlug,
       agentName: o.agentName || o.display?.agent || o.agentSlug,
@@ -3433,6 +3439,8 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       sourceStatus.aaCodingAgents.configCount = configs.filter((c) => !c.routerOnly).length;
       sourceStatus.aaCodingAgents.routerCount = configs.length - sourceStatus.aaCodingAgents.configCount;
       log(`Parsed ${configs.length - configs.filter((c) => c.routerOnly).length} agent×model configs from Artificial Analysis Coding Agents (+${configs.filter((c) => c.routerOnly).length} keyless router)`);
+      if (configs.skipped?.length) log(`AA coding-agent rows with no usable run (${configs.skipped.length}): ${configs.skipped.slice(0, 40).join("; ")}`);
+      sourceStatus.aaCodingAgents.skipped = configs.skipped || [];
     } catch (err) {
       sourceStatus.aaCodingAgents.error = err.message;
       log("AA Coding Agents parse error:", err.message);
@@ -5879,9 +5887,10 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         (built.rows.length ? `: ${[...new Set(built.rows.map((r) => `${r.modelDisplay} ${r.run.index} @ $${r.run.costPerTaskUsd}`))].join(", ")}` : "")
     );
     if (sourceStatus.githubCopilot.unscoredModels.length) log(`Copilot models with no AA Intelligence Index: ${sourceStatus.githubCopilot.unscoredModels.join(", ")}`);
-    // AA runs of those models' families in any harness (e.g. MAI Code 2.1 in another agent): only a run in
-    // Copilot CLI stands for a Copilot plan (resolveCodingAgent pins the plan's harness), so these are listed, not used.
-    const families = [...new Set(sourceStatus.githubCopilot.unscoredModels.map((m) => m.replace(/-\d.*$/, "")))];
+    // AA runs of the MAI Code family (no Intelligence Index on AA) in any harness, e.g. a newer MAI Code in
+    // another agent: only a run in Copilot CLI stands for a Copilot plan (resolveCodingAgent pins the plan's
+    // harness), so these are listed, not used.
+    const families = [...new Set(sourceStatus.githubCopilot.unscoredModels.filter((m) => /^mai-/.test(m)).map((m) => m.replace(/-\d.*$/, "")))];
     const familyRuns = agentConfigs.filter((c) => families.some((f) => String(c.baseSlug).startsWith(`${f}-`)));
     sourceStatus.githubCopilot.unscoredFamilyRuns = familyRuns.map((c) => ({ model: c.baseSlug, effort: c.effort, agent: c.agentName, agentSlug: c.agentSlug, index: c.index, costPerTaskUsd: c.costPerTaskUsd }));
     if (familyRuns.length) log(`AA coding-agent runs of those model families: ${familyRuns.map((c) => `${c.baseSlug}${c.effort !== "default" ? ` (${c.effort})` : ""} in ${c.agentName} ${c.index} @ $${c.costPerTaskUsd}`).join("; ")}`);
