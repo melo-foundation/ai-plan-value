@@ -5879,6 +5879,12 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         (built.rows.length ? `: ${[...new Set(built.rows.map((r) => `${r.modelDisplay} ${r.run.index} @ $${r.run.costPerTaskUsd}`))].join(", ")}` : "")
     );
     if (sourceStatus.githubCopilot.unscoredModels.length) log(`Copilot models with no AA Intelligence Index: ${sourceStatus.githubCopilot.unscoredModels.join(", ")}`);
+    // AA runs of those models' families in any harness (e.g. MAI Code 2.1 in another agent): only a run in
+    // Copilot CLI stands for a Copilot plan (resolveCodingAgent pins the plan's harness), so these are listed, not used.
+    const families = [...new Set(sourceStatus.githubCopilot.unscoredModels.map((m) => m.replace(/-\d.*$/, "")))];
+    const familyRuns = agentConfigs.filter((c) => families.some((f) => String(c.baseSlug).startsWith(`${f}-`)));
+    sourceStatus.githubCopilot.unscoredFamilyRuns = familyRuns.map((c) => ({ model: c.baseSlug, effort: c.effort, agent: c.agentName, agentSlug: c.agentSlug, index: c.index, costPerTaskUsd: c.costPerTaskUsd }));
+    if (familyRuns.length) log(`AA coding-agent runs of those model families: ${familyRuns.map((c) => `${c.baseSlug}${c.effort !== "default" ? ` (${c.effort})` : ""} in ${c.agentName} ${c.index} @ $${c.costPerTaskUsd}`).join("; ")}`);
     for (const m of built.missing) log("Copilot agent-only:", m);
   }
 
