@@ -72,9 +72,19 @@ function tierOfKey(key) {
  * true / false / null (can't tell) for one plan's cell. Booleans are taken as they are; text cells
  * read as included unless they say "not included", "not available", "—", "-", "no" or are empty.
  */
+const STATUS_ON = /^(included|available|enabled|check|checkmark|checked|yes|true|on|supported|full)$/;
+const STATUS_OFF = /^(not-included|notincluded|unavailable|not-available|disabled|excluded|x|cross|dash|none|no|false|off|unsupported)$/;
+
 function cellIncluded(value) {
   if (typeof value === "boolean") return value;
   if (value == null) return false;
+  // Enum-style status cells ("included", "not-included", {status: "check"}): read the status word itself.
+  const words = typeof value === "string" ? [value] : value && typeof value === "object" ? ["status", "state", "icon", "variant", "value", "type"].map((k) => value[k]).filter((v) => typeof v === "string") : [];
+  for (const w of words) {
+    const k = slug(w);
+    if (STATUS_OFF.test(k)) return false;
+    if (STATUS_ON.test(k)) return true;
+  }
   const t = textsOf(value).join(" ").replace(/\s+/g, " ").trim().toLowerCase();
   if (!t || /^(—|–|-|no|none|n\/a|false|×|✕)$/.test(t)) return false;
   if (/\bnot (included|available|selectable)\b|\bunavailable\b/.test(t)) return false;
@@ -136,7 +146,9 @@ export function parseCopilotFusion(html, { now = new Date() } = {}) {
       else if (v) on.push(t);
     }
     if (unknown.length) {
-      errors.push(`${label}: can't read the cell for ${unknown.join(", ")} (keys: ${Object.keys(row.obj).slice(0, 12).join(", ")})`);
+      // Each unread cell's own value, cut short, so the log shows what to teach the reader (no page text).
+      const shown = unknown.map((t) => `${t}=${JSON.stringify(row.tiers[t]).slice(0, 60)}`).join("; ");
+      errors.push(`${label}: can't read the cell for ${unknown.join(", ")} (keys: ${Object.keys(row.obj).slice(0, 12).join(", ")}; cells: ${shown})`);
       continue;
     }
     if (!on.length) {

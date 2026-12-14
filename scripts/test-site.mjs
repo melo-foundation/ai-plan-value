@@ -5167,6 +5167,10 @@ test("Copilot Fusion: plans per level from the plans page, fail-loud on unreadab
   assert.match(odd.errors.join("\n"), /Fusion High: can't read the cell for Pro/);
   assert.match(odd.errors.join("\n"), /Fusion Standard: no plan columns/);
   assert.throws(() => CF.parseCopilotFusion("<html>plans</html>", { now }), /No "Copilot Fusion" section/);
+  // Enum status cells (statusForPro: "included" / {icon: "check"}), as on the live page's Fusion rows.
+  const st = CF.parseCopilotFusion(html([row("Fusion High", { statusForFree: "not-included", statusForPro: { icon: "x" }, statusForProPlus: "included", statusForMax: { icon: "check" }, statusForBusiness: "included" })]), { now });
+  assert.deepEqual(st.levels.high, ["ProPlus", "Max"]);
+  assert.match(odd.errors.join("\n"), /cells: Pro="Ask sales"/, "unread cells are shown in the warning");
   // Promo year: explicit, else this year, else next year once the date is long past.
   assert.deepEqual(CF.parseFusionPromo("20% off Copilot Fusion until Jan 15, 2027", now), { pct: 20, until: "2027-01-15" });
   assert.equal(CF.parseFusionPromo("10% off Copilot Fusion usage until Feb 2", now).until, "2027-02-02");
