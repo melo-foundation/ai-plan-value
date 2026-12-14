@@ -1473,7 +1473,8 @@ function parseAaCodingAgentsHtml(html) {
     const cost = Number(o.mean?.costUsd);
     if (!baseSlug || o.isUnavailable || !Number.isFinite(index) || !(cost > 0)) {
       const why = !baseSlug ? "no model" : o.isUnavailable ? "unavailable" : !Number.isFinite(index) ? "no score" : "no cost";
-      skipped.push(`${label || baseSlug || "?"} in ${o.agentName || o.display?.agent || o.agentSlug} (${why})`);
+      const scored = Number.isFinite(index) && cost > 0 ? `, ${round1(index * 100)} @ $${cost.toFixed(2)}` : "";
+      skipped.push(`${label || baseSlug || "?"} in ${o.agentName || o.display?.agent || o.agentSlug} (${why}${scored})`);
       continue;
     }
     configs.push({
