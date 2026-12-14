@@ -26,8 +26,10 @@ Refreshed every 6 hours by GitHub Actions (`.github/workflows/deploy.yml`) and d
 | [SemiAnalysis](https://x.com/SemiAnalysis_/status/2128294227326926985) ([method](https://newsletter.semianalysis.com/p/anthropic-subscriptions-offer-5x)), copied to `data/upstream/` | Subsidies on Claude, Google AI, ChatGPT and Kimi plans, pooled with Fei2411 and Priors |
 | [Our own measurements](data/quota-measurements/), from the [kits](kits/README.md) | Subscription subsidies measured with the kits |
 | [OpenRouter](https://openrouter.ai/api/v1/models) | Context window, open-weights status |
-| [GitHub Copilot](https://github.com/features/copilot/plans), [Ollama](https://ollama.com/pricing), [Kilo Pass](https://kilo.ai/pricing) | Credit-based plans |
+| [GitHub Copilot](https://github.com/features/copilot/plans), [Ollama](https://ollama.com/pricing), [Kilo Pass](https://kilo.ai/pricing) | Credit-based plans; Copilot Fusion levels and the plans that offer them |
 | [ARC Prize](https://arcprize.org/leaderboard) | ARC-AGI-2 scores |
+
+Copilot Fusion and Copilot models that Artificial Analysis has not scored on its Intelligence Index (MAI Code) appear only with the Coding Agent score and cost per task, from AA's runs in GitHub Copilot CLI ([scripts/copilot-fusion.mjs](scripts/copilot-fusion.mjs)).
 
 Grading of every number: [docs/RELIABILITY.md](docs/RELIABILITY.md). Estimated reasoning levels: [docs/EFFORT-ESTIMATES.md](docs/EFFORT-ESTIMATES.md). Claude quota weights: [docs/QUOTA-WEIGHTS.md](docs/QUOTA-WEIGHTS.md).
 
