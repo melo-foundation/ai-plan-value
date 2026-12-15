@@ -405,7 +405,9 @@ function detectPlanFlags(planName, planLocal = "") {
 //   Kilo Pass: kilo.ai/pricing/kilo-pass (credit balance, no time windows)
 //   GLM Coding: docs.bigmodel.cn/cn/coding-plan/overview (5h + weekly; weekly = 5x 5h)
 //   MiniMax: platform.minimax.io/docs/m-plan/usage-rules, platform.minimax.cn/docs/m-plan/faq
-//     (M Plan 5h + weekly, fixed blocks from first use). Token Plan is legacy (m-plan/token-plan-notice):
+//     (M Plan 5h + weekly, fixed blocks from first use; per the CN FAQ as captured 2026-12-15, M4, DeepSeek V4.1 Flash, image and
+//     video draw on the weekly window only, and the new Scale tier is weekly-only for every model: "scale 额度：所有模型仅受周窗口控制").
+//     Token Plan is legacy (m-plan/token-plan-notice):
 //     also 5h + weekly; pre-2026-03-22 buyers have no weekly cap, 03-22..06-05 buyers get 150% weekly
 //   Kimi: kimi.com/en/help/membership/membership-update-rules (new: monthly + 5h; legacy: weekly + 5h + monthly)
 //   Alibaba / Tencent / MiMo / StepFun token plans: monthly credit pool only
@@ -417,6 +419,7 @@ function quotaWindowsForPlan(p) {
   if (/^opencode\b/i.test(p)) return ["5h", "weekly", "monthly"];
   if (/^opendesign go\b/i.test(p)) return ["5h", "weekly", "monthly"];
   if (/^glm coding\b/i.test(p)) return ["weekly", "5h"];
+  if (/^minimax m plan scale\b/i.test(p)) return ["weekly"];
   if (/^minimax\b/i.test(p)) return ["5h", "weekly"];
   if (/^kimi\s+(?:moderato|allegretto|allegro|andante)\b/i.test(p)) return ["weekly", "5h", "monthly"];
   if (/^kimi\b/i.test(p)) return ["monthly", "5h"];
