@@ -36,6 +36,7 @@ import { applyIncludedCredits } from "./included-credits.mjs";
 import { writeNeeded, NEEDED_PATH } from "./measurement-needs.mjs";
 import { buildContribute } from "./contribute.mjs";
 import * as AAS from "./aa-snapshot.mjs";
+import * as CF from "./copilot-fusion.mjs";
 
 // Claude quota token weighting (docs/QUOTA-WEIGHTS.md): a Claude first-party subsidy is rescaled from
 // the sample's token mix to each cost metric's mix only when every quota-weight cell the row uses
@@ -1432,6 +1433,8 @@ function aaAgentTokens(mean) {
 function parseAaCodingAgentsHtml(html) {
   const rsc = extractNextRscText(html);
   const configs = [];
+  const skipped = []; // rows AA lists that give no usable config, named in the refresh log
+  configs.skipped = skipped;
   const seen = new Set();
   const re = /\{"id":"[0-9a-f]{32}","isDefault":/g;
   let m;
@@ -1456,13 +1459,35 @@ function parseAaCodingAgentsHtml(html) {
       baseSlug = normSlug(dm[1]);
       effort = dm[2] ? normSlug(dm[2]) : "max";
     }
+    // Routers with no release key (Copilot Fusion, Devin Fusion): kept under their display label, marked
+    // isRouter, so scripts/copilot-fusion.mjs can find Copilot Fusion. No model row ever matches them.
+    const label = o.display?.model || o.model?.name || null;
+    let routerOnly = false;
+    if (!baseSlug && o.isRouter && label) {
+      routerOnly = true;
+      const dm = String(label).match(/^(.*?)\s*(?:\(([^)]+)\))?$/);
+      baseSlug = normSlug(dm[1]);
+      effort = dm[2] ? normSlug(dm[2]) : effort;
+    }
     const index = Number(o.indexScore);
     const cost = Number(o.mean?.costUsd);
-    if (!baseSlug || o.isUnavailable || !Number.isFinite(index) || !(cost > 0)) continue;
+    // AA marks some runs unavailable (MAI Code in Copilot on 2026-12-14). A scored one is kept, flagged, for
+    // scripts/copilot-fusion.mjs only: the model index below leaves it out, as before.
+    const keepUnavailable = o.isUnavailable && baseSlug && Number.isFinite(index) && cost > 0;
+    if (!baseSlug || (o.isUnavailable && !keepUnavailable) || !Number.isFinite(index) || !(cost > 0)) {
+      const why = !baseSlug ? "no model" : o.isUnavailable ? "unavailable" : !Number.isFinite(index) ? "no score" : "no cost";
+      const scored = Number.isFinite(index) && cost > 0 ? `, ${round1(index * 100)} @ $${cost.toFixed(2)}` : "";
+      skipped.push(`${label || baseSlug || "?"} in ${o.agentName || o.display?.agent || o.agentSlug} (${why}${scored})`);
+      continue;
+    }
     configs.push({
       agentSlug: o.agentSlug,
       agentName: o.agentName || o.display?.agent || o.agentSlug,
       baseSlug: normSlug(MODEL_ALIASES[baseSlug] || baseSlug),
+      label,
+      isRouter: Boolean(o.isRouter),
+      ...(routerOnly ? { routerOnly: true } : {}),
+      ...(keepUnavailable ? { unavailable: true } : {}),
       effort,
       isDefault: Boolean(o.isDefault),
       index: round1(index * 100),
@@ -3402,19 +3427,26 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 
   // 1d. Parse AA Coding Agent Index configs, keyed by base model + effort
   let agentIndex = null;
+  let agentConfigs = [];
   if (aaAgentsHtml) {
     try {
       const configs = parseAaCodingAgentsHtml(aaAgentsHtml);
+      agentConfigs = configs;
       agentIndex = new Map();
       for (const c of configs) {
+        if (c.routerOnly || c.unavailable) continue; // keyless routers and runs AA marks unavailable only feed scripts/copilot-fusion.mjs
         const k = `${c.baseSlug}|${c.effort}`;
         if (!agentIndex.has(k)) agentIndex.set(k, []);
         agentIndex.get(k).push(c);
       }
       sourceStatus.aaCodingAgents.ok = true;
       sourceStatus.aaCodingAgents.fetchedAt = nowIso;
-      sourceStatus.aaCodingAgents.configCount = configs.length;
-      log(`Parsed ${configs.length} agent×model configs from Artificial Analysis Coding Agents`);
+      sourceStatus.aaCodingAgents.configCount = configs.filter((c) => !c.routerOnly && !c.unavailable).length;
+      sourceStatus.aaCodingAgents.routerCount = configs.filter((c) => c.routerOnly).length;
+      sourceStatus.aaCodingAgents.unavailableCount = configs.filter((c) => c.unavailable).length;
+      log(`Parsed ${sourceStatus.aaCodingAgents.configCount} agent×model configs from Artificial Analysis Coding Agents (+${configs.filter((c) => c.routerOnly).length} keyless router, +${configs.filter((c) => c.unavailable).length} marked unavailable: ${configs.filter((c) => c.unavailable).map((c) => `${c.label || c.baseSlug} in ${c.agentName} ${c.index} @ $${c.costPerTaskUsd}`).join("; ") || "none"})`);
+      if (configs.skipped?.length) log(`AA coding-agent rows with no usable run (${configs.skipped.length}): ${configs.skipped.slice(0, 40).join("; ")}`);
+      sourceStatus.aaCodingAgents.skipped = configs.skipped || [];
     } catch (err) {
       sourceStatus.aaCodingAgents.error = err.message;
       log("AA Coding Agents parse error:", err.message);
@@ -3634,6 +3666,27 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     } catch (err) {
       sourceStatus.githubCopilot.error = err.message;
       log("GitHub Copilot parse error:", err.message);
+    }
+  }
+  // 4a. Copilot Fusion levels per plan and any Fusion promotion (scripts/copilot-fusion.mjs).
+  // A failure here leaves Fusion out and says why; the tier rows above are unaffected.
+  let copilotFusion = null;
+  if (copilotHtml) {
+    try {
+      copilotFusion = CF.parseCopilotFusion(copilotHtml, { now: new Date(nowIso) });
+      sourceStatus.githubCopilot.fusion = {
+        levels: copilotFusion.levels,
+        promo: copilotFusion.promo,
+        errors: copilotFusion.errors,
+      };
+      log(
+        `Copilot Fusion: ${Object.entries(copilotFusion.levels).map(([l, t]) => `${l} on ${t.join("/")}`).join("; ") || "no level read"}` +
+          (copilotFusion.promo ? `; promo ${copilotFusion.promo.pct}% off until ${copilotFusion.promo.until}` : "; no promo line")
+      );
+      for (const e of copilotFusion.errors) log("Copilot Fusion parse warning:", e);
+    } catch (err) {
+      sourceStatus.githubCopilot.fusion = { levels: {}, promo: null, errors: [err.message] };
+      log("Copilot Fusion parse warning:", err.message);
     }
   }
 
@@ -4268,14 +4321,17 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 
   // Layer live-verified first-party GitHub Copilot AI Credits tiers (respecting per-plan Available Models matrix)
   let copilotEntryCount = 0;
+  const copilotUnscored = new Map(); // tier plan → listed model slugs with no Intelligence Index (scripts/copilot-fusion.mjs)
   for (const tier of copilotTiers) {
     const seenSlugs = new Set();
+    copilotUnscored.set(tier.plan, new Set());
     for (const modelSlug of tier.availableModels) {
       const aaModel = resolveAaModel(modelSlug, aaByNorm);
       const priorsVar = !aaModel ? bestPriorsVariantFor(modelSlug) : null;
       const fallbackModel = !aaModel && !priorsVar ? modelInfoBySlug.get(canonicalBaseSlug(modelSlug, aaByNorm)) : null;
       const intel = aaModel?.intelligenceIndex ?? priorsVar?.intelligenceIndex ?? fallbackModel?.intelligenceIndex ?? null;
       const cpt = aaModel?.costPerTaskUsd ?? priorsVar?.costPerTaskUsd ?? fallbackModel?.aaCostPerTaskUsd ?? null;
+      if (intel === null) copilotUnscored.get(tier.plan).add(modelSlug);
       if (intel === null || cpt === null || cpt <= 0) continue;
 
       const aaSlug = aaModel?.slug || priorsVar?.baseSlug || fallbackModel.modelId;
@@ -5782,6 +5838,71 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
   }
 
+  // ---- Copilot agent-only rows (scripts/copilot-fusion.mjs) ----
+  // Copilot Fusion levels and listed models AA hasn't scored on the Intelligence Index, from AA's Coding
+  // Agent runs. Added right after the reliability pass (which needs an Intelligence Index): rel copies the
+  // plan's subsidy chain from a scored row of the same plan, and the level counts include them.
+  let copilotAgentOnly = { rows: [], fusionRows: 0, modelRows: 0, missing: [] };
+  {
+    const built = CF.buildCopilotAgentOnlyRows({
+      tiers: copilotTiers,
+      fusion: copilotFusion,
+      configs: agentConfigs,
+      unscored: copilotUnscored,
+      canonical: (s) => canonicalBaseSlug(s, aaByNorm),
+      today: nowIso.slice(0, 10),
+    });
+    const creatorOf = (base) => (aaApiModels || []).find((m) => normSlug(m.baseSlug) === base)?.creatorName || null;
+    let added = 0;
+    for (const r of built.rows) {
+      const donor = expandedEntries.find((e) => e.plan === r.plan && e.rel && !e.unmetered && !e.agentOnly);
+      if (!donor) {
+        built.missing.push(`${r.modelDisplay} on ${r.plan}: no scored row on the plan to copy the subsidy chain from`);
+        continue;
+      }
+      const name = r.kind === "model" ? (aaApiModels || []).find((m) => normSlug(m.baseSlug) === r.baseModelId)?.baseName : null;
+      const entry = CF.agentOnlyEntry(r, donor, {
+        nowIso,
+        planUrl: SOURCES.githubCopilotPlans,
+        aaUrl: SOURCES.aaCodingAgents,
+        planSlug: normPlanSlug,
+        color: (c) => vendorColor(c, null),
+        creator: creatorOf(r.baseModelId),
+        name,
+        effortLabels: EFFORT_LABELS,
+        REL,
+      });
+      if (expandedEntries.some((e) => e.id === entry.id)) continue;
+      expandedEntries.push(entry);
+      added++;
+      const er = entry.rel;
+      levelCounts[er.level]++;
+      shareRows.push({ kind: er.kind, sigma: er.sigma, level: er.level });
+      for (const m of modes) {
+        if (!(er.c[m] > 0)) continue;
+        const lv = REL.worseLevel(REL.levelFromSigma(REL.qsum(er.s, er.w[m], er.c[m]), er.kind), REL.levelFromScore(er.score.ii), er.cap, er.gate);
+        (levelCountsByMode[m] ||= { high: 0, medium: 0, low: 0, speculative: 0 })[lv]++;
+      }
+    }
+    copilotAgentOnly = { ...built, added };
+    sourceStatus.githubCopilot.agentOnlyRows = added;
+    sourceStatus.githubCopilot.unscoredModels = [...new Set([...copilotUnscored.values()].flatMap((x) => [...x]))].sort();
+    sourceStatus.githubCopilot.agentOnlyMissing = built.missing;
+    log(
+      `Copilot agent-only rows: ${added} (${built.fusionRows} Fusion, ${built.modelRows} model)` +
+        (built.rows.length ? `: ${[...new Set(built.rows.map((r) => `${r.modelDisplay} ${r.run.index} @ $${r.run.costPerTaskUsd}`))].join(", ")}` : "")
+    );
+    if (sourceStatus.githubCopilot.unscoredModels.length) log(`Copilot models with no AA Intelligence Index: ${sourceStatus.githubCopilot.unscoredModels.join(", ")}`);
+    // AA runs of the MAI Code family (no Intelligence Index on AA) in any harness, e.g. a newer MAI Code in
+    // another agent: only a run in Copilot CLI stands for a Copilot plan (resolveCodingAgent pins the plan's
+    // harness), so these are listed, not used.
+    const families = [...new Set(sourceStatus.githubCopilot.unscoredModels.filter((m) => /^mai-/.test(m)).map((m) => m.replace(/-\d.*$/, "")))];
+    const familyRuns = agentConfigs.filter((c) => families.some((f) => String(c.baseSlug).startsWith(`${f}-`)));
+    sourceStatus.githubCopilot.unscoredFamilyRuns = familyRuns.map((c) => ({ model: c.baseSlug, effort: c.effort, agent: c.agentName, agentSlug: c.agentSlug, index: c.index, costPerTaskUsd: c.costPerTaskUsd }));
+    if (familyRuns.length) log(`AA coding-agent runs of those model families: ${familyRuns.map((c) => `${c.baseSlug}${c.effort !== "default" ? ` (${c.effort})` : ""} in ${c.agentName} ${c.index} @ $${c.costPerTaskUsd}`).join("; ")}`);
+    for (const m of built.missing) log("Copilot agent-only:", m);
+  }
+
   if (chatgptMiss) {
     ownMeasurementStats.cacheMiss = {
       file: chatgptMiss.file,
@@ -5930,10 +6051,12 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 
   for (const e of expandedEntries) for (const k of Object.keys(e)) if (k.startsWith("_")) delete e[k];
 
+  // Agent-only rows (no AA task cost) sort last.
+  const sortCost = (e) => (e.unmetered ? 0 : e.aaCostPerTaskUsd > 0 ? e.aaCostPerTaskUsd / (e.subsidyByMode?.task || e.subsidyMultiple || 1) : Infinity);
   expandedEntries.sort((a, b) => {
-    const effA = a.unmetered ? 0 : a.aaCostPerTaskUsd / (a.subsidyByMode?.task || a.subsidyMultiple || 1);
-    const effB = b.unmetered ? 0 : b.aaCostPerTaskUsd / (b.subsidyByMode?.task || b.subsidyMultiple || 1);
-    return effA - effB;
+    const effA = sortCost(a);
+    const effB = sortCost(b);
+    return effA === effB ? 0 : effA - effB;
   });
 
   // Provenance of each measured model × level's AA values (estimated levels excluded)
@@ -5969,6 +6092,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       priorsAssumed: assumedCount,
       priorsExtraMeasured: priorsExtraCount,
       githubCopilotEntries: copilotEntryCount,
+      githubCopilotAgentOnlyEntries: copilotAgentOnly.added || 0,
       ollamaTeamEntries: ollamaTeamEntryCount,
       kiloPassEntries: kiloPassEntryCount,
       uniqueModels: new Set(expandedEntries.map((e) => e.baseModelId)).size,

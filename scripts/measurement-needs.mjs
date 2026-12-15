@@ -239,7 +239,7 @@ function shortFrom(from, plan) {
  * The plan rule behind a cell carried from another plan (a P1 / P2 step): "the Plus × 2 rule".
  * Null when the chain has no plan step.
  */
-function planRuleText(chain, entityName, plan) {
+export function planRuleText(chain, entityName, plan) {
   const st = chain?.steps || [];
   if (!st.some((s) => PLAN_STEPS.has(s.k))) return null;
   // Our own plan ratio: step text "<plan> × <ratio>".

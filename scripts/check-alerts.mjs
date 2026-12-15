@@ -229,8 +229,8 @@ async function main() {
         typeof e.openEndpoint !== "boolean" ||
         !e.harness ||
         !validWindows.has(e.quotaWindow) ||
-        !Number.isFinite(e.aaCostPerTaskUsd) ||
-        e.aaCostPerTaskUsd <= 0
+        // Agent-only rows (scripts/copilot-fusion.mjs) carry AA's agent cost instead of the task cost.
+        (e.agentOnly ? !(e.codingAgent?.costPerTaskUsd > 0) : !Number.isFinite(e.aaCostPerTaskUsd) || e.aaCostPerTaskUsd <= 0)
     );
     if (badMeta.length > 0) {
       failedSources.push({

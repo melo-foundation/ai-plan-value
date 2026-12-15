@@ -22,6 +22,7 @@ import * as PP from "./check-pricing-pages.mjs";
 import { INCLUDED_CREDITS, applyIncludedCredits } from "./included-credits.mjs";
 import * as QW from "./fit-quota-weights.mjs";
 import * as SEMIM from "./semianalysis.mjs";
+import * as CF from "./copilot-fusion.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -668,8 +669,15 @@ test("Dataset has expected scale and zero duplicate entry IDs", () => {
 test("All entries have valid AA cost/task, intelligence, token pricing, and sane subsidies", () => {
   let missingTokenPrice = 0;
   for (const e of entries) {
-    assert.ok(Number.isFinite(e.aaCostPerTaskUsd) && e.aaCostPerTaskUsd > 0, `Invalid aaCostPerTaskUsd on ${e.id}`);
-    assert.ok(Number.isFinite(e.intelligenceIndex), `Invalid intelligenceIndex on ${e.id}`);
+    if (e.agentOnly) {
+      // Copilot rows AA has only on its Coding Agent Index (Copilot Fusion, unscored listed models): the
+      // agent run's cost and score stand in; no Intelligence Index or AA task cost (see the Copilot tests).
+      assert.ok(e.aaCostPerTaskUsd == null && e.intelligenceIndex == null, `${e.id}: agent-only row with an AA task value`);
+      assert.ok(e.codingAgent?.costPerTaskUsd > 0 && Number.isFinite(e.codingAgent?.index), `Invalid codingAgent run on ${e.id}`);
+    } else {
+      assert.ok(Number.isFinite(e.aaCostPerTaskUsd) && e.aaCostPerTaskUsd > 0, `Invalid aaCostPerTaskUsd on ${e.id}`);
+      assert.ok(Number.isFinite(e.intelligenceIndex), `Invalid intelligenceIndex on ${e.id}`);
+    }
     if (e.billing === "subscription" && !e.unmetered) {
       assert.ok(
         Number.isFinite(e.subsidyMultiple) && e.subsidyMultiple >= 0.85,
@@ -700,7 +708,7 @@ test("All entries have valid AA cost/task, intelligence, token pricing, and sane
     }
     const p = e.aaPricing || {};
     const mtok = p.blended3to1Per1M ?? p.blended7to2to1Per1M ?? e.listBlendedUsdPerMtok;
-    if (mtok == null || !Number.isFinite(mtok) || mtok <= 0) missingTokenPrice++;
+    if (!e.agentOnly && (mtok == null || !Number.isFinite(mtok) || mtok <= 0)) missingTokenPrice++; // a router (Fusion) or unpriced model has no one token price
   }
   assert.equal(missingTokenPrice, 0, `${missingTokenPrice} entries missing blended token pricing`);
 });
@@ -4258,13 +4266,20 @@ test("Most needed: a plan never measured, with a value from a rule, ranks above 
   const firstOther = listed.findIndex((p) => !p.neverMeasured);
   assert.ok(lastNever < firstOther, "a measured plan ranks above a never-measured one");
   for (const p of never) assert.match(p.reasons[0], /^never measured: values from /, `${p.plan}: ${p.reasons[0]}`);
-  // ChatGPT Pro 10x / 20x / 500: SemiAnalysis measured GPT-6.2 Sol and Astra on each plan, so none is never-measured;
-  // GPT-6.1 Sol still comes from the Plus × 2 rule and is named as borrowed.
+  // ChatGPT Pro 10x / 20x / 500: SemiAnalysis measured GPT-6.2 Sol and Astra on each plan, so none is never-measured.
+  // The borrowed reason names the model to measure first and its source. Which model that is moves with each
+  // release (GPT-6.1 Sol until GPT-6.3 Astra arrived on 2026-12-14), so it is read from rankPlans, not named here.
   for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 20x", "ChatGPT Pro 500"]) {
     const p = listed.find((x) => x.plan === plan);
     assert.ok(p && !p.neverMeasured, `${plan} is never-measured`);
+    const bor = p.reasons.find((r) => /^\d+ of \d+ models borrowed; |^borrowed from /.test(r));
+    assert.ok(bor, `${plan}: no borrowed reason: ${p.reasons.join(" | ")}`);
+    if (p.first && !bor.startsWith("borrowed from")) assert.ok(bor.includes(`; ${p.first} from `), `${plan}: borrowed reason doesn't name ${p.first}: ${bor}`);
+    // Rows still carried by the Plus × 2 rule word it as the plan name's ratio (Pro 10x / 20x) or a rule (Pro 500).
     const rule = plan === "ChatGPT Pro 500" ? "the Plus × 2 rule" : "the Plus × 2 ratio in the plan name";
-    assert.ok(p.reasons.some((r) => r.includes(`GPT-6.1 Sol from ${rule}`)), `${plan}: ${p.reasons.join(" | ")}`);
+    const ruled = entries.filter((e) => e.plan === plan && e.rel && chains[e.rel.chain]?.steps?.some((x) => /^ChatGPT Plus × 2\b/.test(x.t)));
+    assert.ok(ruled.length > 0, `${plan}: no row from the Plus × 2 rule`);
+    for (const e of ruled) assert.equal(MN.planRuleText(chains[e.rel.chain], new Map(), plan), rule, `${e.id}: rule wording`);
   }
   const table = neededRows(MN.renderNeeded(dataset)).map((r) => r.why).join("\n");
   assert.ok(!/every source gives|\.\s|measurement:/.test(table), "a sources sentence is quoted in What's wrong");
@@ -5132,6 +5147,145 @@ test("Contribute: full-screen on phones, wrapping commands, combobox and themes 
     assert.match(app.location.search, new RegExp(`${q.slice(1)}(&|$)`), `${q} dropped`);
     assert.match(app.location.search, /contribute=chatgpt-plus/, `${q}: contribute dropped`);
   }
+});
+
+// Copilot Fusion and agent-only rows (scripts/copilot-fusion.mjs). The plans page and AA's coding-agent
+// page are read live on each refresh; these fixtures pin the parser's rules for the shapes it accepts.
+test("Copilot Fusion: plans per level from the plans page, fail-loud on unreadable cells", () => {
+  const row = (label, cells) => JSON.stringify({ title: label, ...cells });
+  const html = (rows, extra = "") =>
+    `<script>{"heading":"Copilot Fusion","rows":[${rows.join(",")}]}</script><p>${extra}</p>`;
+  const page = html(
+    [
+      row("Fusion Standard", { customTextForFree: "Included", customTextForPro: "Included", customTextForProPlus: "Included", customTextForMax: "Included" }),
+      row("Fusion High", { valueForFree: false, valueForPro: false, valueForProPlus: true, valueForMax: true }),
+      row("Fusion Max", { customTextForFree: "—", customTextForPro: "Not included", customTextForProPlus: { type: "doc", content: [{ text: "Included" }] }, customTextForMax: "✓" }),
+    ],
+    "<b>30% off Copilot Fusion usage until Dec 31</b>"
+  );
+  const now = new Date("2026-12-14T00:00:00Z");
+  const f = CF.parseCopilotFusion(page, { now });
+  assert.deepEqual(f.errors, []);
+  assert.deepEqual(f.levels, { standard: ["Free", "Pro", "ProPlus", "Max"], high: ["ProPlus", "Max"], max: ["ProPlus", "Max"] });
+  assert.deepEqual(f.promo, { pct: 30, until: "2026-12-31" });
+  // A cell it can't read leaves that level out with an error naming the keys; it never guesses.
+  const odd = CF.parseCopilotFusion(html([row("Fusion High", { customTextForFree: "No", customTextForPro: "Ask sales", customTextForProPlus: "Included", customTextForMax: "Included" })]), { now });
+  assert.equal(odd.levels.high, undefined);
+  assert.match(odd.errors.join("\n"), /Fusion High: can't read the cell for Pro/);
+  assert.match(odd.errors.join("\n"), /Fusion Standard: no plan columns/);
+  assert.throws(() => CF.parseCopilotFusion("<html>plans</html>", { now }), /No "Copilot Fusion" section/);
+  // Enum status cells (statusForPro: "included" / {icon: "check"}), as on the live page's Fusion rows.
+  const st = CF.parseCopilotFusion(html([row("Fusion High", { statusForFree: "not-included", statusForPro: { icon: "x" }, statusForProPlus: "included", statusForMax: { icon: "check" }, statusForBusiness: "included" })]), { now });
+  assert.deepEqual(st.levels.high, ["ProPlus", "Max"]);
+  assert.match(odd.errors.join("\n"), /cells: Pro="Ask sales"/, "unread cells are shown in the warning");
+  // Promo year: explicit, else this year, else next year once the date is long past.
+  assert.deepEqual(CF.parseFusionPromo("20% off Copilot Fusion until Jan 15, 2027", now), { pct: 20, until: "2027-01-15" });
+  assert.equal(CF.parseFusionPromo("10% off Copilot Fusion usage until Feb 2", now).until, "2027-02-02");
+  assert.equal(CF.parseFusionPromo("Copilot Fusion is included", now), null);
+  assert.ok(CF.promoActive({ pct: 30, until: "2026-12-31" }, "2026-12-31") && !CF.promoActive({ pct: 30, until: "2026-12-31" }, "2027-01-01"));
+});
+
+test("Copilot Fusion: AA runs map to levels; agent-only rows per plan with the promotion applied", () => {
+  const configs = [
+    { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "copilot-fusion", label: "Copilot Fusion (Max)", effort: "max", isRouter: true, index: 60, costPerTaskUsd: 4.13 },
+    { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "copilot-fusion", label: "Copilot Fusion (Standard)", isRouter: true, index: 50, costPerTaskUsd: 1.1 },
+    { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "mai-code-2", label: "MAI Code 2", effort: "default", index: 39, costPerTaskUsd: 0.6 },
+    { agentSlug: "devin-cli", agentName: "Devin", baseSlug: "devin-fusion", label: "Devin Fusion (Max)", isRouter: true, index: 58, costPerTaskUsd: 8.75 },
+  ];
+  const runs = CF.fusionRuns(configs);
+  assert.deepEqual([...runs.keys()].sort(), ["max", "standard"], "Devin's router is not Copilot Fusion");
+  const tiers = [
+    { plan: "GitHub Copilot Pro", feeUsd: 10, creditsUsd: 15, multiple: 1.5 },
+    { plan: "GitHub Copilot Pro+", feeUsd: 39, creditsUsd: 70, multiple: 70 / 39 },
+  ];
+  const fusion = { levels: { standard: ["Free", "Pro", "ProPlus", "Max"], high: ["ProPlus", "Max"], max: ["ProPlus", "Max"] }, promo: { pct: 30, until: "2026-12-31" }, errors: [] };
+  const unscored = new Map(tiers.map((t) => [t.plan, new Set(["mai-code-2", "mai-code-2-flash"])]));
+  const b = CF.buildCopilotAgentOnlyRows({ tiers, fusion, configs, unscored, today: "2026-12-14" });
+  const key = (r) => `${r.plan}|${r.baseModelId}@${r.effort}`;
+  assert.deepEqual(b.rows.map(key).sort(), [
+    "GitHub Copilot Pro+|copilot-fusion@default",
+    "GitHub Copilot Pro+|copilot-fusion@max",
+    "GitHub Copilot Pro+|mai-code-2@default",
+    "GitHub Copilot Pro|copilot-fusion@default",
+    "GitHub Copilot Pro|mai-code-2@default",
+  ]);
+  assert.equal(b.fusionRows, 3);
+  assert.equal(b.modelRows, 2);
+  assert.ok(b.missing.some((m) => /Fusion High: no AA coding-agent run/.test(m)));
+  assert.ok(b.missing.some((m) => /mai-code-2-flash/.test(m)));
+  const fx = b.rows.find((r) => r.plan === "GitHub Copilot Pro" && r.kind === "fusion");
+  assert.ok(Math.abs(fx.subsidyMultiple - 1.5 / 0.7) < 1e-9, "promo divides the Fusion multiple");
+  // A run AA lists as unavailable still counts for a model the plan offers; Copilot CLI's run wins over the
+  // editor agent's at the same effort, and a model the plans page doesn't list gets no row.
+  const mai = CF.buildCopilotAgentOnlyRows({
+    tiers: [tiers[0]],
+    fusion: null,
+    configs: [
+      { agentSlug: "github-copilot", agentName: "GitHub Copilot", baseSlug: "mai-code-2", effort: "default", unavailable: true, index: 39, costPerTaskUsd: 0.5 },
+      { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "mai-code-2-1", label: "MAI Code 2.1 (Max)", effort: "max", unavailable: true, index: 53.5, costPerTaskUsd: 0.52 },
+    ],
+    unscored: new Map([[tiers[0].plan, new Set(["mai-code-2"])]]),
+    today: "2026-12-14",
+  });
+  assert.deepEqual(mai.rows.map((r) => `${r.baseModelId}@${r.effort} ${r.run.agentSlug}`), ["mai-code-2@default github-copilot"]);
+  const pick = CF.buildCopilotAgentOnlyRows({
+    tiers: [tiers[0]], fusion: null, unscored: new Map([[tiers[0].plan, new Set(["mai-code-2"])]]), today: "2026-12-14",
+    configs: [
+      { agentSlug: "github-copilot", agentName: "GitHub Copilot", baseSlug: "mai-code-2", effort: "default", index: 39, costPerTaskUsd: 0.5 },
+      { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "mai-code-2", effort: "default", index: 41, costPerTaskUsd: 0.55 },
+    ],
+  });
+  assert.deepEqual(pick.rows.map((r) => r.run.agentSlug), ["copilot-cli"]);
+  const after = CF.buildCopilotAgentOnlyRows({ tiers, fusion, configs, unscored, today: "2027-01-01" });
+  assert.equal(after.rows.find((r) => r.kind === "fusion").subsidyMultiple, 1.5, "promo ends on its date");
+  // An entry: no task cost or Intelligence Index, the agent run, the plan's own subsidy chain.
+  const donor = entries.find((e) => e.plan === "GitHub Copilot Pro" && e.rel && !e.unmetered && !e.agentOnly);
+  if (!donor) return;
+  const e = CF.agentOnlyEntry(fx, donor, {
+    nowIso: "2026-12-14T00:00:00Z", planUrl: "u", aaUrl: "a", planSlug: (p) => p.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    color: () => "#888888", creator: null, name: null, effortLabels: {}, REL,
+  });
+  assert.equal(e.agentOnly, true);
+  assert.equal(e.intelligenceIndex, null);
+  assert.equal(e.aaCostPerTaskUsd, null);
+  assert.equal(e.codingAgent.index, 50);
+  assert.equal(e.codingAgent.costPerTaskUsd, 1.1);
+  assert.equal(e.modelCreator, "GitHub");
+  assert.equal(e.rel.chain, donor.rel.chain);
+  assert.equal(e.rel.w.task, donor.rel.w.task);
+  assert.equal(e.rel.c.task, undefined, "no task cost on an agent-only row");
+  assert.ok(e.rel.c.agent > 0 && REL.LEVELS.includes(e.rel.level));
+});
+
+test("Agent-only rows: Coding Agent score and cost only, never an Intelligence Index or task cost", () => {
+  for (const e of entries.filter((x) => x.agentOnly)) {
+    assert.equal(e.origin, "github-copilot", `${e.id}: agent-only rows are Copilot's`);
+    assert.ok(e.intelligenceIndex == null && e.aaCostPerTaskUsd == null, `${e.id}: task values on an agent-only row`);
+    assert.ok(e.codingAgent?.costPerTaskUsd > 0 && Number.isFinite(e.codingAgent.index), `${e.id}: no agent run`);
+    assert.ok(e.subsidyMultiple > 0, `${e.id}: subsidy`);
+  }
+  const gh = dataset.sources?.githubCopilot || {};
+  if (gh.fusion) assert.ok(Array.isArray(gh.fusion.errors), "sources.githubCopilot.fusion.errors missing");
+  console.log(`     Agent-only Copilot rows: ${entries.filter((x) => x.agentOnly).map((x) => `${x.plan} ${x.modelDisplay} ${x.codingAgent.index} @ $${x.codingAgent.costPerTaskUsd}`).join("; ") || "none"}`);
+  if (gh.fusion) console.log(`     Copilot Fusion levels: ${JSON.stringify(gh.fusion.levels)}; promo ${JSON.stringify(gh.fusion.promo)}; errors ${JSON.stringify(gh.fusion.errors)}`);
+});
+
+test("Agent-only rows show with the Coding Agent score and agent cost, and stay out of the default view", () => {
+  const donor = entries.find((e) => e.plan === "GitHub Copilot Pro+" && e.rel && !e.unmetered && !e.agentOnly);
+  if (!donor) return;
+  const tier = { plan: donor.plan, feeUsd: 39, creditsUsd: 70, multiple: 70 / 39 };
+  const run = { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "copilot-fusion", label: "Copilot Fusion (Max)", effort: "max", isRouter: true, index: 60, costPerTaskUsd: 4.13 };
+  const [r] = CF.buildCopilotAgentOnlyRows({ tiers: [tier], fusion: { levels: { max: ["ProPlus"] }, promo: null, errors: [] }, configs: [run], unscored: new Map(), today: "2026-12-14" }).rows;
+  const e = CF.agentOnlyEntry(r, donor, {
+    nowIso: dataset.generatedAt || "2026-12-14T00:00:00Z", planUrl: donor.planUrl, aaUrl: "https://artificialanalysis.ai/agents/coding-agents",
+    planSlug: (p) => p.toLowerCase().replace(/\+/g, " plus ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+    color: () => donor.color, creator: null, name: null, effortLabels: {}, REL,
+  });
+  Object.assign(e, { priceUsdMonthly: e.priceUsd, priceUsdYearly: null, billingYearly: "none", includedCredits: [], includedCreditsStatus: "none" });
+  const data = { ...dataset, entries: [...entries, e] };
+  const has = (app) => app.getFilteredRows(app.getAllEntriesResolved(), "speculative").some((x) => x.id === e.id || x.entry?.id === e.id || (x.rows || []).some((y) => y.id === e.id));
+  assert.ok(!has(loadApp("", { data })), "agent-only row in the default (Intelligence Index, task cost) view");
+  assert.ok(has(loadApp("mode=agent&bench=codingAgentIndex&plans=all&efforts=all", { data })), "agent-only row missing from the Coding Agent view");
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed, ${skipped} skipped`);

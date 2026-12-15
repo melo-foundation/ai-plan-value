@@ -1,0 +1,37 @@
+# Pull request check: rebuild the data from the live pages (AA API snapshot, no key) and run the site tests.
+# Nothing is deployed, committed or uploaded; the log shows only the refresh's own parsed values.
+name: PR check
+
+on:
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "public/**"
+      - "data/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Refresh data (live pages, AA API snapshot)
+        run: node scripts/refresh-data.mjs --no-aa-fetch 2>&1 | tee /tmp/refresh.log
+        shell: bash -o pipefail {0}
+      - name: Copilot lines from the refresh
+        if: always()
+        run: grep -E "Copilot|coding-agent|agent×model" /tmp/refresh.log || true
+      - name: Site tests
+        run: node scripts/test-site.mjs
