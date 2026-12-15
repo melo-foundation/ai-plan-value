@@ -1052,6 +1052,11 @@
         "$8",
         "$8 /month"
       ]
+    },
+    "https://dev.meta.ai/docs/muse-code/subscriptions": {
+      "state": "error",
+      "hash": null,
+      "priceLines": 0
     }
   }
 }

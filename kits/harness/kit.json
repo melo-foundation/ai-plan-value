@@ -114,10 +114,10 @@
       "readme": "kits/harness/muse.md",
       "harness": "Muse Code",
       "plans": [
-        { "plan": "Muse Code Everyday Usage", "usd": 5, "notOnSite": true, "source": "https://dev.meta.ai/products/muse-code/" },
-        { "plan": "Muse Code High Usage", "usd": 15, "notOnSite": true, "source": "https://dev.meta.ai/products/muse-code/" },
-        { "plan": "Muse Code Power Usage", "usd": 50, "notOnSite": true, "source": "https://dev.meta.ai/products/muse-code/" },
-        { "plan": "Muse Code Maximum Usage", "usd": 200, "notOnSite": true, "source": "https://dev.meta.ai/products/muse-code/" }
+        { "plan": "Muse Code Everyday Usage", "usd": 5, "source": "https://dev.meta.ai/docs/muse-code/subscriptions" },
+        { "plan": "Muse Code High Usage", "usd": 15, "source": "https://dev.meta.ai/docs/muse-code/subscriptions" },
+        { "plan": "Muse Code Power Usage", "usd": 50, "source": "https://dev.meta.ai/docs/muse-code/subscriptions" },
+        { "plan": "Muse Code Maximum Usage", "usd": 200, "source": "https://dev.meta.ai/docs/muse-code/subscriptions" }
       ],
       "planTest": "^Muse Code\\b",
       "defaultModel": "muse-spark-1.3",

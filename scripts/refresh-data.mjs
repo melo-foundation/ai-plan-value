@@ -111,6 +111,22 @@ const QUOTA_PRICES_PATH = path.join(ROOT_DIR, "data", "quota-weights", "prices.j
 const QUOTA_MEASUREMENTS_DIR = path.join(ROOT_DIR, "data", "quota-measurements");
 const COST_MODES = ["task", "agent", "cursor", "turn", "tokens"];
 
+// Plans with no Fei2411 or Priors row that an upstream source measured (SemiAnalysis): fee and vendor from
+// the official page, so a SemiAnalysis record can start the plan. Same fees as kits/harness/kit.json.
+const MUSE_CODE_URL = "https://dev.meta.ai/docs/muse-code/subscriptions";
+const NEW_SUBSCRIPTION_PLANS = {
+  "Muse Code Everyday Usage": { priceUsd: 5, vendor: "Meta", url: MUSE_CODE_URL },
+  "Muse Code High Usage": { priceUsd: 15, vendor: "Meta", url: MUSE_CODE_URL },
+  "Muse Code Power Usage": { priceUsd: 50, vendor: "Meta", url: MUSE_CODE_URL },
+  "Muse Code Maximum Usage": { priceUsd: 200, vendor: "Meta", url: MUSE_CODE_URL },
+};
+// Vendor-stated usage ratios between sibling plans (P0): plan = from × usage ratio ÷ fee ratio.
+// dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription (2026-12-15): "Power Usage: 20x the Everyday
+// Usage plan", "Maximum Usage: 80x the Everyday Usage plan".
+const STATED_PLAN_RATIOS = [
+  { plan: "Muse Code Maximum Usage", from: "Muse Code Power Usage", usage: 80 / 20, vendor: "Meta", quote: "Meta states 80× the Everyday Usage plan's usage on Maximum and 20× on Power" },
+];
+
 const SOURCES = {
   feiPointsCsv:
     "https://raw.githubusercontent.com/Fei2411/real-api-pricing/main/derived/points.csv",
@@ -272,6 +288,7 @@ const PLAN_URL_PATTERNS = [
   [/^opencode\b/i, "https://opencode.ai/go"],
   [/^opendesign go\b/i, "https://open-design.ai/pricing/"],
   [/^command code\b/i, "https://commandcode.ai/docs/pricing"],
+  [/^muse code\b/i, "https://dev.meta.ai/docs/muse-code/subscriptions"],
   [/^ollama\b/i, "https://ollama.com/pricing"],
   [/^deeprelay\b/i, "https://deeprelay.ai/pricing"],
   [/^mistral\b/i, "https://mistral.ai/pricing"],
@@ -418,6 +435,8 @@ function quotaWindowsForPlan(p) {
   if (/^ollama\b/i.test(p)) return ["monthly"];
   if (/^opencode\b/i.test(p)) return ["5h", "weekly", "monthly"];
   if (/^opendesign go\b/i.test(p)) return ["5h", "weekly", "monthly"];
+  // dev.meta.ai/docs/muse-code/subscriptions (2026-12-15): "Each plan has a five-hour allowance and a weekly allowance."
+  if (/^muse code\b/i.test(p)) return ["5h", "weekly"];
   if (/^glm coding\b/i.test(p)) return ["weekly", "5h"];
   if (/^minimax m plan scale\b/i.test(p)) return ["weekly"];
   if (/^minimax\b/i.test(p)) return ["5h", "weekly"];
@@ -510,6 +529,9 @@ function detectPlanAccess(planName, billing) {
   if (/^command code\b/i.test(p)) {
     return { openEndpoint: false, harness: "Command Code CLI" };
   }
+  if (/^muse code\b/i.test(p)) {
+    return { openEndpoint: false, harness: "Muse Code CLI" };
+  }
   if (/^droid\b/i.test(p)) {
     return { openEndpoint: false, harness: "Factory Droid CLI" };
   }
@@ -552,6 +574,7 @@ function vendorFromPlan(planName, fallbackVendor) {
   if (/^opencode\b/i.test(p)) return "OpenCode";
   if (/^opendesign\b/i.test(p)) return "OpenDesign";
   if (/^command code\b/i.test(p)) return "Command Code";
+  if (/^muse code\b/i.test(p)) return "Meta";
   if (/^ollama\b/i.test(p)) return "Ollama";
   if (/^deeprelay\b/i.test(p)) return "DeepRelay";
   if (/^mistral\b/i.test(p)) return "Mistral";
@@ -4889,16 +4912,18 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       const cell = { cell: `${r.plan}|${r.modelId}`, semi: r.shared, ...(r.fableHalf ? { fableHalf: r.multiple } : {}) };
       if (!rows.length) {
         const sib = entries.find((e) => e.billing === "subscription" && e.plan === r.plan && !e.unmetered && !e.isOffPeak && e.priceUsd > 0);
-        const e = sib
+        const def = !sib ? NEW_SUBSCRIPTION_PLANS[r.plan] : null;
+        const anchor = sib || (def ? { priceUsd: def.priceUsd, planUrl: def.url, dataDate: r.date, vendor: def.vendor } : null);
+        const e = anchor
           ? makeCarryEntry({
               planName: r.plan,
               targetSlug: r.modelId,
-              anchor: sib,
+              anchor,
               origin: "semianalysis",
               estimateType: null,
               subsidy: r.shared,
               chain: REL.makeChain({ steps: [{ ...SEMI.SEMI_STEP }], lines: [r.line] }),
-              rule: { vendor: sib.vendor, fallbackUrl: sib.planUrl },
+              rule: { vendor: anchor.vendor, fallbackUrl: anchor.planUrl },
               sourceNote: `SemiAnalysis, ${r.url}`,
               decisionNote: null,
             })
@@ -4911,7 +4936,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         toSemiRow(e, r);
         delete e.replaced;
         replacedIds.delete(e.id);
-        e.planLocal = sib.planLocal || r.plan;
+        e.planLocal = sib?.planLocal || r.plan;
         entries.push(e);
         semiStats.cells.push({ ...cell, action: "added", id: e.id });
         continue;
@@ -5001,6 +5026,36 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       if (semiStats.disagreements.length) {
         log(`SemiAnalysis vs the previous value, more than ×1.3: ${semiStats.disagreements.map((d) => `${d.cell} ${d.semi}× vs ${d.previousOrigin} ${d.previous}×${d.derived ? " (rule)" : ""}`).join("; ")}`);
       }
+    }
+  }
+
+  // ---- Vendor-stated sibling plan ratio (P0): a plan no source measured, from a measured sibling ----
+  for (const rule of STATED_PLAN_RATIOS) {
+    const def = NEW_SUBSCRIPTION_PLANS[rule.plan];
+    if (!def) continue;
+    const froms = entries.filter((e) => e.billing === "subscription" && e.plan === rule.from && !e._drop && !e.unmetered && !e.isOffPeak && e.subsidyMultiple > 0 && e._chain);
+    for (const src of froms) {
+      if (entries.some((e) => e.billing === "subscription" && e.plan === rule.plan && e.modelId === src.modelId)) continue;
+      const factor = REL.r4(rule.usage * (src.priceUsd / def.priceUsd));
+      const fmtF = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(3));
+      const step = { k: "P0", s: REL.STEP_SIGMA.P0, t: `${rule.from} × ${fmtF(factor)}, stated by ${rule.vendor}` };
+      const line = `${fmtF(factor)} × ${REL.shortModel(src.modelDisplay)} on ${rule.from}: ${rule.quote}, at ${fmtF(def.priceUsd / src.priceUsd)}× the price. Not measured on this plan.`;
+      const e = makeCarryEntry({
+        planName: rule.plan,
+        targetSlug: src.modelId,
+        anchor: { priceUsd: def.priceUsd, planUrl: def.url, dataDate: src.dataDate },
+        origin: "ratio-transfer",
+        estimateType: "derived",
+        subsidy: src.subsidyMultiple * factor,
+        chain: REL.extendChain(structuredClone(src._chain), step, line, { at: `${REL.shortModel(src.modelDisplay)} ${REL.shortPlan(rule.from)}`, anchorId: src.id }),
+        rule: { vendor: def.vendor, fallbackUrl: def.url },
+        sourceNote: `${rule.vendor} plan ratio, ${def.url}`,
+        decisionNote: null,
+      });
+      if (!e) continue;
+      e.statedPlanRatio = { from: rule.from, ratio: factor, statedBy: rule.vendor };
+      entries.push(e);
+      log(`Stated plan ratio: ${rule.plan} × ${src.modelId} = ${rule.from} × ${fmtF(factor)} (${e.subsidyMultiple}×)`);
     }
   }
 
