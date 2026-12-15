@@ -3769,7 +3769,7 @@ test("Muse Code: SemiAnalysis starts Everyday, High and Power; Maximum is Power 
   for (const e of max) {
     assert.equal(e.priceUsd, 200);
     assert.equal(e.subsidyMultiple, 10.1, "4× Power's usage at 4× the price");
-    assert.deepEqual(e.planRatio, { from: "Muse Code Power Usage", ratio: 1, statedBy: "Meta" });
+    assert.deepEqual(e.statedPlanRatio, { from: "Muse Code Power Usage", ratio: 1, statedBy: "Meta" });
     const lines = chains[e.rel.chain].lines;
     assert.match(lines[0], /Meta states 80× the Everyday Usage plan's usage on Maximum and 20× on Power/);
     assert.match(lines.join(" "), /SemiAnalysis measured 10\.1×/);

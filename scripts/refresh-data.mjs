@@ -5053,7 +5053,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
         decisionNote: null,
       });
       if (!e) continue;
-      e.planRatio = { from: rule.from, ratio: factor, statedBy: rule.vendor };
+      e.statedPlanRatio = { from: rule.from, ratio: factor, statedBy: rule.vendor };
       entries.push(e);
       log(`Stated plan ratio: ${rule.plan} × ${src.modelId} = ${rule.from} × ${fmtF(factor)} (${e.subsidyMultiple}×)`);
     }
