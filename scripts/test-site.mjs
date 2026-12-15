@@ -4350,6 +4350,24 @@ test("Priors rows that are a fixed multiple of a sibling plan carry the sibling'
   assert.ok(!relayed.some((e) => /^(MiMo|GLM|Ollama|OpenCode)\b/.test(e.plan)), "an official quota table was treated as a relay");
 });
 
+test("X Subscription: X Super and X Ultra follow xAI's stated multiples of X Premium; X Plus runs at medium effort only", () => {
+  // docs.grok.com/x-subscription/pricing: weekly usage Plus base, Premium 4x, Super 15x, Ultra 50x.
+  const prem = new Map(entries.filter((e) => e.plan === "X Premium" && e.billing === "subscription").map((e) => [e.modelId, e]));
+  for (const [plan, usage, fee] of [["X Super", 15 / 4, 100], ["X Ultra", 50 / 4, 200]]) {
+    for (const e of entries.filter((x) => x.plan === plan && x.billing === "subscription")) {
+      const p = prem.get(e.modelId);
+      assert.ok(p, `${e.id}: no X Premium row for ${e.modelId}`);
+      assert.equal(e.origin, "ratio-transfer", `${e.id}: not from xAI's stated ratio`);
+      assert.deepEqual(e.statedPlanRatio, { from: "X Premium", ratio: Number(((usage * p.priceUsd) / fee).toFixed(4)), statedBy: "xAI" }, e.id);
+      assert.ok(Math.abs(e.subsidyMultiple / p.subsidyMultiple - (usage * p.priceUsd) / fee) < 0.002, `${e.id}: ${e.subsidyMultiple} vs X Premium ${p.subsidyMultiple}`);
+      assert.equal(e.priceUsd, fee, e.id);
+    }
+  }
+  // "On Plus ... Fast is off, effort is medium": no other reasoning level on X Plus.
+  const plus = entries.filter((e) => e.plan === "X Plus" && e.billing === "subscription");
+  assert.ok(plus.every((e) => e.effort === "medium"), `X Plus efforts: ${[...new Set(plus.map((e) => e.effort))].join(", ")}`);
+});
+
 test("X Subscription: X Premium and X Super are their own plans, not duplicates of SuperGrok at the same fee", () => {
   const flags = { isOffPeak: false, isLegacy: false };
   // Same seller, fee and model: before the fix X Premium ($30) and X Super ($100) took SuperGrok's and
