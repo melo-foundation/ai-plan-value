@@ -595,7 +595,11 @@ function planVendorFeeKey(planName, fallbackVendor, feeUsd, aaSlug, flags) {
     .filter((q) => q && q !== "cn" && q !== "global")
     .sort()
     .join("+");
-  return `${normSlug(seller)}::${Math.round(feeUsd)}::${aaSlug}::${flags.isOffPeak ? "off" : "std"}::${flags.isLegacy ? "leg" : "cur"}::${quals}`;
+  // The X Subscription (X Plus / Premium / Super / Ultra) shares xAI and the $30 / $100 fees with the
+  // SuperGrok tiers, but it is a different plan with its own pool: without its own family it matched
+  // Fei2411's SuperGrok / SuperGrok Plus rows and Priors' X Premium and X Super rows were dropped as duplicates.
+  const family = /^X (Plus|Premium|Super|Ultra)\b/.test(String(planName || "")) ? "xsub" : "";
+  return `${normSlug(seller)}::${Math.round(feeUsd)}::${aaSlug}::${flags.isOffPeak ? "off" : "std"}::${flags.isLegacy ? "leg" : "cur"}::${quals}::${family}`;
 }
 
 function cleanVendorName(vendor, creatorName) {
@@ -5959,6 +5963,11 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     sourceStatus.githubCopilot.unscoredFamilyRuns = familyRuns.map((c) => ({ model: c.baseSlug, effort: c.effort, agent: c.agentName, agentSlug: c.agentSlug, index: c.index, costPerTaskUsd: c.costPerTaskUsd }));
     if (familyRuns.length) log(`AA coding-agent runs of those model families: ${familyRuns.map((c) => `${c.baseSlug}${c.effort !== "default" ? ` (${c.effort})` : ""} in ${c.agentName} ${c.index} @ $${c.costPerTaskUsd}`).join("; ")}`);
     for (const m of built.missing) log("Copilot agent-only:", m);
+    // Every AA coding-agent run of a model with no AA Intelligence Index (e.g. Cursor's Composer): such a run
+    // ranks a plan only as an agent-only row, which today only Copilot has. Listed so the gap is visible.
+    const noIi = agentConfigs.filter((c) => !c.routerOnly && c.baseSlug && resolveAaModel(c.baseSlug, aaByNorm)?.intelligenceIndex == null);
+    sourceStatus.aaCodingAgents.runsWithoutIntelligenceIndex = noIi.map((c) => ({ model: c.baseSlug, effort: c.effort, agent: c.agentName, index: c.index, costPerTaskUsd: c.costPerTaskUsd }));
+    if (noIi.length) log(`AA coding-agent runs of models with no Intelligence Index (${noIi.length}): ${noIi.map((c) => `${c.baseSlug}${c.effort !== "default" ? ` (${c.effort})` : ""} in ${c.agentName} ${c.index} @ $${c.costPerTaskUsd}`).join("; ")}`);
   }
 
   if (chatgptMiss) {
@@ -6209,7 +6218,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 }
 
 // For scripts/test-site.mjs parser tests (no network)
-export { parseAaApiLevel, parseAaApiModels, mergeAaApiVariants, fetchAaApiModels, normalizeBaseDisplay, SOURCES };
+export { parseAaApiLevel, parseAaApiModels, mergeAaApiVariants, fetchAaApiModels, normalizeBaseDisplay, planVendorFeeKey, SOURCES };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const fromLocal = process.argv.includes("--from-local");

@@ -4350,6 +4350,18 @@ test("Priors rows that are a fixed multiple of a sibling plan carry the sibling'
   assert.ok(!relayed.some((e) => /^(MiMo|GLM|Ollama|OpenCode)\b/.test(e.plan)), "an official quota table was treated as a relay");
 });
 
+test("X Subscription: X Premium and X Super are their own plans, not duplicates of SuperGrok at the same fee", () => {
+  const flags = { isOffPeak: false, isLegacy: false };
+  // Same seller, fee and model: before the fix X Premium ($30) and X Super ($100) took SuperGrok's and
+  // SuperGrok Plus's key, so Priors' rows for them were dropped as Fei2411 duplicates.
+  assert.notEqual(RD.planVendorFeeKey("X Premium", "xAI", 30, "grok-4-7", flags), RD.planVendorFeeKey("SuperGrok", "xAI", 30, "grok-4-7", flags));
+  assert.notEqual(RD.planVendorFeeKey("X Super", "xAI", 100, "grok-4-7", flags), RD.planVendorFeeKey("SuperGrok Plus", "xAI", 100, "grok-4-7", flags));
+  assert.equal(RD.planVendorFeeKey("SuperGrok", "xAI", 30, "grok-4-7", flags), RD.planVendorFeeKey("SuperGrok", "xAI", 30, "grok-4-7", flags));
+  // Priors gives X Plus and X Ultra as multiples of its X Premium measurement: when they show, X Premium shows too.
+  const plans = new Set(entries.filter((e) => e.origin === "priors-repo").map((e) => e.plan));
+  if (plans.has("X Plus") || plans.has("X Ultra")) assert.ok(plans.has("X Premium"), "Priors X Plus / X Ultra rows show but X Premium does not");
+});
+
 test("Most needed: plain wording, no personal paths, names or emails", () => {
   for (const rel of ["kits/NEEDED.md", "kits/METHODS.md", "kits/README.md", "scripts/measurement-needs.mjs"]) {
     const t = fs.readFileSync(path.join(ROOT, rel), "utf8");
