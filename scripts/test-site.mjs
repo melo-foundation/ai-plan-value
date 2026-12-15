@@ -4266,13 +4266,20 @@ test("Most needed: a plan never measured, with a value from a rule, ranks above 
   const firstOther = listed.findIndex((p) => !p.neverMeasured);
   assert.ok(lastNever < firstOther, "a measured plan ranks above a never-measured one");
   for (const p of never) assert.match(p.reasons[0], /^never measured: values from /, `${p.plan}: ${p.reasons[0]}`);
-  // ChatGPT Pro 10x / 20x / 500: SemiAnalysis measured GPT-6.2 Sol and Astra on each plan, so none is never-measured;
-  // GPT-6.1 Sol still comes from the Plus × 2 rule and is named as borrowed.
+  // ChatGPT Pro 10x / 20x / 500: SemiAnalysis measured GPT-6.2 Sol and Astra on each plan, so none is never-measured.
+  // The borrowed reason names the model to measure first and its source. Which model that is moves with each
+  // release (GPT-6.1 Sol until GPT-6.3 Astra arrived on 2026-12-14), so it is read from rankPlans, not named here.
   for (const plan of ["ChatGPT Pro 10x", "ChatGPT Pro 20x", "ChatGPT Pro 500"]) {
     const p = listed.find((x) => x.plan === plan);
     assert.ok(p && !p.neverMeasured, `${plan} is never-measured`);
+    const bor = p.reasons.find((r) => /^\d+ of \d+ models borrowed; |^borrowed from /.test(r));
+    assert.ok(bor, `${plan}: no borrowed reason: ${p.reasons.join(" | ")}`);
+    if (p.first && !bor.startsWith("borrowed from")) assert.ok(bor.includes(`; ${p.first} from `), `${plan}: borrowed reason doesn't name ${p.first}: ${bor}`);
+    // Rows still carried by the Plus × 2 rule word it as the plan name's ratio (Pro 10x / 20x) or a rule (Pro 500).
     const rule = plan === "ChatGPT Pro 500" ? "the Plus × 2 rule" : "the Plus × 2 ratio in the plan name";
-    assert.ok(p.reasons.some((r) => r.includes(`GPT-6.1 Sol from ${rule}`)), `${plan}: ${p.reasons.join(" | ")}`);
+    const ruled = entries.filter((e) => e.plan === plan && e.rel && chains[e.rel.chain]?.steps?.some((x) => /^ChatGPT Plus × 2\b/.test(x.t)));
+    assert.ok(ruled.length > 0, `${plan}: no row from the Plus × 2 rule`);
+    for (const e of ruled) assert.equal(MN.planRuleText(chains[e.rel.chain], new Map(), plan), rule, `${e.id}: rule wording`);
   }
   const table = neededRows(MN.renderNeeded(dataset)).map((r) => r.why).join("\n");
   assert.ok(!/every source gives|\.\s|measurement:/.test(table), "a sources sentence is quoted in What's wrong");
