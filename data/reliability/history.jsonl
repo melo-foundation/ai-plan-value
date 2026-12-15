@@ -439,3 +439,5 @@
 {"t":"deploy","d":"2026-12-15T05:24:58.171Z","counts":{"high":924,"medium":958,"low":728,"speculative":217},"quadFails":5,"t3":{"codex":0.8414,"antigravity-cli":0.2804,"claude-code":0.2233,"muse-code":0.3782},"t3Sigma":0.15,"highShare":{"published":0.5861,"measured":0.6838},"semi":true}
 {"d":"2026-12-15","id":"Droid Max|nemotron-3-ultra","v":10.409,"s":0.5421,"lo":5.196,"hi":20.85,"k":["S4","reading","T45","M3"],"x":1}
 {"t":"deploy","d":"2026-12-15T12:09:00.647Z","counts":{"high":924,"medium":958,"low":728,"speculative":217},"quadFails":5,"t3":{"codex":0.8414,"antigravity-cli":0.2804,"claude-code":0.2233,"muse-code":0.3782},"t3Sigma":0.15,"highShare":{"published":0.5861,"measured":0.6838},"semi":true}
+{"d":"2026-12-15","id":"Muse Code Maximum Usage|muse-wonder","v":10.1,"s":0.25,"lo":7.331,"hi":13.91,"k":["S4","P0"],"x":1}
+{"t":"deploy","d":"2026-12-15T13:29:59.535Z","counts":{"high":924,"medium":974,"low":732,"speculative":217},"quadFails":5,"t3":{"codex":0.8414,"antigravity-cli":0.2804,"claude-code":0.2233,"muse-code":0.3782},"t3Sigma":0.15,"highShare":{"published":0.5861,"measured":0.6716},"semi":true}
