@@ -287,7 +287,7 @@ export function agentOnlyEntry(r, donor, h) {
     decisionNote:
       `No AA Intelligence Index; ranked on the AA Coding Agent Index only ($${t.creditsUsd} monthly credits for $${t.feeUsd}/mo = ${t.multiple.toFixed(2)}×` +
       (r.promo ? `, ÷ ${(1 - r.promo.pct / 100).toFixed(2)} for the Fusion promotion until ${r.promo.until})` : ")") +
-      ".",
+      `. Coding Agent run in ${a.agentName}${a.unavailable ? ", which AA lists as unavailable" : ""}.`,
     ...(r.promo ? { promo: { pct: r.promo.pct, until: r.promo.until } } : {}),
     preliminary: null,
     aaSource: "agent",
@@ -302,6 +302,7 @@ export function agentOnlyEntry(r, donor, h) {
       index: a.index,
       costPerTaskUsd: a.costPerTaskUsd,
       wallTimeSec: a.wallTimeSec ?? null,
+      ...(a.unavailable ? { unavailableOnAa: true } : {}),
       ...(a.tokens ? { tokens: a.tokens } : {}),
     },
     estimateConfidence: null,
@@ -323,7 +324,11 @@ export function buildCopilotAgentOnlyRows({ tiers, fusion, configs, unscored, ca
   const missing = [];
   const runs = fusionRuns(configs);
   const promoOn = promoActive(fusion?.promo, today);
-  const copilotCli = (configs || []).filter((c) => c.agentSlug === "copilot-cli" && !c.isRouter);
+  // Runs in GitHub's own agents (Copilot CLI first, then the Copilot editor agent), kept even where AA marks
+  // the run unavailable (MAI Code 2 and 2.1 on 2026-12-14): the plans page, not AA, says what a plan offers.
+  const copilotCli = (configs || [])
+    .filter((c) => /copilot/i.test(`${c.agentSlug} ${c.agentName}`) && !c.isRouter && !c.routerOnly)
+    .sort((a, b) => (b.agentSlug === "copilot-cli") - (a.agentSlug === "copilot-cli"));
   let fusionRows = 0, modelRows = 0;
   if (fusion) {
     for (const level of FUSION_LEVELS) if (fusion.levels[level] && !runs.has(level)) missing.push(`Copilot Fusion ${FUSION_LEVEL_LABEL[level]}: no AA coding-agent run`);
@@ -353,9 +358,10 @@ export function buildCopilotAgentOnlyRows({ tiers, fusion, configs, unscored, ca
     // Listed models AA has run in Copilot CLI but not scored on the Intelligence Index
     for (const listed of unscored?.get(tier.plan) || []) {
       const base = slug(canonical(listed));
-      const found = copilotCli.filter((c) => slug(canonical(c.baseSlug)) === base);
+      // One run per effort, Copilot CLI's where AA has both.
+      const found = [...new Map(copilotCli.filter((c) => slug(canonical(c.baseSlug)) === base).reverse().map((c) => [c.effort || "default", c])).values()];
       if (!found.length) {
-        if (!missing.includes(`${listed}: no AA Intelligence Index or Copilot CLI run`)) missing.push(`${listed}: no AA Intelligence Index or Copilot CLI run`);
+        if (!missing.includes(`${listed}: no AA Intelligence Index or Copilot run`)) missing.push(`${listed}: no AA Intelligence Index or Copilot run`);
         continue;
       }
       for (const run of found) {

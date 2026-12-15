@@ -5208,6 +5208,27 @@ test("Copilot Fusion: AA runs map to levels; agent-only rows per plan with the p
   assert.ok(b.missing.some((m) => /mai-code-2-flash/.test(m)));
   const fx = b.rows.find((r) => r.plan === "GitHub Copilot Pro" && r.kind === "fusion");
   assert.ok(Math.abs(fx.subsidyMultiple - 1.5 / 0.7) < 1e-9, "promo divides the Fusion multiple");
+  // A run AA lists as unavailable still counts for a model the plan offers; Copilot CLI's run wins over the
+  // editor agent's at the same effort, and a model the plans page doesn't list gets no row.
+  const mai = CF.buildCopilotAgentOnlyRows({
+    tiers: [tiers[0]],
+    fusion: null,
+    configs: [
+      { agentSlug: "github-copilot", agentName: "GitHub Copilot", baseSlug: "mai-code-2", effort: "default", unavailable: true, index: 39, costPerTaskUsd: 0.5 },
+      { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "mai-code-2-1", label: "MAI Code 2.1 (Max)", effort: "max", unavailable: true, index: 53.5, costPerTaskUsd: 0.52 },
+    ],
+    unscored: new Map([[tiers[0].plan, new Set(["mai-code-2"])]]),
+    today: "2026-12-14",
+  });
+  assert.deepEqual(mai.rows.map((r) => `${r.baseModelId}@${r.effort} ${r.run.agentSlug}`), ["mai-code-2@default github-copilot"]);
+  const pick = CF.buildCopilotAgentOnlyRows({
+    tiers: [tiers[0]], fusion: null, unscored: new Map([[tiers[0].plan, new Set(["mai-code-2"])]]), today: "2026-12-14",
+    configs: [
+      { agentSlug: "github-copilot", agentName: "GitHub Copilot", baseSlug: "mai-code-2", effort: "default", index: 39, costPerTaskUsd: 0.5 },
+      { agentSlug: "copilot-cli", agentName: "GitHub Copilot CLI", baseSlug: "mai-code-2", effort: "default", index: 41, costPerTaskUsd: 0.55 },
+    ],
+  });
+  assert.deepEqual(pick.rows.map((r) => r.run.agentSlug), ["copilot-cli"]);
   const after = CF.buildCopilotAgentOnlyRows({ tiers, fusion, configs, unscored, today: "2027-01-01" });
   assert.equal(after.rows.find((r) => r.kind === "fusion").subsidyMultiple, 1.5, "promo ends on its date");
   // An entry: no task cost or Intelligence Index, the agent run, the plan's own subsidy chain.

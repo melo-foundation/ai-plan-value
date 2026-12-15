@@ -1471,7 +1471,10 @@ function parseAaCodingAgentsHtml(html) {
     }
     const index = Number(o.indexScore);
     const cost = Number(o.mean?.costUsd);
-    if (!baseSlug || o.isUnavailable || !Number.isFinite(index) || !(cost > 0)) {
+    // AA marks some runs unavailable (MAI Code in Copilot on 2026-12-14). A scored one is kept, flagged, for
+    // scripts/copilot-fusion.mjs only: the model index below leaves it out, as before.
+    const keepUnavailable = o.isUnavailable && baseSlug && Number.isFinite(index) && cost > 0;
+    if (!baseSlug || (o.isUnavailable && !keepUnavailable) || !Number.isFinite(index) || !(cost > 0)) {
       const why = !baseSlug ? "no model" : o.isUnavailable ? "unavailable" : !Number.isFinite(index) ? "no score" : "no cost";
       const scored = Number.isFinite(index) && cost > 0 ? `, ${round1(index * 100)} @ $${cost.toFixed(2)}` : "";
       skipped.push(`${label || baseSlug || "?"} in ${o.agentName || o.display?.agent || o.agentSlug} (${why}${scored})`);
@@ -1484,6 +1487,7 @@ function parseAaCodingAgentsHtml(html) {
       label,
       isRouter: Boolean(o.isRouter),
       ...(routerOnly ? { routerOnly: true } : {}),
+      ...(keepUnavailable ? { unavailable: true } : {}),
       effort,
       isDefault: Boolean(o.isDefault),
       index: round1(index * 100),
@@ -3430,16 +3434,17 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       agentConfigs = configs;
       agentIndex = new Map();
       for (const c of configs) {
-        if (c.routerOnly) continue; // keyless routers (Copilot Fusion) only feed scripts/copilot-fusion.mjs
+        if (c.routerOnly || c.unavailable) continue; // keyless routers and runs AA marks unavailable only feed scripts/copilot-fusion.mjs
         const k = `${c.baseSlug}|${c.effort}`;
         if (!agentIndex.has(k)) agentIndex.set(k, []);
         agentIndex.get(k).push(c);
       }
       sourceStatus.aaCodingAgents.ok = true;
       sourceStatus.aaCodingAgents.fetchedAt = nowIso;
-      sourceStatus.aaCodingAgents.configCount = configs.filter((c) => !c.routerOnly).length;
-      sourceStatus.aaCodingAgents.routerCount = configs.length - sourceStatus.aaCodingAgents.configCount;
-      log(`Parsed ${configs.length - configs.filter((c) => c.routerOnly).length} agent×model configs from Artificial Analysis Coding Agents (+${configs.filter((c) => c.routerOnly).length} keyless router)`);
+      sourceStatus.aaCodingAgents.configCount = configs.filter((c) => !c.routerOnly && !c.unavailable).length;
+      sourceStatus.aaCodingAgents.routerCount = configs.filter((c) => c.routerOnly).length;
+      sourceStatus.aaCodingAgents.unavailableCount = configs.filter((c) => c.unavailable).length;
+      log(`Parsed ${sourceStatus.aaCodingAgents.configCount} agent×model configs from Artificial Analysis Coding Agents (+${configs.filter((c) => c.routerOnly).length} keyless router, +${configs.filter((c) => c.unavailable).length} marked unavailable: ${configs.filter((c) => c.unavailable).map((c) => `${c.label || c.baseSlug} in ${c.agentName} ${c.index} @ $${c.costPerTaskUsd}`).join("; ") || "none"})`);
       if (configs.skipped?.length) log(`AA coding-agent rows with no usable run (${configs.skipped.length}): ${configs.skipped.slice(0, 40).join("; ")}`);
       sourceStatus.aaCodingAgents.skipped = configs.skipped || [];
     } catch (err) {
