@@ -4,7 +4,7 @@
 
 ## Plans
 
-`--plan`: `Muse Code Everyday Usage` ($5), `Muse Code High Usage` ($15), `Muse Code Power Usage` ($50), `Muse Code Maximum Usage` ($200). Not on the site yet: fees from `kit.json`; the result carries `planNotOnSite: true`.
+`--plan`: `Muse Code Everyday Usage` ($5), `Muse Code High Usage` ($15), `Muse Code Power Usage` ($50), `Muse Code Maximum Usage` ($200).
 
 ## Install and log in
 

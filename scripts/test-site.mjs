@@ -3729,8 +3729,8 @@ const semiRows = (plan, model) => entries.filter((e) => e.billing === "subscript
 test("SemiAnalysis: records parse and map to site plans, fees and model ids", () => {
   assert.equal(SEMI.date, "2026-12-03");
   assert.equal(SEMI.methodDate, "2026-10-05");
-  assert.equal(SEMI.records.length, 30);
-  assert.deepEqual(SEMI.notOnSite.map((x) => x.sourcePlan), ["Muse Code Everyday", "Muse Code High", "Muse Code Power"]);
+  assert.equal(SEMI.records.length, 33);
+  assert.deepEqual(SEMI.notOnSite, []);
   const billing = new Map(BILLING_PERIODS.map((b) => [b.plan, b]));
   for (const r of SEMI.records) {
     assert.ok(billing.has(r.plan), `${r.plan}: not a site plan`);
@@ -3744,10 +3744,36 @@ test("SemiAnalysis: records parse and map to site plans, fees and model ids", ()
   assert.deepEqual([...new Set(SEMI.records.filter((r) => /^ChatGPT Pro/.test(r.plan)).map((r) => `${r.sourcePlan}=${r.plan}`))], ["ChatGPT Pro 100=ChatGPT Pro 10x", "ChatGPT Pro 200=ChatGPT Pro 20x", "ChatGPT Pro 500=ChatGPT Pro 500"]);
   assert.throws(() => SEMIM.parseSemiAnalysis({ ...SEMI_FILE.json, schema: "x" }), /schema/);
   assert.throws(() => SEMIM.parseSemiAnalysis({ ...SEMI_FILE.json, records: [SEMI_FILE.json.records[0], SEMI_FILE.json.records[0]] }), /duplicate/);
-  assert.ok(dataset.sources.semianalysis?.ok && dataset.sources.semianalysis.recordCount === 30, "sources.semianalysis");
+  assert.ok(dataset.sources.semianalysis?.ok && dataset.sources.semianalysis.recordCount === 33, "sources.semianalysis");
   // Every on-site record became a row with its value, or was pooled into / confirmed the row there.
   const actions = new Map(relStats.semianalysis.cells.map((c) => [c.cell, c.action]));
   for (const r of SEMI.records) assert.ok(["pooled", "confirmed", "replaced-rule", "added"].includes(actions.get(`${r.plan}|${r.modelId}`)), `${r.plan} × ${r.modelId}: ${actions.get(`${r.plan}|${r.modelId}`)}`);
+});
+
+test("Muse Code: SemiAnalysis starts Everyday, High and Power; Maximum is Power × 1 by Meta's stated usage ratio", () => {
+  const muse = (plan) => entries.filter((e) => e.billing === "subscription" && e.plan === plan && e.baseModelId === "muse-wonder" && !e.isOffPeak && !e.billingVariant);
+  for (const [t, fee, x] of [["Everyday", 5, 5.1], ["High", 15, 8.1], ["Power", 50, 10.1]]) {
+    const rows = muse(`Muse Code ${t} Usage`);
+    assert.ok(rows.length > 0, `Muse Code ${t} Usage × Muse Wonder: no row`);
+    for (const e of rows) {
+      assert.equal(e.priceUsd, fee, `${e.plan}: fee`);
+      assert.equal(e.subsidyMultiple, x, `${e.plan}: SemiAnalysis value`);
+      assert.equal(e.vendor, "Meta");
+      assert.equal(e.planUrl, "https://dev.meta.ai/docs/muse-code/subscriptions");
+      assert.equal(e.harness, "Muse Code CLI");
+      assert.deepEqual(e.quotaWindows, ["5h", "weekly"]);
+    }
+  }
+  const max = muse("Muse Code Maximum Usage");
+  assert.ok(max.length > 0, "Muse Code Maximum Usage × Muse Wonder: no row");
+  for (const e of max) {
+    assert.equal(e.priceUsd, 200);
+    assert.equal(e.subsidyMultiple, 10.1, "4× Power's usage at 4× the price");
+    assert.deepEqual(e.planRatio, { from: "Muse Code Power Usage", ratio: 1, statedBy: "Meta" });
+    const lines = chains[e.rel.chain].lines;
+    assert.match(lines[0], /Meta states 80× the Everyday Usage plan's usage on Maximum and 20× on Power/);
+    assert.match(lines.join(" "), /SemiAnalysis measured 10\.1×/);
+  }
 });
 
 test("SemiAnalysis: grade S4 and 1/σ² pooling with Fei2411 / Priors rows of the same cell", () => {

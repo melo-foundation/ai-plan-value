@@ -42,12 +42,12 @@ import { spawn } from "node:child_process";
 import { dotsToHyphens, splitJsonStream, versionOf } from "../lib/util.mjs";
 import { windowsOf } from "../../../lib/windows.mjs";
 
-const FEES_URL = "https://dev.meta.ai/products/muse-code/";
+const FEES_URL = "https://dev.meta.ai/docs/muse-code/subscriptions";
 export const PLANS = [
-  { plan: "Muse Code Everyday Usage", usd: 5, notOnSite: true, source: FEES_URL },
-  { plan: "Muse Code High Usage", usd: 15, notOnSite: true, source: FEES_URL },
-  { plan: "Muse Code Power Usage", usd: 50, notOnSite: true, source: FEES_URL },
-  { plan: "Muse Code Maximum Usage", usd: 200, notOnSite: true, source: FEES_URL },
+  { plan: "Muse Code Everyday Usage", usd: 5, source: FEES_URL },
+  { plan: "Muse Code High Usage", usd: 15, source: FEES_URL },
+  { plan: "Muse Code Power Usage", usd: 50, source: FEES_URL },
+  { plan: "Muse Code Maximum Usage", usd: 200, source: FEES_URL },
 ];
 
 const num = (x) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null);

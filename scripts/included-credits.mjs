@@ -188,6 +188,10 @@ export const INCLUDED_CREDITS = [
   })),
   ...["Mini ¥49", "Max ¥699"].map((t) => ({ plan: `Step Plan ${t}, existing subscribers`, status: "unknown", url: STEP_TIERS, checked: STEP_CHECKED, credits: [], reason: "not-stated", tried: STEP_CHECKED })),
 
+  // Meta Muse Code — dev.meta.ai/docs/muse-code/subscriptions (2026-12-15): "a usage allowance shared by the work you do in Muse Code,
+  // including coding, image generation and 3D asset creation"; no separate credits.
+  ...["Everyday", "High", "Power", "Maximum"].map((t) => ({ ...none(`Muse Code ${t} Usage`, "https://dev.meta.ai/docs/muse-code/subscriptions"), checked: "2026-12-15" })),
+
   // OpenDesign — open-design.ai/model-credits (headless Chrome, checked 2026-12-03): "Go includes only Coding Plan credits" ($0 Top
   // Model Credits) and "does not include image generation"; the Coding Plan credits are the quota.
   { ...none("OpenDesign Go", "https://open-design.ai/model-credits/"), checked: "2026-12-03" },

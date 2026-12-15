@@ -94,6 +94,10 @@ export const BILLING_PERIODS = [
   { plan: "OpenCode Go Plus", currency: "USD", monthly: 40, annual: 432, status: "official", url: "https://opencode.ai/docs/go", checked: "2026-12-15" },
   { plan: "OpenCode Go Teams", currency: "USD", monthly: 20, annual: null, status: "none", url: "https://opencode.ai/docs/go", checked: C },
 
+  // Meta Muse Code — dev.meta.ai/docs/muse-code/subscriptions (2026-12-15): "Your subscription renews automatically each month";
+  // the help page lists $5 / $15 / $50 / $200 a month and no yearly price.
+  ...[["Everyday", 5], ["High", 15], ["Power", 50], ["Maximum", 200]].map(([t, usd]) => ({ plan: `Muse Code ${t} Usage`, currency: "USD", monthly: usd, annual: null, status: "none", url: "https://dev.meta.ai/docs/muse-code/subscriptions", checked: "2026-12-15" })),
+
   // Command Code — "$10 /month + processing fee"; the only yearly price (MOAT $60/yr) is a separate membership.
   { plan: "Command Code GOAT", currency: "USD", monthly: 10, annual: null, status: "none", url: "https://commandcode.ai/pricing", checked: C },
   { plan: "Command Code Max 10×", currency: "USD", monthly: 100, annual: null, status: "none", url: "https://commandcode.ai/pricing", checked: C },

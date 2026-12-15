@@ -74,7 +74,7 @@ test("muse usage --json → weekly %, reset, tier; no_allowance says why", () =>
   assert.equal(planFromMeter("Everyday Usage"), "Muse Code Everyday Usage");
 });
 
-test("muse: --contributor is required and recorded; plans not on the site use the kit's fees", () => {
+test("muse: --contributor is required and recorded; fees from billing-periods", () => {
   const run = (args) => spawnSync(process.execPath, [SCRIPT, "run", "--harness", "muse", ...args, "--dry-run"], { encoding: "utf8" });
   assert.match(run(["--plan", "Muse Code Power Usage"]).stderr, /Muse Code needs --contributor on \| off/);
   assert.match(run(["--plan", "Muse Code Power Usage", "--contributor", "maybe"]).stderr, /--contributor on \| off/);
@@ -150,15 +150,15 @@ test("devin --devin-api without DEVIN_API_KEY / DEVIN_ORG_ID fails with what to 
 
 // ---- runs: Muse Code ----
 
-test("muse, manual meter: per-task tokens from run.usage, contributor recorded, fee from kit.json", async () => {
+test("muse, manual meter: per-task tokens from run.usage, contributor recorded, fee from billing-periods", async () => {
   const s = setup("muse-manual", "muse", "muse", 20.3);
   const r = await drive(["run", "--harness", "muse", "--plan", "Muse Code Power Usage", "--contributor", "off", "--bin", s.bin, "--tag", "um", "--every", "2", "--max-pct", "12", ...common], { env: { ...s.env, FAKE_BETA: "0.5" }, meter: s.meter });
   assert.equal(r.code, 0, r.stderr + r.stdout);
   const res = s.result("um");
   assert.equal(res.inputs.contributor, "off");
   assert.equal(res.planFeeUsd, 50);
-  assert.equal(res.planNotOnSite, true);
-  assert.match(res.planFeeSource, /not on the site/);
+  assert.equal(res.planNotOnSite, false);
+  assert.match(res.planFeeSource, /billing-periods/);
   assert.ok(codes(res).includes("tokens_per_task"));
   assert.ok(!codes(res).includes("model_mismatch"), JSON.stringify(res.flags));
   assert.ok(within(res.fit.usdPerPp.est, 0.5, 0.2), String(res.fit.usdPerPp.est));
