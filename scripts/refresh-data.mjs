@@ -123,9 +123,19 @@ const NEW_SUBSCRIPTION_PLANS = {
 // Vendor-stated usage ratios between sibling plans (P0): plan = from × usage ratio ÷ fee ratio.
 // dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription (2026-12-15): "Power Usage: 20x the Everyday
 // Usage plan", "Maximum Usage: 80x the Everyday Usage plan".
+// docs.grok.com/x-subscription/pricing (updated 2026-12-08) and docs.grok.com/build/agents-window/models-and-pricing
+// (updated 2026-11-23), read 2026-12-15: weekly usage "Plus: Base, Premium: 4x, Super: 15x, Ultra: 50x", one pool
+// for Grok 4.7 / 4.6 / 4.5 and Composer 2.5. X Super and X Ultra come from X Premium, the tier Priors measured;
+// `replace` drops the unexplained Priors value for the same cell (it disagreed with xAI's multiples).
+const X_SUB_PRICING_URL = "https://docs.grok.com/x-subscription/pricing";
 const STATED_PLAN_RATIOS = [
   { plan: "Muse Code Maximum Usage", from: "Muse Code Power Usage", usage: 80 / 20, vendor: "Meta", quote: "Meta states 80× the Everyday Usage plan's usage on Maximum and 20× on Power" },
+  { plan: "X Super", from: "X Premium", usage: 15 / 4, vendor: "xAI", replace: true, def: { priceUsd: 100, vendor: "xAI", url: X_SUB_PRICING_URL }, quote: "xAI states 15× the Plus plan's weekly usage on Super and 4× on Premium" },
+  { plan: "X Ultra", from: "X Premium", usage: 50 / 4, vendor: "xAI", replace: true, def: { priceUsd: 200, vendor: "xAI", url: X_SUB_PRICING_URL }, quote: "xAI states 50× the Plus plan's weekly usage on Ultra and 4× on Premium" },
 ];
+// Plans that run every model at one fixed reasoning effort. docs.grok.com/build/agents-window/models-and-pricing
+// (2026-11-23): "On Plus ... Fast is off, effort is medium". Other effort levels are not offered on the plan.
+const PLAN_FIXED_EFFORT = { "X Plus": "medium" };
 
 const SOURCES = {
   feiPointsCsv:
@@ -5035,11 +5045,15 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 
   // ---- Vendor-stated sibling plan ratio (P0): a plan no source measured, from a measured sibling ----
   for (const rule of STATED_PLAN_RATIOS) {
-    const def = NEW_SUBSCRIPTION_PLANS[rule.plan];
+    const def = NEW_SUBSCRIPTION_PLANS[rule.plan] || rule.def;
     if (!def) continue;
     const froms = entries.filter((e) => e.billing === "subscription" && e.plan === rule.from && !e._drop && !e.unmetered && !e.isOffPeak && e.subsidyMultiple > 0 && e._chain);
     for (const src of froms) {
-      if (entries.some((e) => e.billing === "subscription" && e.plan === rule.plan && e.modelId === src.modelId)) continue;
+      const prevIdx = entries.findIndex((e) => e.billing === "subscription" && e.plan === rule.plan && e.modelId === src.modelId && !e.isOffPeak && !e.unmetered);
+      const prev = prevIdx >= 0 ? entries[prevIdx] : null;
+      // A plan with its own first-hand measurement keeps it; only a rule-free Priors / Fei value with no
+      // first-hand step of its own, or no row at all, gives way to the vendor's stated ratio.
+      if (prev && !(rule.replace && prev.origin === "priors-repo" && prev._chain && !prev._chain.steps.some((x) => ["S3", "S4", "S5", "S6", "T", "pooled"].includes(x.k)))) continue;
       const factor = REL.r4(rule.usage * (src.priceUsd / def.priceUsd));
       const fmtF = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(3));
       const step = { k: "P0", s: REL.STEP_SIGMA.P0, t: `${rule.from} × ${fmtF(factor)}, stated by ${rule.vendor}` };
@@ -5058,6 +5072,10 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       });
       if (!e) continue;
       e.statedPlanRatio = { from: rule.from, ratio: factor, statedBy: rule.vendor };
+      if (prev) {
+        e.replaced = { id: prev.id.replace(/@.*/, ""), origin: prev.origin, subsidy: prev.subsidyMultiple, lines: prev._chain?.lines || [] };
+        entries.splice(entries.indexOf(prev), 1);
+      }
       entries.push(e);
       log(`Stated plan ratio: ${rule.plan} × ${src.modelId} = ${rule.from} × ${fmtF(factor)} (${e.subsidyMultiple}×)`);
     }
@@ -5444,7 +5462,9 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     }
 
     const allowSingleVariantDomain = effortMap.size === 1;
+    const fixedEffort = PLAN_FIXED_EFFORT[baseEntry.plan];
     for (const v of effortMap.values()) {
+      if (fixedEffort && v.effort !== fixedEffort) continue;
       const effId = v.effortLabel ? `${baseEntry.id}@${v.effort}` : baseEntry.id;
       if (seenExpandedIds.has(effId)) continue;
       seenExpandedIds.add(effId);
