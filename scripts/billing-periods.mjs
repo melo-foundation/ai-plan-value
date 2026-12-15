@@ -77,7 +77,8 @@ export const BILLING_PERIODS = [
   { plan: "Cursor Pro+", currency: "USD", monthly: 60, annual: undefined, status: "unknown", url: "https://cursor.com/docs/account/pricing/legacy-cursor-plans.md", checked: C, reason: "not-stated", ...T, legacy: true },
   { plan: "Cursor Ultra, legacy", currency: "USD", monthly: 200, annual: undefined, status: "unknown", url: "https://cursor.com/docs/account/pricing/legacy-cursor-plans.md", checked: C, reason: "not-stated", ...T },
 
-  // Cognition / Factory — monthly only.
+  // Cognition / Factory — monthly only. devin.ai/pricing (2026-12-14) still lists Pro $20 and Max $200; its new Teams plan ($80/month,
+  // shared on-demand credits for up to 100 members) states no per-member allowance, so it has no row here.
   { plan: "Devin Pro", currency: "USD", monthly: 20, annual: null, status: "none", url: "https://docs.devin.ai/admin/billing/self-serve.md", checked: C },
   { plan: "Devin Max", currency: "USD", monthly: 200, annual: null, status: "none", url: "https://docs.devin.ai/admin/billing/self-serve.md", checked: C },
   { plan: "Droid Pro", currency: "USD", monthly: 20, annual: null, status: "none", url: "https://factory.com/pricing", checked: C },
@@ -87,9 +88,10 @@ export const BILLING_PERIODS = [
   // compared with monthly billing." No dollar figure published: annual = 14.99 × 12 × 0.8 from the official discount.
   { plan: "Mistral Vibe Pro", currency: "USD", monthly: 14.99, annual: 143.904, status: "official", url: "https://help.mistral.ai/en/articles/455205-how-can-i-upgrade-or-cancel-my-le-chat-subscription", checked: C, note: "official 20% annual discount; total computed" },
 
-  // OpenCode — docs: Go has "three monthly plans".
-  { plan: "OpenCode Go", currency: "USD", monthly: 10, annual: null, status: "none", url: "https://opencode.ai/docs/go", checked: C },
-  { plan: "OpenCode Go Plus", currency: "USD", monthly: 40, annual: null, status: "none", url: "https://opencode.ai/docs/go", checked: C },
+  // OpenCode — docs (2026-12-15): Go and Go Plus now sell 1-, 3-, 6- and 12-month terms; 12 months is $108 ($9/mo) and $432 ($36/mo).
+  // "Your usage limits reset every month, so a longer term does not change them." Go Teams stays monthly only, $20 per member.
+  { plan: "OpenCode Go", currency: "USD", monthly: 10, annual: 108, status: "official", url: "https://opencode.ai/docs/go", checked: "2026-12-15" },
+  { plan: "OpenCode Go Plus", currency: "USD", monthly: 40, annual: 432, status: "official", url: "https://opencode.ai/docs/go", checked: "2026-12-15" },
   { plan: "OpenCode Go Teams", currency: "USD", monthly: 20, annual: null, status: "none", url: "https://opencode.ai/docs/go", checked: C },
 
   // Command Code — "$10 /month + processing fee"; the only yearly price (MOAT $60/yr) is a separate membership.

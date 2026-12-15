@@ -146,6 +146,8 @@ export const INCLUDED_CREDITS = [
   // MiniMax — M Plan: "M Plan 包含的所有模型共用同一份周额度" (image / speech / video share the quota). Token Plan (legacy): subscribe/token-plan
   // now shows M Plan only; m-plan/token-plan-notice lists text M3.1 Flash + image H3 Image and "当前的套餐与权益保持不变", with no statement
   // whether image use draws from the text quota. App Store Token Plan buyers get one-off 积分 (valid 1 year) when renewal ends.
+  // Dec 2026: the notice now says upgrading gives M4, M3.1 Flash and DeepSeek V4.1 Flash, and that M4 "uses the quota faster" with no
+  // stated ratio. There is no M4 measurement on these plans yet (Fei2411, checked 2026-12-15), so no M4 row is built for them.
   none("MiniMax M Plan Go (CN)", "https://platform.minimaxi.com/docs/m-plan/faq"),
   none("MiniMax M Plan Explore (CN)", "https://platform.minimaxi.com/docs/m-plan/faq"),
   none("MiniMax M Plan Build (CN)", "https://platform.minimaxi.com/docs/m-plan/faq"),
