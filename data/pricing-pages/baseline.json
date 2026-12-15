@@ -184,6 +184,28 @@
         "your friend deposits $50, you each get $25."
       ]
     },
+    "https://dev.meta.ai/docs/muse-code/subscriptions": {
+      "state": "ok",
+      "hash": "30e88de41eff4081",
+      "priceLines": 0,
+      "lines": [
+        "20x more usage than the everyday usage plan",
+        "3d asset creation",
+        "5x more usage than the everyday usage plan",
+        "80x more usage than the everyday usage plan",
+        "a subscription ends one of 2 ways: you can cancel it (see",
+        "account deletion or deactivation: deleting your account cancels the subscription immediately. deactivating your account keeps the subscription active for 30 days. if you don't reactivate within that window, meta revokes it.",
+        "cancel: from accounts center, go to manage your subscription and select cancel subscription. your subscription stays active until the end of the current billing cycle, then you lose access to all benefits. cancel at least 24 hours before your next billing date to avoid future charges.",
+        "create 3d assets",
+        "muse code supports 2 ways to pay for usage:",
+        "send 10-50 prompts every 5 hours, including image and video uploads",
+        "there are 4 subscription plans available for muse code:",
+        "try muse ember 1.1 for free this week.",
+        "you can also set the environment variable muse_contributor_mode to 1 (on) or 0 (off) for a run. if you set both, the flag wins.",
+        "you must be 18 or the age of majority in your country to subscribe. your subscription is subject to the",
+        "your subscription renews automatically each month on the date you first subscribed. if that date doesn't exist in a given month (for example, the 31st in a 30-day month), you're charged on the last day of that month instead."
+      ]
+    },
     "https://developers.google.com/profile/help/benefits": {
       "state": "ok",
       "hash": "29a7c37b10fed49f",
@@ -463,20 +485,9 @@
       ]
     },
     "https://help.openai.com/en/articles/9793128": {
-      "state": "ok",
-      "hash": "1eab418ecb695da8",
-      "priceLines": 9,
-      "lines": [
-        "$100",
-        "$200",
-        "$500",
-        "buying credits does not unlock ultrafast on pro 100 or give pro 200 access to ultrafast on additional models.",
-        "if you move from pro 200 ($200/month) to pro 100 ($100/month) and the same weekly window continues, usage already counted that week is compared with the new weekly allowance.",
-        "in october, the allowance for work and codex doubled on pro 100 and pro 500. on pro 200, we canceled the reduction announced in the september 29 email. if you had the lower allowance, it doubled to match the higher one. if you already had the higher allowance, you kept it. the change applied automat",
-        "pro 200 includes more usage than pro 100. pro 500, at $500 a month, includes the most usage and offers ultrafast on more models.",
-        "pro 200 includes ultrafast for gpt-6.2 sol only. pro 500 also offers ultrafast for gpt-6 astra and gpt-6.1 sol. on those two models, ultrafast uses your included allowance at 8× the standard rate and purchased credits at 6× the standard credit rate. gpt-6.3 astra supports fast where available and do",
-        "yes. you can subscribe to pro 200 for $200 a month. new and existing pro 200 subscribers get the same included allowance."
-      ]
+      "state": "blocked",
+      "hash": null,
+      "priceLines": 0
     },
     "https://kilo.ai/pricing/kilo-pass": {
       "state": "ok",
@@ -883,7 +894,7 @@
     },
     "https://www.alibabacloud.com/campaign/ai-landing-page-token": {
       "state": "ok",
-      "hash": "12e05e7b39ad6b01",
+      "hash": "7cd711f0a4dd8a32",
       "priceLines": 41,
       "lines": [
         "$0.15",
@@ -925,27 +936,50 @@
         "4× credits",
         "80,000 credits / month – 4× lite",
         "explore how to access multiple leading ai models through a single api with alibaba cloud's token plan. covers unified subscription billing, cross-model flexibility, and how to get started at just $3 for the first month.",
-        "limited-time promotion (qwen3.8-max, deepseek-v4-pro-0813): 2x usage per credit",
+        "qwen-max 60% off, deepseek 50% off in credit consumptionlearn more",
         "the easiest way to try the latest models in one place: token plan starting at $3 for the first month"
       ]
     },
     "https://www.aliyun.com/benefit/scene/tokenplan": {
       "state": "ok",
-      "hash": "2ab4a9c70e3094ce",
-      "priceLines": 14,
+      "hash": "3c7e7a578facf4e9",
+      "priceLines": 37,
       "lines": [
+        "automodel抵扣包20元",
         "happywan、qwen4-max 首发尝鲜体验，个人版额度大幅提升 78%，20+ 旗舰模型覆盖，harness 权益每月免费送。 使用指南",
         "qoder cn x token plan：开发者cp 年末发福利，双产品组合新购再减 5 元，为专业 coding 场景打造，编码自由，量大管饱 活动规则",
         "token plan + qoder 套餐再减5元",
         "token plan 39元起，节省计划低至 4.5 折",
+        "¥10.00/1个月",
+        "¥100.00/1个月",
+        "¥1298.00/1个月起",
+        "¥139.00/1个月",
+        "¥1398.00/1个月",
+        "¥150.00/1个月起",
+        "¥19.50/1个月起",
+        "¥198.00/1个月",
+        "¥20.00/1个月",
+        "¥39.00/1个月",
+        "¥39.50/1个月起",
+        "¥5000.00/1个月",
+        "¥550.00/1个月起",
+        "¥698.00/1个月",
+        "¥79.00/1个月",
         "一句话做分析，99 元开启经营洞察",
         "一次订阅绑定，千问桌面端、qoder、qwen code 等多款 agent 应用通享，12 项 harness 能力统一额度和账单",
         "万小智 ai 建站低至 15元/月",
         "万镜一刻，视频创作低至99元/月",
         "云服务器38元/年起，超值低价云产品抢先购",
         "千问官方 maas 平台，为开发者和 agent 而生，新用户赠送 1 亿 + tokens 额度",
+        "官网折扣价: ¥10.00/1个月",
+        "官网折扣价: ¥100.00/1个月",
+        "官网折扣价: ¥20.00/1个月",
+        "官网折扣价: ¥5000.00/1个月",
         "最高领取价值200元试用点，立即开启云上创新",
         "组合购「token plan + qoder cn」套餐， 直降5元",
+        "自研mcp抵扣包10元",
+        "轻松上手，个人开发与日常高频编码首选，tp_lite 套餐含 20,000 credits / 月",
+        "进阶实战，适用于已完成入门验证的开发者与创作者，tp_essential 套餐含 45,000 credits / 月",
         "邀好友玩转 ai ，至高得 1000 元",
         "高校专属算力普惠，学生认证享300元代金券"
       ]
@@ -1052,11 +1086,6 @@
         "$8",
         "$8 /month"
       ]
-    },
-    "https://dev.meta.ai/docs/muse-code/subscriptions": {
-      "state": "error",
-      "hash": null,
-      "priceLines": 0
     }
   }
 }
