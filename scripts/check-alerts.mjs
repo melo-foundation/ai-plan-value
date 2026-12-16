@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aaApiAlert } from "./aa-snapshot.mjs";
+import { ARENA_STALE_DAYS } from "./arena.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -164,7 +165,7 @@ function summarizeModels(dataset) {
  * Sources that count as failed for the data alert. The AA API fails only with no usable snapshot or
  * one older than 48 h; a cached, fresh-enough snapshot (rate limit, outage) is not a failure.
  */
-export function sourceFailures(sources = {}) {
+export function sourceFailures(sources = {}, nowMs = Date.now()) {
   const out = [];
   for (const [key, src] of Object.entries(sources)) {
     if (key === "aaApi") {
@@ -182,9 +183,16 @@ export function sourceFailures(sources = {}) {
       (key === "kiloPass" && !src.tierCount) ||
       (key === "arcPrize" && !src.multiEffortModelCount) ||
       (key === "aaCodingAgents" && !src.configCount) ||
-      (key === "cursorBench" && !src.rowCount);
+      (key === "cursorBench" && !src.rowCount) ||
+      (key === "arena" && !src.matchedVariants);
     if (!src.ok || empty) {
-      out.push({ name: src.name || key, url: src.url, error: src.error || "Returned 0 records" });
+      // Arena keeps working from its last good read (data/arena/), so the alert says the site still shows that.
+      const kept = key === "arena" && src.usedSnapshot && src.fetchedAt ? `; the site shows the last good read from ${String(src.fetchedAt).slice(0, 10)}` : "";
+      out.push({ name: src.name || key, url: src.url, error: `${src.error || "Returned 0 records"}${kept}` });
+    } else if (key === "arena" && src.oldestBoardDate) {
+      // Arena reads fine but one of its boards has not been republished for a while.
+      const days = Math.floor((nowMs - Date.parse(`${src.oldestBoardDate}T00:00:00Z`)) / 86400000);
+      if (days > ARENA_STALE_DAYS) out.push({ name: src.name || key, url: src.url, error: `An Arena board was last published on ${src.oldestBoardDate}, ${days} days ago` });
     }
   }
   return out;

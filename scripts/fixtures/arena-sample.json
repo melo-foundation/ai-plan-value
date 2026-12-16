@@ -1,0 +1,319 @@
+{
+ "schema": "ai-plan-value.arena/1",
+ "fetchedAt": "2026-12-16T00:00:00.000Z",
+ "dataset": "lmarena-ai/leaderboard-dataset",
+ "boards": {
+  "agent": {
+   "config": "agent",
+   "categories": {
+    "overall": {
+     "date": "2026-12-08",
+     "rows": [
+      {
+       "model": "Claude Fable 5.2 (Max)",
+       "org": null,
+       "rank": 1,
+       "score": 0.3317,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 9175,
+       "cost_per_task_p50": 11.5798607,
+       "output_tokens_per_task_p50": 157766
+      },
+      {
+       "model": "Claude Opus 5.5 (Max)",
+       "org": null,
+       "rank": 2,
+       "score": 0.2585,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 10027,
+       "cost_per_task_p50": 8.0906066,
+       "output_tokens_per_task_p50": 147508
+      },
+      {
+       "model": "Gemini 4 Neon (xHigh)",
+       "org": null,
+       "rank": 3,
+       "score": 0.2143,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 9696,
+       "cost_per_task_p50": 2.8784906625,
+       "output_tokens_per_task_p50": 70067.5
+      },
+      {
+       "model": "Claude Opus 5.5 (High)",
+       "org": null,
+       "rank": 6,
+       "score": 0.1791,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 18733,
+       "cost_per_task_p50": 2.44851725,
+       "output_tokens_per_task_p50": 36320
+      },
+      {
+       "model": "GPT-6.1 Sol (Medium)",
+       "org": null,
+       "rank": 16,
+       "score": 0.1024,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 21706,
+       "cost_per_task_p50": 0.4781431,
+       "output_tokens_per_task_p50": 11104
+      },
+      {
+       "model": "Muse Wonder Full (Max)",
+       "org": null,
+       "rank": 17,
+       "score": 0.1006,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 24536,
+       "cost_per_task_p50": null,
+       "output_tokens_per_task_p50": 42755
+      },
+      {
+       "model": "MiniMax-M4",
+       "org": null,
+       "rank": 14,
+       "score": 0.1261,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 11277,
+       "cost_per_task_p50": 0.7254416,
+       "output_tokens_per_task_p50": 80344
+      },
+      {
+       "model": "Hy4",
+       "org": null,
+       "rank": 23,
+       "score": 0.0678,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 25915,
+       "cost_per_task_p50": 0.652748626,
+       "output_tokens_per_task_p50": 70619
+      },
+      {
+       "model": "DeepSeek-V4.1-Flash-20261017 (Max)",
+       "org": null,
+       "rank": 36,
+       "score": 0.0003,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 103956,
+       "cost_per_task_p50": 0.1982447922,
+       "output_tokens_per_task_p50": 102008
+      },
+      {
+       "model": "DeepSeek-V4-Pro (High, 20260813)",
+       "org": null,
+       "rank": 46,
+       "score": -0.0255,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 5511,
+       "cost_per_task_p50": 0.5,
+       "output_tokens_per_task_p50": null
+      },
+      {
+       "model": "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B (NVFP4)",
+       "org": null,
+       "rank": 71,
+       "score": -0.2051,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 40892,
+       "cost_per_task_p50": 0.2,
+       "output_tokens_per_task_p50": 17548
+      },
+      {
+       "model": "Nemotron 3 Ultra",
+       "org": null,
+       "rank": 74,
+       "score": -0.2349,
+       "score_ci_lower": null,
+       "score_ci_upper": null,
+       "session_count": 50,
+       "cost_per_task_p50": 0.144908,
+       "output_tokens_per_task_p50": 8542
+      }
+     ]
+    },
+    "code": {
+     "date": null,
+     "rows": []
+    }
+   }
+  },
+  "agentIndex": {
+   "config": "agent_capability",
+   "categories": {
+    "overall": {
+     "date": "2026-11-18",
+     "rows": [
+      {
+       "model": "Claude Fable 5.2 (Max)",
+       "org": null,
+       "rank": 1,
+       "index_score": 1447.85,
+       "index_score_ci_lower": null,
+       "index_score_ci_upper": null,
+       "session_count": 8937
+      },
+      {
+       "model": "Claude Opus 5.5 (Max)",
+       "org": null,
+       "rank": 2,
+       "index_score": 1335.51,
+       "index_score_ci_lower": null,
+       "index_score_ci_upper": null,
+       "session_count": 9529
+      },
+      {
+       "model": "GPT-6.1 Sol (Medium)",
+       "org": null,
+       "rank": 16,
+       "index_score": 1200.81,
+       "index_score_ci_lower": null,
+       "index_score_ci_upper": null,
+       "session_count": 18856
+      }
+     ]
+    },
+    "code": {
+     "date": "2026-11-18",
+     "rows": [
+      {
+       "model": "Claude Fable 5.2 (Max)",
+       "org": null,
+       "rank": 1,
+       "index_score": 1488.82,
+       "index_score_ci_lower": null,
+       "index_score_ci_upper": null,
+       "session_count": 2963
+      },
+      {
+       "model": "Claude Opus 5.5 (Max)",
+       "org": null,
+       "rank": 2,
+       "index_score": 1372.52,
+       "index_score_ci_lower": null,
+       "index_score_ci_upper": null,
+       "session_count": 3437
+      },
+      {
+       "model": "Hy4",
+       "org": null,
+       "rank": 19,
+       "index_score": 1203.35,
+       "index_score_ci_lower": null,
+       "index_score_ci_upper": null,
+       "session_count": 7469
+      },
+      {
+       "model": "Hy4 preview",
+       "org": null,
+       "rank": 36,
+       "index_score": 1114.85,
+       "index_score_ci_lower": null,
+       "index_score_ci_upper": null,
+       "session_count": 24654
+      }
+     ]
+    }
+   }
+  },
+  "webdev": {
+   "config": "webdev",
+   "categories": {
+    "overall": {
+     "date": "2026-12-04",
+     "rows": [
+      {
+       "model": "Claude Opus 5.5 (Max)",
+       "org": null,
+       "rank": 1,
+       "rating": 1817.94,
+       "rating_lower": null,
+       "rating_upper": null,
+       "vote_count": 5737
+      },
+      {
+       "model": "Qwen3.8-Max",
+       "org": null,
+       "rank": 21,
+       "rating": 1670.51,
+       "rating_lower": null,
+       "rating_upper": null,
+       "vote_count": 3334
+      },
+      {
+       "model": "Qwen3.8-Max (0902)",
+       "org": null,
+       "rank": 22,
+       "rating": 1669.97,
+       "rating_lower": null,
+       "rating_upper": null,
+       "vote_count": 28489
+      },
+      {
+       "model": "GPT-5.6 Sol (xHigh, Codex Harness)",
+       "org": null,
+       "rank": 40,
+       "rating": 1615.79,
+       "rating_lower": null,
+       "rating_upper": null,
+       "vote_count": 18615
+      }
+     ]
+    }
+   }
+  },
+  "text": {
+   "config": "text",
+   "categories": {
+    "overall": {
+     "date": "2026-12-15",
+     "rows": [
+      {
+       "model": "claude-opus-5.5-high",
+       "org": null,
+       "rank": 3,
+       "rating": 1508.08,
+       "rating_lower": null,
+       "rating_upper": null,
+       "vote_count": 7687
+      }
+     ]
+    },
+    "coding": {
+     "date": "2026-12-15",
+     "rows": [
+      {
+       "model": "Claude Opus 5.5 (High)",
+       "org": null,
+       "rank": 5,
+       "rating": 1538.5,
+       "rating_lower": null,
+       "rating_upper": null,
+       "vote_count": 5037
+      },
+      {
+       "model": "Gemini 4 Neon (xHigh)",
+       "org": null,
+       "rank": 3,
+       "rating": 1548.4,
+       "rating_lower": null,
+       "rating_upper": null,
+       "vote_count": 2795
+      }
+     ]
+    }
+   }
+  }
+ }
+}

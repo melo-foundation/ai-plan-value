@@ -110,7 +110,7 @@ value   = anchor model's row on this plan × ratio
 
 | Plans | σ_W |
 |---|---|
-| Claude Pro / Max / Ultra / Team | from the scenario range below, min 0.05 (0.1 when the sample mix is unrecorded); CursorBench 0.2 |
+| Claude Pro / Max / Ultra / Team | from the scenario range below, min 0.05 (0.1 when the sample mix is unrecorded); CursorBench and Arena agent task 0.15 (no token mix published) |
 | Google AI, SuperGrok, Kimi, MiniMax | 0.2 |
 | ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra | 0.1 (exact 0.073): fitted token weights, Own measurements |
 | Other ChatGPT rows | 0.05 (floor; exact 0.044): widest measured miss share, Own measurements |
@@ -146,6 +146,7 @@ S_eff = S × φ(sample mix) / φ(metric mix)
 | T3 turn: ≥ 1,000 / ≥ 100 / < 100 turns | 0.1 / 0.2 / 0.35 | — |
 | T3 turn: across agents | live, 0.15–0.35 (≈ 0.2) | — |
 | CursorBench | 0.1 | 0 |
+| Arena agent task: ≥ 1,000 / ≥ 100 / < 100 sessions | 0.1 / 0.2 / 0.35 | — (Arena scores carry no score error) |
 | Per 1M tokens | 0.05 | — |
 
 LOOCV values: σ = ln(1 + median % error) / 0.6745, from `stats.effortAccuracy` and `stats.codingAgentEstimates.accuracy`.
@@ -210,7 +211,7 @@ subsidy = 100 × $ per point × 4 weeks ÷ $20
 | ChatGPT Plus × GPT-6.1 Sol, all levels | 0.4765 (0.4650–0.4905) | 9.53× (9.30–9.81) | its agentic run plus-sol61-A1 (kit 1.3.0), re-sent input fitted as its own kind |
 | ChatGPT Plus × GPT-6.2 Astra, all levels | 0.3735 (0.3708–0.3802) | 7.47× (7.42–7.60) | its agentic run plus-astra62-A1 (kit 1.3.0), re-sent input fitted as its own kind |
 
-- The token subsidy sets `subsidyMultiple` and `subsidyByMode` for AA Intelligence task, CursorBench and per 1M tokens.
+- The token subsidy sets `subsidyMultiple` and `subsidyByMode` for AA Intelligence task, CursorBench, Arena agent task and per 1M tokens.
 - σ_W on these rows, every metric: widest 95% interval of an identified weight as a ln half-width ÷ 1.96, min 0.05. ln(1.145 ÷ 0.866) ÷ 2 ÷ 1.96 = 0.073 (`REL.tokenWeightSigma`, `stats.reliability.ownMeasurements.tokenWeights`).
 - Grade: S4 (one account, own token logs + first-party meter), σ_S 0.2, no transfer step (no †), no upstream cap. Pooled instead when an upstream row confirms it (Confirmation, below).
 - API prices per 1M tokens: GPT-6.2 Sol and GPT-6.1 Sol $2 input, $0.10 cached, $10 output; GPT-6.2 Astra $8, $0.40, $40; source: [Artificial Analysis API](https://artificialanalysis.ai/) (`price_1m_input_tokens`, `price_1m_cache_hit_tokens`, `price_1m_output_tokens`), 2026-11-26, recorded in `kits/codex/prices.json`.
@@ -657,6 +658,7 @@ Credits and products a plan bundles outside its quota (API credits, cloud credit
 - Per-test scores (HLE, Terminal-Bench, FrontierCode and the rest) and subscription subsidies: Priors and Fei2411. ChatGPT Plus × GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra: own measurement (Own measurements).
 - Subscription subsidies, third upstream source: SemiAnalysis, `data/upstream/semianalysis-*.json`, 30 plan × model cells on Claude, Google AI, ChatGPT and Kimi plans (SemiAnalysis). New figures: add a dated file with the same schema; the build reads the newest.
 - Coding Agent Index: the artificialanalysis.ai/agents/coding-agents page (the free API tier returns 403).
+- Arena: see [Arena](#arena).
 - Snapshot: `data/aa-api/models-free.json.gz`, rate-limit state in `data/aa-api/rate.json`. Builds fetch live on the 6-hourly schedule, when the snapshot is older than 6 h, or with `--refresh-aa`; CI commits the new snapshot. `--no-aa-fetch` never fetches. Limit: 100 requests per 24 h; one fetch costs 4.
 - Key missing, rate-limited or API down: the build uses the snapshot (`sources.aaApi.cached`, `ageHours`, `error`). No snapshot: the fallbacks above. Snapshot older than 48 h or missing: the data alert lists the source; once `rate.json` `resetAt` has passed, run `AA_API_KEY="$(cat ~/.config/ai-plan-value/aa-api-key)" node scripts/refresh-data.mjs --refresh-aa` and commit `data/aa-api/`.
 - Read every pricing page with headless Chrome: `node scripts/check-pricing-pages.mjs --url URL --text`. Add `--click 年付` (or `Yearly`, `连续包年`) to read an annual tab.
@@ -664,6 +666,19 @@ Credits and products a plan bundles outside its quota (API credits, cloud credit
 - Host fails to resolve locally: look it up with `curl "https://dns.google/resolve?name=HOST&type=A"`, then `CHROME_ARGS='--host-resolver-rules=MAP HOST IP'`.
 - grok.com/plans shows local currency; read USD prices from docs.x.ai/x-subscription/pricing.
 - StepFun: platform.stepfun.com/step-plan (CN, ¥), platform.stepfun.ai/step-plan (global, $).
+
+## Arena
+
+Arena (arena.ai, formerly LMArena) ranks models from people's votes and real Agent Mode sessions. Its scores are ratings, not the share of tasks solved, so the site shows them as their own benchmarks and never mixes them into an Artificial Analysis number. Code: `scripts/arena.mjs`.
+
+- Read from Arena's own dataset, [lmarena-ai/leaderboard-dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) (CC BY 4.0), split `latest`, through the Hugging Face dataset viewer API. arena.ai has no download or API of its own.
+- Boards read: `agent` (Agent Arena: rating, sessions, median cost per task, median output tokens per task), `agent_capability` overall and code (Arena Agent and Arena Agent: Code), `webdev` overall (Code Arena), `text` overall and coding (Arena Text, Arena Text: Coding).
+- Boards left out: vision, search, document, image and video (not coding plan work); the `*_style_control` and factuality copies (the same votes re-scored); the agent signal subsets (bash, tool use, steerability and the rest).
+- Cost metric "Per Arena agent task": `cost_per_task_p50`, the median API cost of one task in real Agent Mode sessions (at most the first three tasks of each session). The Code category's costs are used when Arena publishes them; today only all categories are published (`sources.arena.costCategory`). It is an API cost: subscription rows divide it by the plan's subsidy, as for CursorBench.
+- σ: cost step 0.1 / 0.2 / 0.35 for ≥ 1,000 / ≥ 100 / < 100 sessions behind the median; Claude rows add the 0.15 unknown-mix term, as CursorBench does.
+- Names: "Model (Level)" maps to the site's model and reasoning level; a release date in the brackets picks the dated model id when the site has one; slug names on the older text board ("claude-opus-5.5-high") read the trailing level. No level: the model's default row, or its one level. Any other word in the brackets ("Codex Harness", "NVFP4") is a different setup and is skipped. `ARENA_ALIASES` lists names whose slug is not a site id. Two Arena rows on one model and level: the one with more sessions or votes. Every skipped name and why: `sources.arena.unmapped`, and the build log.
+- Saved copy: `data/arena/leaderboard.json`, written by CI when a board changes. A failed read uses the copy and raises a data alert that says so; no rows placed, or a board not republished for 45 days, also raises one.
+- Data: `entry.arena { costPerTaskUsd, costCategory, outputTokensPerTask, agentSessions, agentIndex, agentCodeIndex, webdev, text, textCoding }`; `sources.arena { ok, usedSnapshot, fetchedAt, matchedVariants, counts, boardDates, oldestBoardDate, unmapped }`; `stats.arena`.
 
 ## Unknown reasons
 
@@ -725,6 +740,7 @@ The bar chart and the table both show rows at or above the Min confidence settin
 | `est` (legacy) | `0` → `h`, `h` → `m`, `hm` → `l`, `hml` → `s` |
 | `extrap=1` / `nointerp=1` (legacy) | `s` / `h` |
 | `noest=1` (legacy) | at most `m` |
+| `bench` | a benchmark key; `bench=arenaAgent` alone also picks the Arena agent task cost metric |
 
 ## Data
 

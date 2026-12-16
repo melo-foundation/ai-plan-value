@@ -14,8 +14,8 @@ on:
         default: false
 
 permissions:
-  # write: the build job commits data/reliability/history.jsonl, kits/NEEDED.md and the AA API
-  # snapshot (data/aa-api/) back to main ([skip ci]).
+  # write: the build job commits data/reliability/history.jsonl, kits/NEEDED.md, the AA API
+  # snapshot (data/aa-api/) and the Arena snapshot (data/arena/) back to main ([skip ci]).
   contents: write
   pages: write
   id-token: write
@@ -137,7 +137,11 @@ jobs:
             [ -f "$A" ] || continue
             if ! git ls-files --error-unmatch "$A" >/dev/null 2>&1 || ! git diff --quiet HEAD -- "$A"; then cp "$A" /tmp/aa-api-new/; fi
           done
-          if [ ! -s /tmp/history-new.jsonl ] && [ ! -f /tmp/needed.md ] && [ -z "$(ls -A /tmp/aa-api-new)" ]; then echo "Nothing to commit"; exit 0; fi
+          # Arena: the last good read of its leaderboards (scripts/arena.mjs), written only when a board changed.
+          R=data/arena/leaderboard.json
+          rm -f /tmp/arena-new.json
+          if [ -f "$R" ] && { ! git ls-files --error-unmatch "$R" >/dev/null 2>&1 || ! git diff --quiet HEAD -- "$R"; }; then cp "$R" /tmp/arena-new.json; fi
+          if [ ! -s /tmp/history-new.jsonl ] && [ ! -f /tmp/needed.md ] && [ -z "$(ls -A /tmp/aa-api-new)" ] && [ ! -f /tmp/arena-new.json ]; then echo "Nothing to commit"; exit 0; fi
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for i in 1 2 3; do
@@ -160,6 +164,11 @@ jobs:
               cp "$A" /tmp/hist-wt/data/aa-api/
               git -C /tmp/hist-wt add "data/aa-api/$(basename "$A")"
             done
+            if [ -f /tmp/arena-new.json ]; then
+              mkdir -p "/tmp/hist-wt/$(dirname "$R")"
+              cp /tmp/arena-new.json "/tmp/hist-wt/$R"
+              git -C /tmp/hist-wt add "$R"
+            fi
             if git -C /tmp/hist-wt diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
             git -C /tmp/hist-wt commit --quiet -m "Record reliability history $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]"
             if git -C /tmp/hist-wt push --quiet origin HEAD:main; then echo "History pushed"; exit 0; fi
