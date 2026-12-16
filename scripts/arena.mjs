@@ -53,6 +53,30 @@ export function filterUrl(config, category, offset) {
   return `${ARENA_API}/filter?dataset=${encodeURIComponent(ARENA_DATASET)}&config=${config}&split=latest&where=${where}&offset=${offset}&length=${PAGE}`;
 }
 
+/**
+ * The viewer API can take longer than other sources' 30 s on its first filter of a split, and answers 5xx
+ * while it builds the index; so its own fetch: 90 s per request and three tries, 5 s and 15 s apart.
+ */
+export async function arenaFetchText(url, { timeoutMs = 90000, tries = 3, userAgent = "ai-plan-value-refresh" } = {}) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise((r) => setTimeout(r, i === 1 ? 5000 : 15000));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { headers: { "user-agent": userAgent, accept: "application/json" }, signal: controller.signal });
+      if (res.ok) return await res.text();
+      last = new Error(`HTTP ${res.status} ${res.statusText} for ${url}`);
+      if (res.status < 500 && res.status !== 429) break;
+    } catch (err) {
+      last = new Error(`${err.name === "AbortError" ? `no answer in ${timeoutMs / 1000} s` : err.message} for ${url}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw last;
+}
+
 /** One board × category, every page. Rows keep model_name, organization, rank, the publish date and `cols`. */
 async function fetchCategory(fetchText, board, category) {
   const rows = [];

@@ -3400,7 +3400,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       fetchText(SOURCES.cursorBench)
         .then((t) => { cursorBenchHtml = t; })
         .catch((err) => { sourceStatus.cursorBench.error = err.message; }),
-      ARENA.fetchArena(fetchText, nowIso)
+      ARENA.fetchArena((u) => ARENA.arenaFetchText(u, { userAgent: USER_AGENT }), nowIso)
         .then((snap) => {
           arenaSnap = snap;
           sourceStatus.arena.ok = true;
