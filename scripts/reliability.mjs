@@ -659,6 +659,8 @@ export function costSteps(effortAcc, agentAcc, t3HarnessS = 0.2) {
     t3: (turns) => (turns >= 1000 ? 0.1 : turns >= 100 ? 0.25 : 0.4),
     t3Harness: t3HarnessS, // no fixed task: cross-harness turn length spread (t3HarnessSigma)
     cursor: 0.1,
+    // Arena agent cost per task: the median of real Agent Mode tasks, so its error is the sample's (sessions).
+    arena: (sessions) => (sessions >= 1000 ? 0.1 : sessions >= 100 ? 0.2 : 0.35),
     tokens: 0.03,
     pts: {
       interp: effortAcc?.interp?.intelPts ?? 1.1,

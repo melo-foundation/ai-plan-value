@@ -23,6 +23,7 @@ import { INCLUDED_CREDITS, applyIncludedCredits } from "./included-credits.mjs";
 import * as QW from "./fit-quota-weights.mjs";
 import * as SEMIM from "./semianalysis.mjs";
 import * as CF from "./copilot-fusion.mjs";
+import * as ARENA from "./arena.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -186,6 +187,97 @@ test("CursorBench joins exact model+effort with sane score and $/task", () => {
     const prev = byVariant.get(k);
     if (prev) assert.deepEqual(prev, c, `Inconsistent CursorBench data across plans for ${k}`);
     byVariant.set(k, c);
+  }
+});
+
+// 1e. Arena (arena.ai): agent cost per task and vote-based scores from Arena's own dataset
+test("Arena: names map to the site's model and reasoning level; other setups and unknown models are listed with a reason", () => {
+  const P = ARENA.parseArenaName;
+  assert.deepEqual(P("Claude Opus 5.5 (Max)"), { base: "Claude Opus 5.5", effort: "max", date: null, other: [], alt: null });
+  assert.deepEqual(P("DeepSeek-V4-Pro (High, 20260813)"), { base: "DeepSeek-V4-Pro", effort: "high", date: "20260813", other: [], alt: null });
+  assert.equal(P("Qwen3.8-Max (0902)").date, "0902");
+  assert.equal(P("Qwen3.8-Max").effort, null, "Max in a model name is not a reasoning level");
+  assert.equal(P("Qwen3.8-Max").alt, null);
+  assert.deepEqual(P("claude-opus-5.5-high").alt, { base: "claude-opus-5.5", effort: "high", date: null, other: [] });
+  assert.deepEqual(P("GPT-5.6 Sol (xHigh, Codex Harness)").other, ["Codex Harness"]);
+  const snap = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "arena-sample.json"), "utf8"));
+  const E = (b, ...ef) => ef.map((effort) => ({ baseModelId: b, effort }));
+  const site = [
+    ...E("claude-fable-5-2", "max", "high"),
+    ...E("claude-opus-5-5", "max", "high", "medium"),
+    ...E("gemini-4-neon", "xhigh", "high"),
+    ...E("gpt-6-1-sol", "medium", "high"),
+    ...E("minimax-m4", "low", "high"),
+    { baseModelId: "qwen3-8-max", effort: null },
+    ...E("deepseek-v4-1-flash-1017", "max"),
+    ...E("deepseek-v4-pro", "high"),
+    ...E("nemotron-3-ultra", "high"),
+  ];
+  const b = ARENA.buildArenaIndex(snap, site, (x) => x);
+  const at = (k) => b.index.get(k) || {};
+  assert.equal(at("claude-fable-5-2|max").costPerTaskUsd, 11.5799);
+  assert.equal(at("claude-fable-5-2|max").agentSessions, 9175);
+  assert.equal(at("claude-fable-5-2|max").agentIndex, 1447.8);
+  assert.equal(at("claude-fable-5-2|max").agentCodeIndex, 1488.8);
+  assert.equal(at("claude-fable-5-2|high").costPerTaskUsd, undefined, "a level Arena did not test gets nothing");
+  assert.equal(at("claude-opus-5-5|high").text, 1508.1, "slug-style text-board name maps by its trailing level");
+  assert.equal(at("claude-opus-5-5|high").textCoding, 1538.5);
+  assert.equal(at("deepseek-v4-1-flash-1017|max").costPerTaskUsd, 0.1982, "dated release maps through the alias");
+  assert.equal(at("deepseek-v4-pro|high").costPerTaskUsd, 0.5, "a release date after the level is not a different setup");
+  assert.equal(at("nemotron-3-ultra|high").costPerTaskUsd, 0.1449, "no level, one level on the site: that level");
+  assert.equal(at("qwen3-8-max|default").webdev, 1670, "undated and dated rows of one model: the one with more votes");
+  assert.equal(b.costCategory, "overall", "no Code costs published: all categories");
+  assert.equal(b.index.size, 9);
+  const why = Object.fromEntries(b.unmapped.map((u) => [`${u.board}|${u.name}`, u.reason]));
+  assert.match(why["agent|MiniMax-M4"], /no reasoning level given; the site lists low, high/);
+  assert.equal(why["agent|Hy4"], "model not on the site");
+  assert.match(why["agent|NVIDIA-Nemotron-3.5-Super-VL-120B-A12B (NVFP4)"], /NVFP4/);
+  assert.match(why["webdev|GPT-5.6 Sol (xHigh, Codex Harness)"], /Codex Harness/);
+  assert.match(why["webdev|Qwen3.8-Max"], /more votes/);
+  assert.equal(b.unmapped.length, 7);
+  assert.equal(ARENA.arenaOldestDate(b.dates), "2026-11-18");
+  // Site ids with an AA prefix take Arena's plain name; Muse Wonder Full is not the site's Muse Wonder.
+  const muse = [...E("aa-muse-spark-open", "max"), ...E("aa-muse-glimmer", null), ...E("muse-wonder", "max")];
+  assert.equal(ARENA.arenaVariant("Muse Spark Open (Max)", (x) => x, new Map(muse.map((m) => [m.baseModelId, new Set([m.effort || "default"])]))).key, "aa-muse-spark-open|max");
+  assert.equal(ARENA.arenaVariant("Muse Glimmer", (x) => x, new Map(muse.map((m) => [m.baseModelId, new Set([m.effort || "default"])]))).key, "aa-muse-glimmer|default");
+  assert.equal(ARENA.arenaVariant("Muse Wonder Full (Max)", (x) => x, new Map(muse.map((m) => [m.baseModelId, new Set([m.effort || "default"])]))).reason, "model not on the site");
+  // Code costs, when published, win over all categories.
+  const withCode = structuredClone(snap);
+  withCode.boards.agent.categories.code = { date: "2026-12-08", rows: [{ model: "Claude Opus 5.5 (Max)", session_count: 900, cost_per_task_p50: 9.5 }] };
+  const bc = ARENA.buildArenaIndex(withCode, site, (x) => x);
+  assert.equal(bc.costCategory, "code");
+  assert.equal(bc.index.get("claude-opus-5-5|max").costPerTaskUsd, 9.5);
+  assert.equal(bc.index.get("claude-fable-5-2|max").costPerTaskUsd, undefined);
+});
+
+test("Arena: read from Arena's dataset (or its last good copy) and attached per model and level", () => {
+  const src = dataset.sources?.arena;
+  assert.ok(src, "Missing source entry: arena");
+  assert.equal(src.datasetUrl, ARENA.ARENA_DATASET_URL);
+  assert.ok(src.ok || src.usedSnapshot, `Arena unread and no saved copy: ${src.error}`);
+  assert.ok(src.matchedVariants >= 20, `Arena matched only ${src.matchedVariants} site model+level variants`);
+  assert.ok(src.counts?.costPerTaskUsd >= 15, `Arena cost per task on only ${src.counts?.costPerTaskUsd} variants`);
+  assert.ok(["overall", "code"].includes(src.costCategory));
+  assert.ok(Array.isArray(src.unmapped) && src.unmapped.every((u) => u.board && u.name && u.reason), "unmapped list");
+  for (const k of ["agent.overall", "agentIndex.overall", "webdev.overall", "text.overall"]) assert.match(String(src.boardDates?.[k]), /^\d{4}-\d{2}-\d{2}$/, `board date ${k}`);
+  const withArena = entries.filter((e) => e.arena);
+  const variants = new Set(withArena.map((e) => `${e.baseModelId}|${e.effort || "default"}`));
+  assert.equal(variants.size, src.matchedVariants, "every matched variant is on a row");
+  assert.equal(dataset.stats?.arena?.entries, withArena.length, "stats.arena.entries out of sync");
+  const byVariant = new Map();
+  for (const e of withArena) {
+    const a = e.arena;
+    if (a.costPerTaskUsd != null) {
+      assert.ok(a.costPerTaskUsd > 0 && a.costPerTaskUsd < 200, `${e.id}: Arena cost ${a.costPerTaskUsd}`);
+      assert.ok(a.agentSessions > 0, `${e.id}: Arena cost without sessions`);
+    }
+    for (const f of ["agentIndex", "agentCodeIndex", "webdev", "text", "textCoding"]) {
+      if (a[f] != null) assert.ok(a[f] > 500 && a[f] < 2500, `${e.id}: Arena ${f} ${a[f]}`);
+    }
+    const k = `${e.baseModelId}|${e.effort || "default"}`;
+    if (byVariant.has(k)) assert.deepEqual(byVariant.get(k), a, `Inconsistent Arena data across plans for ${k}`);
+    byVariant.set(k, a);
+    if (a.costPerTaskUsd > 0 && e.rel?.c) assert.equal(e.rel.c.arena, REL.r4(REL.costSteps().arena(a.agentSessions)), `${e.id}: Arena cost step`);
   }
 });
 
@@ -468,6 +560,20 @@ test("AA API client: all pages, retries 429/5xx, stops on 403, key only in the h
 // AA API snapshot and fetch policy (scripts/aa-snapshot.mjs): fake fetch, temp files, no network.
 const AAS = await import("./aa-snapshot.mjs");
 const CA = await import("./check-alerts.mjs");
+
+test("Arena alerts: no rows placed, a failed read kept on the saved copy, a board not republished for weeks", () => {
+  // Alerts: no rows placed, a failed read on the saved copy, a board not republished for weeks.
+  const ok = { name: "Arena", ok: true, matchedVariants: 30, oldestBoardDate: "2026-12-01" };
+  const now = Date.parse("2026-12-16T00:00:00Z");
+  assert.deepEqual(CA.sourceFailures({ arena: ok }, now), []);
+  assert.equal(CA.sourceFailures({ arena: { ...ok, matchedVariants: 0 } }, now).length, 1);
+  const kept = CA.sourceFailures({ arena: { ...ok, ok: false, usedSnapshot: true, fetchedAt: "2026-12-10T06:00:00Z", error: "HTTP 503" } }, now);
+  assert.equal(kept.length, 1);
+  assert.match(kept[0].error, /HTTP 503; the site shows the last good read from 2026-12-10/);
+  const stale = CA.sourceFailures({ arena: { ...ok, oldestBoardDate: "2026-10-01" } }, now);
+  assert.equal(stale.length, 1);
+  assert.match(stale[0].error, /last published on 2026-10-01, 76 days ago/);
+});
 const AA_NOW = new Date("2026-11-28T12:00:00Z");
 const hoursAgo = (h) => new Date(AA_NOW.getTime() - h * 3600e3).toISOString();
 const aaFixtureJson = () => ({ tier: "free", intelligence_index_version: 5, pages: 2, data: aaFixtureItems() });
@@ -625,6 +731,7 @@ test("Cost metric options match COST_MODES and every mode has priced entries", (
     task: (e) => e.aaCostPerTaskUsd > 0,
     agent: (e) => e.codingAgent?.costPerTaskUsd > 0,
     cursor: (e) => e.cursorBench?.costPerTaskUsd > 0,
+    arena: (e) => e.arena?.costPerTaskUsd > 0,
     turn: (e) => e.t3Turn?.costPerTurnUsd > 0,
     tokens: (e) => (e.aaPricing?.blended3to1Per1M ?? e.listBlendedUsdPerMtok) > 0,
   };
@@ -2194,6 +2301,7 @@ const API_OF = {
   task: (e) => e.aaCostPerTaskUsd,
   agent: (e) => e.codingAgent?.costPerTaskUsd,
   cursor: (e) => e.cursorBench?.costPerTaskUsd,
+  arena: (e) => e.arena?.costPerTaskUsd,
   turn: (e) => e.t3Turn?.costPerTurnUsd,
   tokens: (e) => e.aaPricing?.blended3to1Per1M ?? e.aaPricing?.blended7to2to1Per1M ?? e.listBlendedUsdPerMtok,
 };
@@ -2244,11 +2352,11 @@ test("App: each cost metric uses its own API cost, subsidy factor and σ; headin
 
 test("Auto-pair: pairedBench / pairedCost on every transition; custom benchmarks are kept", () => {
   const app = loadApp();
-  const PAIR = { task: "intelligenceIndex", agent: "codingAgentIndex", cursor: "cursorBench" };
+  const PAIR = { task: "intelligenceIndex", agent: "codingAgentIndex", cursor: "cursorBench", arena: "arenaAgent" };
   const COST_FOR = Object.fromEntries(Object.entries(PAIR).map(([c, b]) => [b, c]));
   const costs = Object.keys(app.COST_MODES);
   const benches = Object.keys(app.BENCHMARKS);
-  for (const b of ["intelligenceIndex", "codingAgentIndex", "cursorBench", "hle"]) assert.ok(benches.includes(b), `benchmark ${b} missing`);
+  for (const b of ["intelligenceIndex", "codingAgentIndex", "cursorBench", "arenaAgent", "hle"]) assert.ok(benches.includes(b), `benchmark ${b} missing`);
   // Rule: the other control follows only if it is at its default or still paired with the previous choice.
   for (const prev of costs) for (const next of costs) for (const bench of benches) {
     const want = PAIR[next] && (bench === "intelligenceIndex" || bench === PAIR[prev]) ? PAIR[next] : bench;
@@ -2310,11 +2418,13 @@ test("Legacy URL params: bench implies mode, mode=task written when needed, est/
   assert.equal(st("bench=cursorBench").costMode, "cursor");
   assert.equal(st("bench=codingAgentIndex&mode=task").costMode, "task");
   assert.equal(st("bench=cursorBench&mode=turn").costMode, "turn");
+  assert.equal(st("bench=arenaAgent").costMode, "arena");
+  assert.equal(st("bench=arenaWebdev").costMode, "task");
   assert.equal(st("bench=hle").costMode, "task");
   assert.equal(st("mode=bogus").costMode, "task");
   // Every benchmark × cost metric survives a write → read round trip, and mode= appears only when needed
   const app0 = loadApp();
-  for (const bench of ["intelligenceIndex", "codingAgentIndex", "cursorBench", "hle"]) {
+  for (const bench of ["intelligenceIndex", "codingAgentIndex", "cursorBench", "arenaAgent", "arenaWebdev", "hle"]) {
     for (const mode of Object.keys(app0.COST_MODES)) {
       const a = loadApp();
       a.state.benchKey = bench;
@@ -2322,7 +2432,7 @@ test("Legacy URL params: bench implies mode, mode=task written when needed, est/
       a.state.costMode = mode;
       a.syncUrlFromState();
       const p = new URLSearchParams(a.location.search);
-      const implied = bench === "codingAgentIndex" ? "agent" : bench === "cursorBench" ? "cursor" : "task";
+      const implied = bench === "codingAgentIndex" ? "agent" : bench === "cursorBench" ? "cursor" : bench === "arenaAgent" ? "arena" : "task";
       assert.equal(p.get("mode"), mode === implied ? null : mode, `bench=${bench} mode=${mode}: URL ${a.location.search}`);
       const b = loadApp(a.location.search);
       assert.equal(b.state.benchKey, bench, `round trip bench ${a.location.search}`);
@@ -3320,7 +3430,7 @@ const MEAS_ALL = fs
 const OWN_RESULTS = MEAS_ALL.filter((m) => m.schema === "ai-plan-value.quota-measurement/1" && m.plan === "ChatGPT Plus");
 const OWN_TOKEN = MEAS_ALL.find((m) => m.schema === "ai-plan-value.quota-token-weights/1");
 const OWN_MISS = MEAS_ALL.find((m) => m.schema === "ai-plan-value.quota-miss-shares/1");
-const OWN_MODES = ["task", "agent", "cursor", "turn", "tokens"];
+const OWN_MODES = ["task", "agent", "cursor", "arena", "turn", "tokens"];
 const MISS_MODES = ["agent", "turn"];
 const fmtX = (v) => `${v.toFixed(v >= 10 ? 1 : 2)}×`;
 const OWN_CELLS = (OWN_TOKEN?.cells || []).map((c) => {

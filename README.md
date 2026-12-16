@@ -21,6 +21,7 @@ Refreshed every 6 hours by GitHub Actions (`.github/workflows/deploy.yml`) and d
 | [Artificial Analysis API](https://artificialanalysis.ai/) (free tier, `AA_API_KEY` secret) | Intelligence Index, cost per task, capability indices, token prices and speed for each model and reasoning level; snapshot in `data/aa-api/` |
 | [Artificial Analysis Coding Agents](https://artificialanalysis.ai/agents/coding) | Coding Agent Index and cost per task |
 | [CursorBench](https://cursor.com/cursorbench) | CursorBench scores and cost per task |
+| [Arena](https://arena.ai/leaderboard) ([dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), CC BY 4.0); saved copy in `data/arena/` | Arena agent cost per task, and Arena Agent, Agent: Code, Code Arena, Text and Text: Coding ratings (votes, shown beside Artificial Analysis, not mixed in) |
 | [Fei2411/real-api-pricing](https://github.com/Fei2411/real-api-pricing) | Subscription subsidies |
 | [adamholter/priors](https://github.com/adamholter/priors) | Subsidies where Fei2411 has none, per-test scores, T3 Code turn costs |
 | [SemiAnalysis](https://x.com/SemiAnalysis_/status/2128294227326926985) ([method](https://newsletter.semianalysis.com/p/anthropic-subscriptions-offer-5x)), copied to `data/upstream/` | Subsidies on Claude, Google AI, ChatGPT, Kimi and Meta Muse Code plans, pooled with Fei2411 and Priors |

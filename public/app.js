@@ -33,6 +33,12 @@ const BENCHMARKS = {
   intelligenceIndex: { label: "Intelligence", unit: "", min: 0, max: 64, step: 1, def: 45 },
   codingAgentIndex: { label: "Coding Agent", unit: "", min: 0, max: 60, step: 1, def: 40 },
   cursorBench: { label: "CursorBench", unit: "%", min: 0, max: 66, step: 1, def: 40 },
+  // Arena (arena.ai): vote- and session-based ratings, not task success rates (docs/RELIABILITY.md § Arena).
+  arenaAgent: { label: "Arena Agent", unit: "", min: 800, max: 1500, step: 10, def: 1150 },
+  arenaAgentCode: { label: "Arena Agent: Code", unit: "", min: 800, max: 1550, step: 10, def: 1150 },
+  arenaWebdev: { label: "Code Arena", unit: "", min: 1300, max: 1850, step: 10, def: 1600 },
+  arenaText: { label: "Arena Text", unit: "", min: 1200, max: 1600, step: 10, def: 1450 },
+  arenaTextCoding: { label: "Arena Text: Coding", unit: "", min: 1200, max: 1600, step: 10, def: 1450 },
   engineering: { label: "Engineering", unit: "", min: 20, max: 72, step: 1, def: 50 },
   financeAndAccounting: { label: "Finance & Accounting", unit: "", min: 25, max: 65, step: 1, def: 48 },
   strategyAndOps: { label: "Strategy & Ops", unit: "", min: 20, max: 67, step: 1, def: 50 },
@@ -105,6 +111,7 @@ const COST_MODES = {
   task: { unit: "task", heading: "Best Real Cost per Task", maxLabel: "Max cost/task:", vol: "Tasks/mo" },
   agent: { unit: "task", heading: "Best Real Cost per Agent Task", maxLabel: "Max cost/task:", vol: "Tasks/mo" },
   cursor: { unit: "task", heading: "Best Real Cost per CursorBench Task", maxLabel: "Max cost/task:", vol: "Tasks/mo" },
+  arena: { unit: "task", heading: "Best Real Cost per Arena Agent Task", maxLabel: "Max cost/task:", vol: "Tasks/mo" },
   turn: { unit: "turn", heading: "Best Real Cost per T3 Code Turn", maxLabel: "Max cost/turn:", vol: "Turns/mo" },
   tokens: { unit: "1M", heading: "Best Real Cost per 1M Tokens", maxLabel: "Max $/1M tokens:", vol: "Mtok/mo" },
 };
@@ -171,7 +178,7 @@ function fmtScore(val, key) {
     return `${Math.round(val)} tok/s`;
   }
   const meta = BENCHMARKS[key] || BENCHMARKS.intelligenceIndex;
-  const num = key === "gdpval" ? Math.round(val) : val.toFixed(1);
+  const num = key === "gdpval" || ARENA_FIELD[key] ? Math.round(val) : val.toFixed(1);
   return `${num}${meta.unit}`;
 }
 
@@ -255,6 +262,9 @@ function passesAccessAndWindow(r) {
   return true;
 }
 
+// Arena benchmark → field of entry.arena (scripts/arena.mjs).
+const ARENA_FIELD = { arenaAgent: "agentIndex", arenaAgentCode: "agentCodeIndex", arenaWebdev: "webdev", arenaText: "text", arenaTextCoding: "textCoding" };
+
 function getScore(entry, benchKey) {
   if (benchKey === "contextWindow") {
     return entry.contextWindowTokens > 0 ? entry.contextWindowTokens / 1000 : null;
@@ -267,6 +277,9 @@ function getScore(entry, benchKey) {
   }
   if (benchKey === "cursorBench") {
     return entry.cursorBench?.score ?? null;
+  }
+  if (ARENA_FIELD[benchKey]) {
+    return entry.arena?.[ARENA_FIELD[benchKey]] ?? null;
   }
   const b = entry.benchmarks;
   if (b && b[benchKey] != null) return b[benchKey];
@@ -437,7 +450,7 @@ function getAllEntriesResolved() {
   const benchAgent = state.benchKey === "codingAgentIndex";
   const agentInvolved = benchAgent || mode === "agent";
 
-  const NO_SCORE_ERR = new Set(["cursorBench", "contextWindow", "outputSpeed"]);
+  const NO_SCORE_ERR = new Set(["cursorBench", "contextWindow", "outputSpeed", ...Object.keys(ARENA_FIELD)]);
   return raw
     .filter((e) => !replaced.has(e.id))
     .map((e) => {
@@ -467,6 +480,7 @@ function getAllEntriesResolved() {
         task: e.aaCostPerTaskUsd ?? null,
         agent: e.codingAgent?.costPerTaskUsd ?? null,
         cursor: e.cursorBench?.costPerTaskUsd ?? null,
+        arena: e.arena?.costPerTaskUsd ?? null,
         turn: e.t3Turn?.costPerTurnUsd ?? null,
         tokens: apiMtok,
       };
@@ -1289,6 +1303,8 @@ function loadStateFromUrl() {
     state.costMode = "agent"; // links from before the cost metric was split from the benchmark
   } else if (state.benchKey === "cursorBench") {
     state.costMode = "cursor";
+  } else if (state.benchKey === "arenaAgent") {
+    state.costMode = "arena";
   }
 
   const accessRaw = params.get("access");
@@ -1411,7 +1427,7 @@ function syncUrlFromState() {
     if (state.rankMode === "top") params.set("top", String(state.topN));
     else if (state.minScore !== meta.def) params.set("min", String(state.minScore));
     // Explicit mode=task when the benchmark alone would imply another cost metric (legacy links)
-    const impliedMode = state.benchKey === "codingAgentIndex" ? "agent" : state.benchKey === "cursorBench" ? "cursor" : "task";
+    const impliedMode = state.benchKey === "codingAgentIndex" ? "agent" : state.benchKey === "cursorBench" ? "cursor" : state.benchKey === "arenaAgent" ? "arena" : "task";
     if (state.costMode !== impliedMode) params.set("mode", state.costMode);
     if (state.accessFilter !== "any") params.set("access", state.accessFilter);
     if (state.no5h) params.set("no5h", "1");
@@ -1629,10 +1645,11 @@ async function loadData() {
   }
 }
 
-// Auto-pair (not locked): agent ↔ Coding Agent Index, CursorBench ↔ CursorBench, AA task ↔ Intelligence.
+// Auto-pair (not locked): agent ↔ Coding Agent Index, CursorBench ↔ CursorBench, Arena agent task ↔ Arena Agent,
+// AA task ↔ Intelligence.
 // When one control changes, the other follows only while it is at its default (task / intelligenceIndex) or
 // still paired with the previous choice; anything else the user picked (e.g. hle, turn) is left alone.
-const COST_BENCH_PAIR = { task: "intelligenceIndex", agent: "codingAgentIndex", cursor: "cursorBench" };
+const COST_BENCH_PAIR = { task: "intelligenceIndex", agent: "codingAgentIndex", cursor: "cursorBench", arena: "arenaAgent" };
 const BENCH_COST_PAIR = Object.fromEntries(Object.entries(COST_BENCH_PAIR).map(([c, b]) => [b, c]));
 
 // Benchmark to show after the cost metric changes from prevCost to nextCost.

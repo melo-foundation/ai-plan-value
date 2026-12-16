@@ -37,6 +37,7 @@ import { writeNeeded, NEEDED_PATH } from "./measurement-needs.mjs";
 import { buildContribute } from "./contribute.mjs";
 import * as AAS from "./aa-snapshot.mjs";
 import * as CF from "./copilot-fusion.mjs";
+import * as ARENA from "./arena.mjs";
 
 // Claude quota token weighting (docs/QUOTA-WEIGHTS.md): a Claude first-party subsidy is rescaled from
 // the sample's token mix to each cost metric's mix only when every quota-weight cell the row uses
@@ -109,7 +110,7 @@ const QUOTA_FIT_PATH = path.join(ROOT_DIR, "data", "quota-weights", "fit.json");
 const QUOTA_PRICES_PATH = path.join(ROOT_DIR, "data", "quota-weights", "prices.json");
 // Our own quota measurements (public copies of the kit results); docs/RELIABILITY.md "Own measurements".
 const QUOTA_MEASUREMENTS_DIR = path.join(ROOT_DIR, "data", "quota-measurements");
-const COST_MODES = ["task", "agent", "cursor", "turn", "tokens"];
+const COST_MODES = ["task", "agent", "cursor", "arena", "turn", "tokens"];
 
 // Plans with no Fei2411 or Priors row that an upstream source measured (SemiAnalysis): fee and vendor from
 // the official page, so a SemiAnalysis record can start the plan. Same fees as kits/harness/kit.json.
@@ -3272,6 +3273,22 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       usedFallback: false,
       error: null,
     },
+    arena: {
+      name: "Arena (arena.ai leaderboards)",
+      url: ARENA.ARENA_PAGE_URL,
+      datasetUrl: ARENA.ARENA_DATASET_URL,
+      ok: false,
+      fetchedAt: null,
+      usedSnapshot: false,
+      snapshotWritten: false,
+      rowCount: 0,
+      matchedVariants: 0,
+      costCategory: null,
+      boardDates: {},
+      counts: {},
+      unmapped: [],
+      error: null,
+    },
     arcPrize: {
       name: "ARC Prize (ARC-AGI-2)",
       url: "https://arcprize.org/leaderboard",
@@ -3316,6 +3333,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
   let arcModelsJson = null;
   let aaAgentsHtml = null;
   let cursorBenchHtml = null;
+  let arenaSnap = null;
 
   if (fromLocal) {
     log("Reading local fixture snapshots from /tmp ...");
@@ -3331,6 +3349,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     if (fs.existsSync("/tmp/kilo_pricing.html")) kiloHtml = fs.readFileSync("/tmp/kilo_pricing.html", "utf8");
     if (fs.existsSync("/tmp/aa_coding_agents.html")) aaAgentsHtml = fs.readFileSync("/tmp/aa_coding_agents.html", "utf8");
     if (fs.existsSync("/tmp/cursorbench.html")) cursorBenchHtml = fs.readFileSync("/tmp/cursorbench.html", "utf8");
+    if (fs.existsSync("/tmp/arena_leaderboard.json")) arenaSnap = ARENA.readArenaSnapshot("/tmp/arena_leaderboard.json");
     if (fs.existsSync("/tmp/aa_api_models.json")) aaApiJson = JSON.parse(fs.readFileSync("/tmp/aa_api_models.json", "utf8"));
     else {
       const aa = await AAS.loadAaApi({ apiKey: "", noFetch: true });
@@ -3381,6 +3400,14 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       fetchText(SOURCES.cursorBench)
         .then((t) => { cursorBenchHtml = t; })
         .catch((err) => { sourceStatus.cursorBench.error = err.message; }),
+      ARENA.fetchArena((u) => ARENA.arenaFetchText(u, { userAgent: USER_AGENT }), nowIso)
+        .then((snap) => {
+          arenaSnap = snap;
+          sourceStatus.arena.ok = true;
+          sourceStatus.arena.fetchedAt = nowIso;
+          sourceStatus.arena.snapshotWritten = ARENA.writeArenaSnapshot(snap);
+        })
+        .catch((err) => { sourceStatus.arena.error = err.message; }),
     ];
 
     // Snapshot first, live only when due (scripts/aa-snapshot.mjs); every failure falls back to the snapshot.
@@ -3447,6 +3474,28 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       sourceStatus.openRouter.error = err.message;
       log("OpenRouter parse error:", err.message);
     }
+  }
+
+  // 1b. Arena leaderboards (scripts/arena.mjs): live read, else the last good read in data/arena/.
+  if (!arenaSnap) {
+    const snap = ARENA.readArenaSnapshot();
+    if (snap) {
+      arenaSnap = snap;
+      sourceStatus.arena.usedSnapshot = true;
+      sourceStatus.arena.fetchedAt = snap.fetchedAt;
+      if (fromLocal) sourceStatus.arena.ok = true;
+      log(`Arena: using the snapshot from ${snap.fetchedAt}${sourceStatus.arena.error ? ` (live read failed: ${sourceStatus.arena.error})` : ""}`);
+    } else if (fromLocal) {
+      sourceStatus.arena.error = "No local Arena data";
+    }
+  } else if (fromLocal) {
+    sourceStatus.arena.ok = true;
+  }
+  if (arenaSnap) {
+    sourceStatus.arena.rowCount = Object.values(arenaSnap.boards || {}).reduce(
+      (a, b) => a + Object.values(b.categories || {}).reduce((x, c) => x + (c?.rows?.length || 0), 0),
+      0
+    );
   }
 
   // 1c. Parse optional ARC Prize ARC-AGI-2 (v2_Semi_Private) multi-effort fallback
@@ -5543,6 +5592,35 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     if (removed) log(`Removed ${removed} row(s) for models that have left their plan (data/discontinued.json)`);
   }
 
+  // Arena (scripts/arena.mjs): agent cost per task and Arena scores on every row of the same model and level.
+  {
+    const st = sourceStatus.arena;
+    if (arenaSnap) {
+      const built = ARENA.buildArenaIndex(arenaSnap, expandedEntries, (s) => normSlug(canonicalBaseSlug(s, aaByNorm)));
+      for (const e of expandedEntries) {
+        const rec = built.index.get(`${e.baseModelId}|${e.effort || "default"}`);
+        e.arena = rec ? { ...rec } : null;
+      }
+      st.matchedVariants = built.index.size;
+      st.costCategory = built.costCategory;
+      st.boardDates = built.dates;
+      st.counts = built.counts;
+      st.unmapped = built.unmapped;
+      const oldest = ARENA.arenaOldestDate(built.dates);
+      st.oldestBoardDate = oldest;
+      log(
+        `Arena: ${built.index.size} site model+level variants matched (cost per task ${built.counts.costPerTaskUsd}, ` +
+          `agent ${built.counts.agentIndex}, agent code ${built.counts.agentCodeIndex}, WebDev ${built.counts.webdev}, ` +
+          `text ${built.counts.text}, text coding ${built.counts.textCoding}); agent cost category ${built.costCategory}; ` +
+          `boards ${JSON.stringify(built.dates)}`
+      );
+      log(`Arena names not placed on a site row (${built.unmapped.length}): ${built.unmapped.map((u) => `${u.board}: ${u.name} (${u.reason})`).join("; ") || "none"}`);
+    } else {
+      for (const e of expandedEntries) e.arena = null;
+      log(`Arena: no data (${st.error || "not read"})`);
+    }
+  }
+
   const tierCounts = { effort: {}, agent: {} };
   for (const e of expandedEntries) {
     e.estimateConfidence = effortConfidence(e);
@@ -5655,7 +5733,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     if (/^(Google AI|SuperGrok|Kimi|MiniMax)\b/.test(e.plan)) return 0.15;
     return 0.1;
   };
-  const modes = ["task", "agent", "cursor", "turn", "tokens"];
+  const modes = ["task", "agent", "cursor", "arena", "turn", "tokens"];
   const effortCost = (e) => {
     if (!e.effortEstimate) return { s: CS.aa, t: "AA measured", pts: 0 };
     if (e.effortEstimate === "interpolated") return { s: CS.interp, t: "interpolated effort", pts: CS.pts.interp };
@@ -5763,6 +5841,11 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       c.cursor = CS.cursor;
       cl.cursor = "CursorBench";
     }
+    if (e.arena?.costPerTaskUsd > 0) {
+      const n = e.arena.agentSessions || 0;
+      c.arena = REL.r4(CS.arena(n));
+      cl.arena = `Arena agent sessions, ${n.toLocaleString("en-US")}`;
+    }
     c.tokens = CS.tokens;
     cl.tokens = "list price";
 
@@ -5807,8 +5890,9 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       };
       let appliedAny = false;
       for (const m of modes) {
-        if (m === "cursor") {
-          w.cursor = 0.15;
+        // CursorBench and Arena publish no token mix: the unknown-mix term.
+        if (m === "cursor" || m === "arena") {
+          w[m] = 0.15;
           continue;
         }
         const fitted = decision.apply
@@ -6076,7 +6160,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
     steps: REL.STEP_SIGMA,
     sigmaBuckets: REL.SIGMA_BUCKETS,
     upstreamFloor: REL.UPSTREAM_FLOOR,
-    costSteps: { ...CS, t3: { ge1000: CS.t3(1000), ge100: CS.t3(100), lt100: CS.t3(0) } },
+    costSteps: { ...CS, t3: { ge1000: CS.t3(1000), ge100: CS.t3(100), lt100: CS.t3(0) }, arena: { ge1000: CS.arena(1000), ge100: CS.arena(100), lt100: CS.arena(0) } },
     t3HarnessFit,
     sdkClient: {
       on: APPLY_SDK_CLIENT_MULTIPLIER,
@@ -6202,6 +6286,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
       aaApi: aaApiStats,
       t3CodeTurns: { variants: priorsParsed.t3Index.size, entries: expandedEntries.filter((e) => e.t3Turn).length },
       cursorBench: { variants: cursorBenchIndex.size, entries: expandedEntries.filter((e) => e.cursorBench).length },
+      arena: { variants: sourceStatus.arena.matchedVariants, entries: expandedEntries.filter((e) => e.arena).length, withCost: expandedEntries.filter((e) => e.arena?.costPerTaskUsd > 0).length },
       unclassifiedPlans: [...unclassifiedPlans].sort(),
       billing: billingStats,
       includedCredits: creditStats,
