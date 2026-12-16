@@ -339,6 +339,14 @@ test("Intelligence Index uses the newest AA observation per model+effort", () =>
 
 // 1e2. Artificial Analysis free API: source status, coverage, parser and merge on a recorded fixture (no network)
 const RD = await import("./refresh-data.mjs");
+
+test("Ollama Cloud: Team fee and credit pool parse from the old and the current pricing card", () => {
+  const credits = "<li>$1,000 of usage credits per month, shared across the team</li>";
+  const old = RD.parseOllamaPricingHtml(`<h3>Team</h3><span>Early access</span><p>$500 / mo</p>${credits}`);
+  const now = RD.parseOllamaPricingHtml(`<p>One account for your team with shared billing, usage and spend tracked by user and API key.</p><p>$500/month</p><a href="/teams/new">Get Team</a>${credits}`);
+  for (const r of [old, now]) assert.deepEqual(r, [{ plan: "Ollama Team", feeUsd: 500, creditsUsd: 1000, multiple: 2 }]);
+  assert.throws(() => RD.parseOllamaPricingHtml(`<p>Max</p><p>$100/month</p>${credits}`), /Could not verify Ollama Team/);
+});
 const AA_FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "aa-api-free.json"), "utf8"));
 const AA_FREE_URL = "https://artificialanalysis.ai/api/v2/language/models/free";
 const approx = (a, b, tol = 1e-6) => a === b || Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));

@@ -2068,7 +2068,11 @@ function parseGithubCopilotPlansHtml(html) {
  */
 function parseOllamaPricingHtml(html) {
   const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-  const teamPriceMatch = text.match(/Team\s+(?:Early access\s+)?\$(\d+(?:,\d+)?)\s*\/\s*mo/i);
+  // The card once opened "Team $500 / mo"; since 2026-12-16 it opens with a description and the price sits
+  // just before its "Get Team" button ("… by user and API key. $500/month Get Team").
+  const teamPriceMatch =
+    text.match(/Team\s+(?:Early access\s+)?\$(\d+(?:,\d+)?)\s*\/\s*mo/i) ||
+    text.match(/\$(\d+(?:,\d+)?)\s*\/\s*mo(?:nth)?[^$]{0,80}?\bGet Team\b/i);
   const teamCreditsMatch = text.match(/\$(\d+(?:,\d+)?)\s+of usage credits per month,\s+shared across the team/i);
 
   if (!teamPriceMatch || !teamCreditsMatch) {
@@ -6323,7 +6327,7 @@ export async function refreshData({ fromLocal = false, silent = false, refreshAa
 }
 
 // For scripts/test-site.mjs parser tests (no network)
-export { parseAaApiLevel, parseAaApiModels, mergeAaApiVariants, fetchAaApiModels, normalizeBaseDisplay, planVendorFeeKey, SOURCES };
+export { parseOllamaPricingHtml, parseAaApiLevel, parseAaApiModels, mergeAaApiVariants, fetchAaApiModels, normalizeBaseDisplay, planVendorFeeKey, SOURCES };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const fromLocal = process.argv.includes("--from-local");
