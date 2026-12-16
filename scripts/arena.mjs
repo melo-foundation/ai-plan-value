@@ -199,6 +199,8 @@ export const ARENA_ALIASES = {
   "nemotron-3-5-super-vl-120b-a12b": "nemotron-3-5-super-vl",
   "nvidia-nemotron-3-5-super-vl-120b-a12b": "nemotron-3-5-super-vl",
   "nvidia-nemotron-3-ultra": "nemotron-3-ultra",
+  "muse-spark-open": "aa-muse-spark-open",
+  "muse-glimmer": "aa-muse-glimmer",
 };
 
 /**

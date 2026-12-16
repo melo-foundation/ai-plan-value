@@ -236,6 +236,11 @@ test("Arena: names map to the site's model and reasoning level; other setups and
   assert.match(why["webdev|Qwen3.8-Max"], /more votes/);
   assert.equal(b.unmapped.length, 7);
   assert.equal(ARENA.arenaOldestDate(b.dates), "2026-11-18");
+  // Site ids with an AA prefix take Arena's plain name; Muse Wonder Full is not the site's Muse Wonder.
+  const muse = [...E("aa-muse-spark-open", "max"), ...E("aa-muse-glimmer", null), ...E("muse-wonder", "max")];
+  assert.equal(ARENA.arenaVariant("Muse Spark Open (Max)", (x) => x, new Map(muse.map((m) => [m.baseModelId, new Set([m.effort || "default"])]))).key, "aa-muse-spark-open|max");
+  assert.equal(ARENA.arenaVariant("Muse Glimmer", (x) => x, new Map(muse.map((m) => [m.baseModelId, new Set([m.effort || "default"])]))).key, "aa-muse-glimmer|default");
+  assert.equal(ARENA.arenaVariant("Muse Wonder Full (Max)", (x) => x, new Map(muse.map((m) => [m.baseModelId, new Set([m.effort || "default"])]))).reason, "model not on the site");
   // Code costs, when published, win over all categories.
   const withCode = structuredClone(snap);
   withCode.boards.agent.categories.code = { date: "2026-12-08", rows: [{ model: "Claude Opus 5.5 (Max)", session_count: 900, cost_per_task_p50: 9.5 }] };
