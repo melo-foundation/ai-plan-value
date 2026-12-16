@@ -448,3 +448,5 @@
 {"d":"2026-12-15","id":"X Ultra|grok-4-6","v":48.875,"s":0.2663,"lo":34.74,"hi":68.75,"k":["priors","P0"],"x":1}
 {"d":"2026-12-15","id":"X Ultra|grok-4-7","v":48.875,"s":0.2663,"lo":34.74,"hi":68.75,"k":["priors","P0"],"x":1}
 {"t":"deploy","d":"2026-12-15T14:21:42.462Z","counts":{"high":924,"medium":992,"low":724,"speculative":217},"quadFails":5,"t3":{"codex":0.8414,"antigravity-cli":0.2804,"claude-code":0.2233,"muse-code":0.3782},"t3Sigma":0.15,"highShare":{"published":0.5861,"measured":0.6525},"semi":true}
+{"d":"2026-12-16","id":"Droid Max|deepseek-v4-1-flash","v":3.5692,"s":0.5421,"lo":1.782,"hi":7.15,"k":["S4","reading","T45","M3"],"x":1}
+{"t":"deploy","d":"2026-12-16T01:55:02.107Z","counts":{"high":932,"medium":1008,"low":724,"speculative":217},"quadFails":5,"t3":{"codex":0.8414,"antigravity-cli":0.2804,"claude-code":0.2233,"muse-code":0.3782},"t3Sigma":0.15,"highShare":{"published":0.5847,"measured":0.6241},"semi":true}
