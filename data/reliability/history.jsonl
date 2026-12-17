@@ -460,3 +460,10 @@
 {"d":"2026-12-16","id":"MiniMax M Plan Build (CN Annual)|minimax-m3-1-flash","v":3.5422,"s":0.5809,"lo":1.682,"hi":7.458,"k":["S6","promo","raw","T45","P1"],"x":1}
 {"t":"deploy","d":"2026-12-16T16:42:40.322Z","counts":{"high":944,"medium":1047,"low":742,"speculative":221},"quadFails":5,"t3":{"codex":0.8432,"antigravity-cli":0.2669,"claude-code":0.2287,"muse-code":0.3697},"t3Sigma":0.15,"highShare":{"published":0.5728,"measured":0.6259},"semi":true}
 {"t":"deploy","d":"2026-12-16T23:45:42.813Z","counts":{"high":944,"medium":1047,"low":742,"speculative":221},"quadFails":5,"t3":{"codex":0.8432,"antigravity-cli":0.2669,"claude-code":0.2361,"muse-code":0.3697},"t3Sigma":0.15,"highShare":{"published":0.5728,"measured":0.6259},"semi":true}
+{"d":"2026-12-17","id":"MiniMax M Plan Go (CN Annual)|minimax-m3-1-flash","v":5.6505,"s":0.5809,"lo":2.684,"hi":11.9,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-12-17","id":"MiniMax M Plan Explore (CN)|minimax-m3-1-flash","v":5.8168,"s":0.5809,"lo":2.763,"hi":12.25,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-12-17","id":"MiniMax M Plan Explore (CN Annual)|minimax-m3-1-flash","v":6.9802,"s":0.5809,"lo":3.315,"hi":14.7,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-12-17","id":"MiniMax M Plan Build (CN)|minimax-m3-1-flash","v":5.9036,"s":0.5809,"lo":2.804,"hi":12.43,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-12-17","id":"MiniMax M Plan Build (CN Annual)|minimax-m3-1-flash","v":7.0844,"s":0.5809,"lo":3.365,"hi":14.92,"k":["S6","promo","raw","T45","P1"],"x":1}
+{"d":"2026-12-17","id":"Droid Max|nemotron-3-ultra","v":6.195,"s":0.5421,"lo":3.092,"hi":12.41,"k":["S4","reading","T45","M3"],"x":1}
+{"t":"deploy","d":"2026-12-17T04:42:18.805Z","counts":{"high":944,"medium":1047,"low":742,"speculative":221},"quadFails":5,"t3":{"codex":0.8432,"antigravity-cli":0.2669,"claude-code":0.2361,"muse-code":0.3697},"t3Sigma":0.15,"highShare":{"published":0.5728,"measured":0.6141},"semi":true}
